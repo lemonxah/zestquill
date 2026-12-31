@@ -17,6 +17,7 @@ fn full() -> Book {
         book.now,
         "Jem opens the door.\n\n***\n\nIt *rains*.\nStill. \u{201e}Ja\u{201c}\n",
     );
+    (book.way.mode, book.way.is_script) = (crate::Mode::Help, true);
     book.add(By::Mate, "Mara looks up.", vec!["quietly".into()]);
     let place = book.pieces.len() - 1;
     let piece = book.piece_mut(place).unwrap();
@@ -366,6 +367,44 @@ fn foreign_files_never_do_harm() {
     };
     let mut store = opened.store;
     assert!(store.take(&opened.book, &outside).is_err());
+    let mut book = opened.book;
+    book.new_chapter("One");
+    write_whole(&folder.join("characters/list.json"), b"[]").unwrap();
+    store.save(&book).unwrap();
+    assert_eq!(text(&folder, "readme.md"), "x");
+    assert_eq!(text(&folder, "characters/list.json"), "[]");
+}
+
+#[test]
+fn a_save_that_was_cut_off_is_finished_when_the_book_is_opened() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("a");
+    let mut book = Book::new("a");
+    let ids = ["First text.", "Second text.", "Third text."].map(|text| {
+        let id = book.new_chapter("");
+        book.rewrite(id, text);
+        id
+    });
+    let store = Store::create(&folder, &book).unwrap();
+    book.move_chapter(ids[2], false);
+    book.remove_chapter(ids[0]);
+    book.stage
+        .add(crate::cast::Card::new("Jem", crate::cast::Owner::Shared));
+    let files = super::lay::render(&book, "a.quill");
+    super::plan::put(&folder, &files).unwrap();
+    let half = "chapters/01-chapter.md";
+    write_whole(&folder.join(half), &files[half]).unwrap();
+    drop(store);
+    let opened = Store::open(&folder).unwrap();
+    assert!(opened.damages.is_empty() && opened.changed.is_empty());
+    assert_eq!(opened.book.chapters.len(), 2);
+    let texts = [chapter(&opened.book, 0), chapter(&opened.book, 1)];
+    assert_eq!(texts, ["Third text.", "Second text."]);
+    assert_eq!(opened.book.stage.cast.len(), 1);
+    assert!(!folder.join("cache/saving.zip").exists());
+    write_whole(&folder.join("cache/saving.zip"), b"PK broken").unwrap();
+    drop(opened);
+    assert_eq!(Store::open(&folder).unwrap().book.chapters.len(), 2);
 }
 
 #[test]

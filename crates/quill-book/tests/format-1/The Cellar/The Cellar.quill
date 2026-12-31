@@ -18,6 +18,11 @@ now = 4
 sections = ["Recipes"]
 uses = []
 
+[way]
+mode = "help"
+is_script = true
+turns = "middle"
+
 [writers]
 book = ""
 chats = ""

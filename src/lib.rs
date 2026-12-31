@@ -1,8 +1,20 @@
+pub mod app;
+mod keeper;
+pub mod kit;
+pub mod look;
 pub mod page;
+mod run;
+pub mod settings;
+pub mod shelf;
+mod symbols;
+pub mod view;
+
+pub use run::run;
 
 use std::borrow::Cow;
 
 pub const NAME: &str = "zestquill";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     let fonts: [&'static [u8]; 8] = [

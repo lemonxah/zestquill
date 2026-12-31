@@ -9,12 +9,14 @@ license=('MIT' 'OFL-1.1' 'ISC')
 options=('!lto' '!debug')
 depends=(
   'curl'
+  'dbus'
   'fontconfig'
   'gcc-libs'
   'glibc'
   'hicolor-icon-theme'
   'libxkbcommon'
   'shared-mime-info'
+  'util-linux'
   'vulkan-icd-loader'
   'wayland'
 )

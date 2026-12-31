@@ -112,7 +112,7 @@ enum Order {
     Paste,
 }
 
-fn order(event: &keyboard::Event) -> Option<Order> {
+fn order(event: &keyboard::Event, has_selection: bool) -> Option<Order> {
     let keyboard::Event::KeyPressed {
         key,
         modified_key,
@@ -131,7 +131,8 @@ fn order(event: &keyboard::Event) -> Option<Order> {
             Some('x') => Some(Order::Cut),
             Some('v') => Some(Order::Paste),
             Some('a') => act(Act::All),
-            Some('i') if !keys.shift() => act(Act::Look(Pick::Italic)),
+            Some('e') => act(Act::Look(Pick::Italic)),
+            Some('i') if has_selection => act(Act::Look(Pick::Italic)),
             Some('b') => act(Act::Look(Pick::Bold)),
             Some('z') if keys.shift() => act(Act::Redo),
             Some('z') => act(Act::Undo),
@@ -508,8 +509,12 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                 }
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(keys)) => state.keys = *keys,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Tab),
+                ..
+            }) if state.focus.is_some() => shell.capture_event(),
             Event::Keyboard(event) if state.focus.is_some() => {
-                let Some(order) = order(event) else {
+                let Some(order) = order(event, self.page.has_selection()) else {
                     return;
                 };
                 state.focus = Some(Instant::now());

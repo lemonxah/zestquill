@@ -483,7 +483,7 @@ fn fill(book: &mut Book, head: Head, rest: Rest, name: &str) {
     (book.dress, book.goal, book.now) = (head.dress, head.goal, head.now);
     (book.sections, book.uses) = (head.sections, head.uses);
     (book.writers, book.voices, book.matter) = (head.writers, head.voices, head.matter);
-    book.stage.place = rest.place;
+    (book.way, book.stage.place) = (head.way, rest.place);
     (book.draft, book.refused) = (rest.draft, rest.refused);
     (book.used, book.kept) = (rest.used, rest.kept);
     for thought in &mut book.thoughts {
@@ -535,6 +535,10 @@ pub fn read_folder(root: &Path) -> Result<(Files, Built, Option<String>), Troubl
         return Err(Trouble::NotOurs(root.to_owned()));
     }
     let mut built = built(&files, name.as_deref().unwrap_or(""))?;
+    let is_hurt = |damage: &Damage| Some(&damage.path) == name.as_ref();
+    if files.len() < 2 && built.damages.iter().any(is_hurt) {
+        return Err(Trouble::NotOurs(root.to_owned()));
+    }
     built.damages.extend(damages);
     Ok((files, built, name))
 }

@@ -1,0 +1,274 @@
+use super::command::Command;
+use super::project::Project;
+use super::{App, FOUND, Line, Message, focus};
+use iced::Task;
+use iced::widget::{Id, operation};
+use quill_book::find::Found;
+use quill_book::{Kind, Shift, Stand};
+use std::path::PathBuf;
+
+pub const NO_GENRE: &str = "none";
+pub const SHOWN: usize = 8;
+const MOST_FOUND: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Chapter(u32),
+    Card(String),
+    Note(u32),
+    Point(u32),
+    Thought(u32),
+    Book(PathBuf, bool),
+    Add,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct New {
+    pub title: String,
+    pub author: String,
+    pub genre: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seek {
+    pub words: String,
+    pub found: Vec<Found>,
+    pub at: usize,
+    pub top: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Named {
+    Chapter(u32),
+    Book(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Popup {
+    Menu(Target, iced::Point),
+    New(New),
+    Seek(Seek),
+    Thought(String),
+    Name(Named, String),
+    Settings(f32),
+    About,
+    Versions(Option<Vec<quill_book::files::Version>>),
+    Trash(PathBuf, String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub symbol: &'static str,
+    pub name: String,
+    pub message: Option<Message>,
+    pub is_last: bool,
+}
+
+impl PartialEq for Message {
+    fn eq(&self, other: &Self) -> bool {
+        format!("{self:?}") == format!("{other:?}")
+    }
+}
+
+fn item(symbol: &'static str, name: &str, command: Command) -> Item {
+    Item {
+        symbol,
+        name: name.into(),
+        message: Some(Message::Do(command)),
+        is_last: false,
+    }
+}
+
+impl Item {
+    fn only_if(mut self, is_possible: bool) -> Self {
+        if !is_possible {
+            self.message = None;
+        }
+        self
+    }
+
+    fn last(mut self) -> Self {
+        self.is_last = true;
+        self
+    }
+}
+
+fn of_chapter(project: &Project, id: u32) -> Vec<Item> {
+    let place = project.book.order(id);
+    let is_end = place + 1 >= project.book.chapters.len();
+    let chapter = project.book.chapter(id);
+    let (is_plain, is_out) = chapter.map_or((false, false), |own| (own.is_plain, own.is_out));
+    let tick = |is_on: bool| if is_on { "check" } else { "" };
+    vec![
+        item("pencil", "Rename", Command::NameChapter(id)),
+        item("plus", "New chapter after it", Command::NewAfter(id)),
+        item("arrow-up", "Move up", Command::MoveChapter(id, false)).only_if(place > 0),
+        item("arrow-down", "Move down", Command::MoveChapter(id, true)).only_if(!is_end),
+        item("join", "Join with the next one", Command::JoinChapter(id)).only_if(!is_end),
+        item(
+            tick(is_plain),
+            "Without a number",
+            Command::PlainChapter(id),
+        ),
+        item(
+            tick(is_out),
+            "Not part of the book",
+            Command::OutChapter(id),
+        ),
+        item("trash-2", "Delete", Command::RemoveChapter(id)).last(),
+    ]
+}
+
+fn of_point(project: &Project, id: u32) -> Vec<Item> {
+    let book = &project.book;
+    let stand = book.point(id).map(|point| point.stand);
+    let mut items = vec![
+        item("plus", "New point below", Command::NewPoint(Some(id))),
+        item(
+            "corner-down-right",
+            "New point inside",
+            Command::PointUnder(id),
+        ),
+        item("arrow-up", "Move up", Command::ShiftPoint(id, Shift::Up)),
+        item(
+            "arrow-down",
+            "Move down",
+            Command::ShiftPoint(id, Shift::Down),
+        ),
+        item("indent", "Move in", Command::ShiftPoint(id, Shift::In)),
+        item("outdent", "Move out", Command::ShiftPoint(id, Shift::Out)),
+        item("join", "Join with the next one", Command::JoinPoint(id)),
+    ];
+    items.extend(Stand::ALL.map(|own| {
+        let symbol = if Some(own) == stand { "check" } else { "" };
+        item(
+            symbol,
+            &format!("It is {}", own.name()),
+            Command::StandPoint(id, own),
+        )
+    }));
+    let linked = book.point(id).and_then(|point| point.chapter);
+    match linked.filter(|id| book.chapter(*id).is_some()) {
+        Some(chapter) => {
+            let name = format!("Go to \u{201c}{}\u{201d}", book.heading(chapter));
+            items.push(item("book-open", &name, Command::GoToChapter(chapter)));
+            items.push(item("x", "Not in a chapter", Command::LinkPoint(id, None)));
+        }
+        None => {
+            let here = project.chapter_here();
+            let name = here.map_or("Link with a chapter".into(), |here| {
+                format!("Belongs to \u{201c}{}\u{201d}", book.heading(here))
+            });
+            let link = item("link", &name, Command::LinkPoint(id, here));
+            items.push(link.only_if(here.is_some()));
+            items.push(item(
+                "file-plus",
+                "Make a chapter of it",
+                Command::ChapterOf(id),
+            ));
+        }
+    }
+    items.push(item("trash-2", "Delete", Command::RemovePoint(id)).last());
+    items
+}
+
+fn of_thought(id: u32) -> Vec<Item> {
+    vec![
+        item(
+            "git-branch",
+            "Into the storyline",
+            Command::ThoughtToPoint(id),
+        ),
+        item("user", "Make a character of it", Command::ThoughtToCard(id)),
+        item(
+            "globe",
+            "Into the world",
+            Command::ThoughtToNote(id, Kind::World),
+        ),
+        item("trash-2", "Delete", Command::RemoveThought(id)).last(),
+    ]
+}
+
+fn of_book(path: &std::path::Path, is_archived: bool, is_open: bool) -> Vec<Item> {
+    let archive = if is_archived {
+        "Back from the archive"
+    } else {
+        "Put into the archive"
+    };
+    let path = || path.to_owned();
+    vec![
+        item("folder-open", "Open", Command::Open(path())).only_if(!is_open),
+        item("copy", "Open in a new window", Command::OpenBeside(path())).only_if(!is_open),
+        item("pencil", "Rename", Command::NameBook(path())),
+        item("file-archive", "Pack into one file", Command::Pack(path())),
+        item("folder", "Show the folder", Command::ShowFolder(path())),
+        item("library", archive, Command::Archive(path(), !is_archived)).only_if(!is_open),
+        item("trash-2", "Move to the trash", Command::AskTrash(path()))
+            .only_if(!is_open)
+            .last(),
+    ]
+}
+
+impl App {
+    pub fn items(&self, target: &Target) -> Vec<Item> {
+        if let Target::Book(path, is_archived) = target {
+            let own = self.project.as_ref().map(|project| &project.folder);
+            return of_book(path, *is_archived, own == Some(path));
+        }
+        let Some(project) = &self.project else {
+            return Vec::new();
+        };
+        match target {
+            Target::Chapter(id) => of_chapter(project, *id),
+            Target::Point(id) => of_point(project, *id),
+            Target::Thought(id) => of_thought(*id),
+            Target::Card(name) => {
+                vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).last()]
+            }
+            Target::Note(id) => {
+                vec![item("trash-2", "Delete", Command::RemoveNote(*id)).last()]
+            }
+            Target::Add | Target::Book(..) => Vec::new(),
+        }
+    }
+
+    pub fn open_popup(&mut self, popup: Popup) -> Task<Message> {
+        let line = match &popup {
+            Popup::New(_) => Some(Line::Title),
+            Popup::Seek(_) => Some(Line::Seek),
+            Popup::Thought(_) => Some(Line::Thought),
+            Popup::Name(..) => Some(Line::Name),
+            _ => None,
+        };
+        self.popup = Some(popup);
+        match line {
+            Some(line) => Task::batch([focus(line_id(line)), operation::select_all(line_id(line))]),
+            None => Task::none(),
+        }
+    }
+
+    pub fn type_popup(&mut self, line: Line, text: String) -> Task<Message> {
+        match (&mut self.popup, line) {
+            (Some(Popup::New(new)), Line::Title) => new.title = text,
+            (Some(Popup::New(new)), Line::Genre) => new.genre = text,
+            (Some(Popup::Thought(own) | Popup::Name(_, own)), Line::Thought | Line::Name) => {
+                *own = text;
+            }
+            (Some(Popup::Seek(seek)), Line::Seek) => {
+                if let Some(project) = &self.project {
+                    seek.found = project.book.find(&project.page.pages, &text);
+                    seek.found.truncate(MOST_FOUND);
+                }
+                (seek.words, seek.at, seek.top) = (text, 0, 0);
+                let start = operation::AbsoluteOffset { x: 0.0, y: 0.0 };
+                return operation::scroll_to(FOUND, start);
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+}
+
+pub fn line_id(line: Line) -> Id {
+    Id::from(format!("{line:?}"))
+}

@@ -56,7 +56,9 @@ pub fn small<'a>(style: Style, content: impl text::IntoFragment<'a>) -> Text<'a>
 }
 
 pub fn heading<'a>(style: Style, content: impl text::IntoFragment<'a>) -> Text<'a> {
-    label(style, content).size(style.size * 1.2).font(style.strong)
+    label(style, content)
+        .size(style.size * 1.2)
+        .font(style.strong)
 }
 
 pub fn symbol<'a>(name: &str, size: f32, colour: Color) -> Element<'a> {
@@ -108,7 +110,11 @@ pub fn button_style(style: Style, look: Look, status: button::Status) -> button:
         Look::Flat if is_over => (style.hover, style.text, Color::TRANSPARENT),
         Look::Flat => (Color::TRANSPARENT, style.text, Color::TRANSPARENT),
         Look::Selected => (style.selection, style.selection_text, Color::TRANSPARENT),
-        Look::Outlined if is_over => (mix(style.surface, style.text, 0.1), style.text, style.border),
+        Look::Outlined if is_over => (
+            mix(style.surface, style.text, 0.1),
+            style.text,
+            style.border,
+        ),
         Look::Outlined => (style.surface, style.text, style.border),
         Look::Primary if is_over => (
             mix(style.accent, style.text, 0.15),
@@ -163,7 +169,11 @@ pub fn row_button<'a>(
     is_chosen: bool,
     message: Message,
 ) -> Button<'a, Message> {
-    let look = if is_chosen { Look::Selected } else { Look::Flat };
+    let look = if is_chosen {
+        Look::Selected
+    } else {
+        Look::Flat
+    };
     button(content)
         .padding([5, 8])
         .width(Length::Fill)
@@ -178,7 +188,15 @@ pub fn symbol_button<'a>(
     is_on: bool,
     message: Option<Message>,
 ) -> Element<'a> {
-    sized_button(style, name, 17.0, hint, is_on, message, tooltip::Position::Bottom)
+    sized_button(
+        style,
+        name,
+        18.0,
+        hint,
+        is_on,
+        message,
+        tooltip::Position::Bottom,
+    )
 }
 
 pub fn sized_button<'a>(
@@ -196,8 +214,8 @@ pub fn sized_button<'a>(
         (true, false) => style.text,
     };
     let middle = container(symbol(name, size, colour))
-        .center_x(size + 13.0)
-        .center_y(size + 13.0);
+        .center_x(size + 14.0)
+        .center_y(size + 14.0);
     let button = button(middle)
         .padding(0)
         .on_press_maybe(message)
@@ -254,7 +272,11 @@ pub fn input_style(style: Style, status: text_input::Status) -> text_input::Styl
     text_input::Style {
         background: Background::Color(style.surface),
         border: Border {
-            color: if has_focus { style.accent } else { style.border },
+            color: if has_focus {
+                style.accent
+            } else {
+                style.border
+            },
             ..border(style)
         },
         icon: style.muted,
@@ -375,15 +397,19 @@ where
                 ..border(style)
             },
         })
-        .menu_style(move |_| iced::overlay::menu::Style {
-            background: Background::Color(style.raised),
-            border: border(style),
-            text_color: style.text,
-            selected_text_color: style.selection_text,
-            selected_background: Background::Color(style.selection),
-            shadow: Shadow::default(),
-        })
+        .menu_style(move |_| menu_style(style))
         .into()
+}
+
+pub fn menu_style(style: Style) -> iced::overlay::menu::Style {
+    iced::overlay::menu::Style {
+        background: Background::Color(style.raised),
+        border: border(style),
+        text_color: style.text,
+        selected_text_color: style.selection_text,
+        selected_background: Background::Color(style.selection),
+        shadow: Shadow::default(),
+    }
 }
 
 pub fn range<'a>(

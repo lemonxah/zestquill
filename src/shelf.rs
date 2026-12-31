@@ -36,7 +36,9 @@ impl Shelf {
         let all: BTreeSet<PathBuf> = own.chain(shelf.known.iter().cloned()).collect();
         let books = all.iter().filter_map(|folder| peek(folder));
         shelf.books = books.take(MOST).collect();
-        shelf.books.sort_by_key(|book| std::cmp::Reverse(book.changed));
+        shelf
+            .books
+            .sort_by_key(|book| std::cmp::Reverse(book.changed));
         shelf
     }
 
@@ -90,7 +92,7 @@ fn clock(time: i64) -> String {
 }
 
 pub fn offset() -> i64 {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     i64::from(now.offset().seconds())
 }
 

@@ -1,5 +1,6 @@
 use super::disk::{self, Stamp, is_as_known, make_folder, stamp, write_whole};
 use super::lay::render;
+use super::plan;
 use super::read::{Damage, built, read_folder};
 use super::zips::{self, Version, stamped};
 use super::{ENDING, FOLDERS, Files, Trouble, slug};
@@ -68,16 +69,16 @@ pub fn folder_for(home: &Path, title: &str) -> PathBuf {
 }
 
 impl Store {
-    fn new(folder: &Path, name: &str) -> Result<Self, Trouble> {
-        Ok(Self {
+    fn new(folder: &Path, name: &str, lock: File) -> Self {
+        Self {
             folder: folder.to_owned(),
             name: name.to_owned(),
             known: BTreeMap::new(),
             broken: BTreeSet::new(),
             asked: BTreeSet::new(),
             kept: None,
-            _lock: disk::lock(&folder.join("cache"))?,
-        })
+            _lock: lock,
+        }
     }
 
     pub fn create(folder: &Path, book: &Book) -> Result<Self, Trouble> {
@@ -91,7 +92,8 @@ impl Store {
         } else {
             title
         };
-        let mut store = Self::new(folder, &format!("{title}.{ENDING}"))?;
+        let lock = disk::lock(&folder.join("cache"))?;
+        let mut store = Self::new(folder, &format!("{title}.{ENDING}"), lock);
         store.save(book)?;
         Ok(store)
     }
@@ -105,13 +107,18 @@ impl Store {
         if !path.exists() || !folder.is_dir() {
             return Err(Trouble::Missing(path.to_owned()));
         }
+        read_folder(folder)?;
+        let lock = disk::lock(&folder.join("cache"))?;
+        plan::finish(folder)?;
         let (files, built, name) = read_folder(folder)?;
         let title = folder.file_name().unwrap_or_default().to_string_lossy();
         let name = name.unwrap_or_else(|| format!("{title}.{ENDING}"));
-        let mut store = Self::new(folder, &name)?;
+        let mut store = Self::new(folder, &name, lock);
+        let own = render(&built.book, &name);
         let hurt = built.damages.iter().map(|damage| damage.path.clone());
         store.broken = hurt.filter(|path| folder.join(path).exists()).collect();
-        for (path, bytes) in &files {
+        let known = |path: &String| own.contains_key(path) || plan::is_own(path);
+        for (path, bytes) in files.iter().filter(|(path, _)| known(path)) {
             let stamp = stamp(&folder.join(path), bytes);
             if let Some(stamp) = stamp.filter(|_| !store.broken.contains(path)) {
                 store.known.insert(path.clone(), stamp);
@@ -190,8 +197,40 @@ impl Store {
         Ok(())
     }
 
+    fn is_wide(&self, files: &Files) -> bool {
+        let is_new = |(path, bytes): &(&String, &Vec<u8>)| {
+            let known = self.known.get(*path);
+            plan::is_own(path) && known.is_none_or(|known| known.sum != disk::sum(bytes))
+        };
+        let pages = files.iter().filter(is_new);
+        let pages = pages.filter(|(path, _)| !path.starts_with("chats/"));
+        let gone = self.known.keys().any(|path| !files.contains_key(path));
+        gone || pages.count() > 1
+    }
+
     pub fn save(&mut self, book: &Book) -> Result<Saved, Trouble> {
         let files = render(book, &self.name);
+        let is_wide = self.is_wide(&files);
+        if is_wide {
+            plan::put(&self.folder, &files)?;
+        }
+        let saved = self.put_all(&files)?;
+        if is_wide {
+            plan::done(&self.folder);
+        }
+        let today = stamped(SystemTime::now(), DAY);
+        let is_due = self
+            .kept
+            .as_ref()
+            .is_none_or(|(since, day)| since.elapsed() > EVERY || *day != today);
+        if is_due && saved.count > 0 {
+            self.write_zip(&today, &files)?;
+            self.kept = Some((Instant::now(), today));
+        }
+        Ok(saved)
+    }
+
+    fn put_all(&mut self, files: &Files) -> Result<Saved, Trouble> {
         let mut saved = Saved::default();
         let name = self.name.clone();
         for (path, bytes) in files.iter().filter(|(path, _)| **path != name) {
@@ -211,15 +250,6 @@ impl Store {
                 let _ = std::fs::remove_file(&whole);
             }
             self.known.remove(&path);
-        }
-        let today = stamped(SystemTime::now(), DAY);
-        let is_due = self
-            .kept
-            .as_ref()
-            .is_none_or(|(since, day)| since.elapsed() > EVERY || *day != today);
-        if is_due && saved.count > 0 {
-            self.write_zip(&today, &files)?;
-            self.kept = Some((Instant::now(), today));
         }
         Ok(saved)
     }

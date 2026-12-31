@@ -95,7 +95,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Calm<'_, Message>
         viewport: &Rectangle,
     ) {
         let content = self.content.as_widget();
-        content.draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        content.draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
     }
 
     fn overlay<'b>(
@@ -107,6 +115,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Calm<'_, Message>
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
         let content = self.content.as_widget_mut();
-        content.overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        content.overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }

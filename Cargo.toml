@@ -19,7 +19,6 @@ unimplemented = "deny"
 
 [workspace.dependencies]
 quill-book = { path = "crates/quill-book" }
-quill-mate = { path = "crates/quill-mate" }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -39,15 +38,18 @@ workspace = true
 
 [dependencies]
 iced = { version = "0.14.0", features = ["advanced", "svg", "tokio", "selector"] }
+jiff = "1"
 quill-book.workspace = true
-quill-mate.workspace = true
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "signal", "time"] }
 toml.workspace = true
 
 [dev-dependencies]
 iced_test = "0.14.0"
+quill-book = { workspace = true, features = ["samples"] }
 tempfile.workspace = true
 
 [profile.dev]

@@ -32,7 +32,7 @@ struct Things {
 
 #[derive(Clone, Debug)]
 enum Kept {
-    Text(Step),
+    Text(Box<Step>),
     Things(Things),
 }
 
@@ -56,7 +56,7 @@ impl Things {
 impl Kept {
     fn like(&self, book: &Book) -> Self {
         match self {
-            Self::Text(_) => Self::Text(Step::of(book)),
+            Self::Text(_) => Self::Text(Box::new(Step::of(book))),
             Self::Things(_) => Self::Things(Things::of(book)),
         }
     }
@@ -138,7 +138,7 @@ impl Step {
 impl Steps {
     pub fn note(&mut self, book: &Book) {
         (self.typed, self.filled) = (None, None);
-        self.push(Kept::Text(Step::of(book)));
+        self.push(Kept::Text(Box::new(Step::of(book))));
     }
 
     pub fn note_things(&mut self, book: &Book) {
@@ -156,7 +156,7 @@ impl Steps {
             return;
         }
         self.push(if is_text {
-            Kept::Text(Step::of(book))
+            Kept::Text(Box::new(Step::of(book)))
         } else {
             Kept::Things(Things::of(book))
         });
@@ -168,7 +168,7 @@ impl Steps {
         });
         (self.typed, self.filled) = (Some((now, at)), None);
         if !is_going_on {
-            self.push(Kept::Text(Step::of(book)));
+            self.push(Kept::Text(Box::new(Step::of(book))));
         }
     }
 

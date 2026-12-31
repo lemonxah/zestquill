@@ -7,6 +7,7 @@ use crate::idea::{Idea, Thought};
 use crate::notes::Note;
 use crate::points::Point;
 use crate::remarks::Remark;
+use crate::way::Way;
 use crate::words::{count, cut, is_ended, short};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -93,6 +94,7 @@ pub struct Book {
     pub changed: u64,
     pub is_archived: bool,
     pub is_adult: bool,
+    pub way: Way,
     pub writers: Writers,
     pub is_private: bool,
     pub genre: Genre,

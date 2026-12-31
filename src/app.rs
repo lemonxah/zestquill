@@ -1,0 +1,504 @@
+pub mod command;
+pub mod fields;
+mod files;
+pub mod keys;
+pub mod popup;
+pub mod project;
+#[cfg(test)]
+mod tests;
+
+use crate::keeper::News;
+use crate::look::{Shade, Style};
+use crate::page::Act;
+use crate::settings::{Dirs, Settings};
+use crate::shelf::Shelf;
+use command::Command;
+use fields::{Chosen, Key};
+use iced::futures::channel::mpsc::UnboundedSender;
+use iced::theme::Mode;
+use iced::widget::{Id, operation, text_editor};
+use iced::{Point, Size, Task, window};
+use popup::Popup;
+use project::{Project, Section};
+use quill_book::{Audience, Degree, Shift};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+pub const PAGE: &str = "page";
+pub const LIST: &str = "list";
+pub const FOUND: &str = "found";
+const NOTE_TIME: Duration = Duration::from_secs(8);
+const LARGE_TRIES: u8 = 5;
+const LARGE_PAUSE: Duration = Duration::from_millis(300);
+const LEAST_FOR_BOTH: f32 = 1060.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    Seek,
+    Find,
+    New,
+    Title,
+    Author,
+    Thought,
+    Name,
+    Genre,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Nothing,
+    Do(Command),
+    Act(Act),
+    Field(Key, text_editor::Action),
+    Type(Line, String),
+    Section(Section),
+    Choose(Chosen),
+    Menu(popup::Target, Point),
+    Close,
+    Tick(Instant),
+    Mode(Mode),
+    Sized(window::Id, Size),
+    Large(bool),
+    Enlarge,
+    Focus(bool),
+    Escape,
+    Arrow(bool),
+    Next(bool),
+    ListAt(f32, f32),
+    Quit,
+    News(u64, News),
+    Picked(files::Ask, Option<PathBuf>),
+    ListWidth(f32),
+    SideWidth(f32),
+    Shade(Shade),
+    TextSize(f32),
+    PageSize(f32),
+    Light(Degree),
+    Pace(Degree),
+    Detail(Degree),
+    Audience(Audience),
+    Genre(usize, String),
+    Relate(String),
+    Kind(quill_book::Kind),
+    State(quill_book::State),
+    Shift(u32, Shift),
+    PointAct(u32, text_editor::Action),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub text: String,
+    pub way: Option<Command>,
+    since: Instant,
+}
+
+pub struct App {
+    pub settings: Settings,
+    pub dirs: Dirs,
+    pub style: Style,
+    pub shelf: Shelf,
+    pub project: Option<Project>,
+    pub popup: Option<Popup>,
+    pub told: Option<Told>,
+    pub size: Size,
+    large_tries: u8,
+    pub is_bare: bool,
+    pub now: i64,
+    pub offset: i64,
+    list_at: (f32, f32),
+    mode: Mode,
+    written: Settings,
+    count: u64,
+    news: UnboundedSender<Message>,
+}
+
+pub fn focus(id: impl Into<Id>) -> Task<Message> {
+    operation::focus(id.into())
+}
+
+impl App {
+    pub fn new(dirs: Dirs, settings: Settings, news: UnboundedSender<Message>) -> Self {
+        let home = settings.home(&dirs);
+        let mut app = Self {
+            shelf: Shelf::read(&dirs, &home),
+            style: Style::new(true, settings.text_size),
+            size: Size::new(settings.width, settings.height),
+            large_tries: if settings.is_large { LARGE_TRIES } else { 0 },
+            written: settings.clone(),
+            settings,
+            dirs,
+            project: None,
+            popup: None,
+            told: None,
+            is_bare: false,
+            now: crate::shelf::now() as i64,
+            offset: crate::shelf::offset(),
+            list_at: (0.0, 0.0),
+            mode: Mode::None,
+            count: 0,
+            news,
+        };
+        app.dress();
+        app
+    }
+
+    pub fn title(&self) -> String {
+        match &self.project {
+            Some(project) => format!("{} \u{2013} {}", project.book.title, crate::NAME),
+            None => crate::NAME.into(),
+        }
+    }
+
+    fn dress(&mut self) {
+        let is_dark = match self.settings.shade {
+            Shade::Desktop => self.mode != Mode::Light,
+            Shade::Dark => true,
+            Shade::Light => false,
+        };
+        self.style = Style::new(is_dark, self.settings.text_size);
+        if let Some(project) = &mut self.project {
+            project.dress(self.settings.is_manuscript, self.settings.page_size);
+        }
+    }
+
+    pub fn tell(&mut self, text: impl Into<String>, way: Option<Command>) {
+        self.told = Some(Told {
+            text: text.into(),
+            way,
+            since: Instant::now(),
+        });
+    }
+
+    pub fn is_narrow(&self) -> bool {
+        self.size.width < LEAST_FOR_BOTH * self.style.size / 14.0
+    }
+
+    pub fn is_side_open(&self) -> bool {
+        let project = self.project.as_ref();
+        self.settings.side.is_open
+            && project.is_some_and(|project| project.chosen != Chosen::Nothing)
+    }
+
+    pub fn has_ticks(&self) -> bool {
+        self.told.is_some()
+            || self.settings != self.written
+            || self.project.as_ref().is_some_and(Project::has_changes)
+    }
+
+    fn tick(&mut self, now: Instant) {
+        if self
+            .told
+            .as_ref()
+            .is_some_and(|told| now - told.since > NOTE_TIME)
+        {
+            self.told = None;
+        }
+        if let Some(project) = &mut self.project
+            && project.is_due(now)
+        {
+            project.save();
+        }
+        self.keep_settings();
+    }
+
+    fn keep_settings(&mut self) {
+        if self.settings != self.written {
+            self.written = self.settings.clone();
+            if let Err(error) = self.settings.write(&self.dirs) {
+                self.tell(format!("The settings were not saved: {error}"), None);
+            }
+        }
+    }
+
+    pub fn end(&mut self) {
+        if let Some(project) = &mut self.project {
+            project.close();
+        }
+        self.keep_settings();
+    }
+
+    fn news(&mut self, news: News) -> Task<Message> {
+        let Some(project) = &mut self.project else {
+            return Task::none();
+        };
+        match news {
+            News::Saved(number) => project.was_saved(number),
+            News::Failed(error) => project.failed(error),
+            News::Outside(mut outside) => project.outside.append(&mut outside),
+            News::Taken(book) => project.replace_book(*book),
+            News::Restored(book) => {
+                project.replace_book(*book);
+                let text = "The old version is back. The newer one was kept in the list.";
+                self.tell(text, None);
+            }
+            News::Versions(versions) => {
+                if let Some(Popup::Versions(shown)) = &mut self.popup {
+                    *shown = Some(versions);
+                }
+            }
+            News::Refused(error) => {
+                project.is_waiting = false;
+                self.tell(error, None);
+            }
+        }
+        Task::none()
+    }
+
+    fn type_line(&mut self, line: Line, text: String) -> Task<Message> {
+        match line {
+            Line::Find => {
+                if let Some(project) = &mut self.project {
+                    project.finding.words = text;
+                    project.seek();
+                }
+            }
+            Line::New => {
+                if let Some(project) = &mut self.project {
+                    project.finding.new = text;
+                }
+            }
+            Line::Author if self.popup.is_some() => {
+                if let Some(Popup::New(new)) = &mut self.popup {
+                    new.author.clone_from(&text);
+                }
+                self.settings.author = text;
+            }
+            Line::Name if self.popup.is_none() => {
+                if let Some(project) = &mut self.project {
+                    project.name = text;
+                }
+            }
+            line => return self.type_popup(line, text),
+        }
+        Task::none()
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Nothing => {}
+            Message::Do(command) => return self.follow(command),
+            Message::Act(act) => {
+                if let Some(project) = &mut self.project {
+                    let before = project.chapter_here();
+                    project.act(act);
+                    if project.chapter_here() != before {
+                        return self.follow_chapter();
+                    }
+                }
+            }
+            Message::Field(key, action) => {
+                if let Some(project) = &mut self.project {
+                    project.type_into(&key, action);
+                }
+            }
+            Message::PointAct(id, action) => {
+                if let Some(project) = &mut self.project {
+                    project.type_into(&Key::Point(id), action);
+                }
+            }
+            Message::Type(line, text) => return self.type_line(line, text),
+            Message::Section(section) => self.go_to_section(section),
+            Message::Choose(chosen) => self.choose(chosen),
+            Message::Menu(target, at) => self.popup = Some(Popup::Menu(target, at)),
+            Message::Close => self.popup = None,
+            Message::Escape => return self.escape(),
+            Message::Arrow(is_back) => return self.follow(Command::SeekBy(is_back)),
+            Message::Next(true) => return operation::focus_previous(),
+            Message::Next(false) => return operation::focus_next(),
+            Message::ListAt(from, height) => self.list_at = (from, height),
+            Message::Tick(now) => self.tick(now),
+            Message::Mode(mode) => {
+                self.mode = mode;
+                self.dress();
+            }
+            Message::Sized(window, size) => {
+                self.size = size;
+                return window::is_maximized(window).map(Message::Large);
+            }
+            Message::Large(is_large) => {
+                if is_large {
+                    self.large_tries = 0;
+                }
+                if self.large_tries == 0 {
+                    self.settings.is_large = is_large;
+                    if !is_large {
+                        let size = self.size;
+                        (self.settings.width, self.settings.height) = (size.width, size.height);
+                    }
+                }
+            }
+            Message::Enlarge => return self.enlarge(),
+            Message::Focus(has_focus) => self.focused(has_focus),
+            Message::Quit => {
+                self.end();
+                return iced::exit();
+            }
+            Message::News(number, news) if number == self.count => return self.news(news),
+            Message::News(..) => {}
+            Message::Picked(ask, path) => return self.picked(ask, path),
+            Message::ListWidth(width) => {
+                self.settings.list.width = width.clamp(200.0, 460.0);
+            }
+            Message::SideWidth(width) => {
+                self.settings.side.width = width.clamp(260.0, 620.0);
+            }
+            Message::Shade(shade) => {
+                self.settings.shade = shade;
+                self.dress();
+            }
+            Message::TextSize(size) => {
+                self.settings.text_size = size.clamp(11.0, 24.0);
+                self.dress();
+            }
+            Message::PageSize(size) => {
+                self.settings.page_size = size;
+                self.dress();
+            }
+            message => self.change_book(message),
+        }
+        Task::none()
+    }
+
+    fn change_book(&mut self, message: Message) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        match message {
+            Message::Light(degree) => project.set(|book| book.genre.light = degree),
+            Message::Pace(degree) => project.set(|book| book.genre.pace = degree),
+            Message::Detail(degree) => project.set(|book| book.genre.detail = degree),
+            Message::Audience(audience) => project.set(|book| book.set_audience(audience)),
+            Message::Genre(place, name) => project.set(|book| {
+                let genre = &mut book.genre;
+                let name = if name == popup::NO_GENRE {
+                    String::new()
+                } else {
+                    name
+                };
+                if place == 0 {
+                    genre.main = name;
+                } else {
+                    genre.more.resize(2, String::new());
+                    genre.more[place - 1] = name;
+                }
+            }),
+            Message::Relate(name) => {
+                if let Chosen::Card(own) = project.chosen.clone() {
+                    project.change_card(&own, |card| {
+                        card.relations.push(quill_book::Relation {
+                            to: name,
+                            text: String::new(),
+                        });
+                    });
+                }
+            }
+            Message::Kind(kind) => {
+                if let Chosen::Note(id) = project.chosen {
+                    project.change_things(|book| {
+                        if let Some(note) = fields::note_mut(book, id) {
+                            note.kind = kind;
+                        }
+                    });
+                    project.show(Section::of(kind));
+                }
+            }
+            Message::State(state) => {
+                if let Chosen::Note(id) = project.chosen {
+                    project.change_things(|book| {
+                        if let Some(note) = fields::note_mut(book, id) {
+                            note.state = state;
+                        }
+                    });
+                }
+            }
+            Message::Shift(id, shift) => project.change(|book| {
+                book.shift_point(id, shift);
+            }),
+            _ => {}
+        }
+    }
+
+    fn go_to_section(&mut self, section: Section) {
+        self.is_bare = false;
+        if section == Section::Books {
+            self.read_shelf();
+        }
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let is_same = project.section == section;
+        self.settings.list.is_open = !is_same || !self.settings.list.is_open;
+        project.show(section);
+    }
+
+    fn choose(&mut self, chosen: Chosen) {
+        if let Some(project) = &mut self.project {
+            self.settings.side.is_open = chosen != Chosen::Nothing;
+            project.choose(chosen);
+        }
+    }
+
+    pub fn enlarge(&mut self) -> Task<Message> {
+        if self.large_tries == 0 {
+            return Task::none();
+        }
+        self.large_tries -= 1;
+        let large = window::latest().and_then(|window| window::maximize(window, true));
+        let pause = async { tokio::time::sleep(LARGE_PAUSE).await };
+        Task::batch([large, Task::perform(pause, |()| Message::Enlarge)])
+    }
+
+    fn focused(&mut self, has_focus: bool) {
+        if !has_focus {
+            if let Some(project) = &mut self.project
+                && project.has_changes()
+            {
+                project.save();
+            }
+            return;
+        }
+        self.now = crate::shelf::now() as i64;
+        self.offset = crate::shelf::offset();
+        match &self.project {
+            Some(project) => project.look_outside(),
+            None => self.read_shelf(),
+        }
+    }
+
+    fn escape(&mut self) -> Task<Message> {
+        if self.popup.take().is_some() {
+            return focus(PAGE);
+        }
+        if let Some(project) = &mut self.project
+            && project.finding.is_open
+        {
+            project.finding.is_open = false;
+            project.page.hits.clear();
+            return focus(PAGE);
+        }
+        self.is_bare = false;
+        Task::none()
+    }
+
+    fn follow_chapter(&mut self) -> Task<Message> {
+        let Some(project) = &self.project else {
+            return Task::none();
+        };
+        let place = project.chapter_here().map(|id| project.book.order(id));
+        let (Some(place), Section::Chapters) = (place, project.section) else {
+            return Task::none();
+        };
+        let row = crate::view::list::row_height(self.style);
+        let (top, (from, height)) = (place as f32 * row, self.list_at);
+        if height <= 0.0 || top >= from && top + row <= from + height {
+            return Task::none();
+        }
+        let y = if top < from { top } else { top + row - height };
+        operation::scroll_to(LIST, operation::AbsoluteOffset { x: 0.0, y })
+    }
+
+    pub fn read_shelf(&mut self) {
+        let home = self.settings.home(&self.dirs);
+        self.shelf = Shelf::read(&self.dirs, &home);
+    }
+}

@@ -17,7 +17,7 @@ pub struct Idea {
     pub tone: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     Idea,
     Beginning,

@@ -1,0 +1,83 @@
+mod bar;
+pub mod idea;
+pub mod list;
+mod middle;
+mod popups;
+mod side;
+mod start;
+
+pub use popups::found_row;
+
+use crate::app::{App, Message};
+use crate::kit::{Element, filled, grip};
+use iced::widget::{column, container, opaque, row, space, stack};
+use iced::{Fill, Length};
+
+pub const BAR: &str = "bar";
+pub const LIST_PANEL: &str = "list panel";
+pub const MIDDLE: &str = "middle";
+pub const SIDE: &str = "side panel";
+pub const TOOLS: &str = "tools";
+pub const STATUS: &str = "status";
+
+impl App {
+    pub fn view(&self) -> Element<'_> {
+        let style = self.style;
+        let Some(project) = &self.project else {
+            return self.framed(self.start_page());
+        };
+        if self.is_bare {
+            return self.framed(self.page(project));
+        }
+        let mut parts = row![self.bar(project)];
+        if self.settings.list.is_open {
+            let width = self.settings.list.width;
+            let list = container(self.list(project))
+                .id(LIST_PANEL)
+                .width(width)
+                .height(Fill)
+                .style(move |_| filled(style.sidebar));
+            let edge = grip(style, width, false, Message::ListWidth);
+            parts = parts.push(list).push(edge);
+        }
+        let middle = column![
+            self.tools(project),
+            self.centre(project),
+            self.status(project)
+        ];
+        let middle = container(middle).id(MIDDLE).width(Fill).height(Fill);
+        if !self.is_side_open() {
+            return self.framed(parts.push(middle).into());
+        }
+        let width = self.settings.side.width;
+        let side = container(self.side(project))
+            .id(SIDE)
+            .width(width)
+            .height(Fill)
+            .style(move |_| filled(style.sidebar));
+        let side = row![grip(style, width, true, Message::SideWidth), side];
+        let parts = if self.is_narrow() {
+            let over = row![space().width(Fill), opaque(side)];
+            parts.push(stack![middle, over])
+        } else {
+            parts.push(middle).push(side)
+        };
+        self.framed(parts.into())
+    }
+
+    fn framed<'a>(&'a self, content: Element<'a>) -> Element<'a> {
+        let style = self.style;
+        let mut layers = stack![content];
+        if let Some(popup) = &self.popup {
+            layers = layers.push(self.popup(popup));
+        }
+        if let Some(told) = &self.told {
+            layers = layers.push(self.told(told));
+        }
+        container(layers)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| filled(style.background))
+            .into()
+    }
+}

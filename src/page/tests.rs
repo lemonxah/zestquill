@@ -234,14 +234,14 @@ fn a_double_click_takes_the_word_and_a_drag_goes_on_in_words() {
     rig.act(Act::Press(Point::new(400.0, 214.0), 3, false));
     assert!(FIRST.starts_with(&rig.page.selected()) && rig.page.selected().len() > 100);
     rig.act(Act::All);
-    assert!(
-        rig.page
-            .selected()
-            .starts_with("The Inn at the Ford\n\nThe rain")
-    );
+    assert!(rig.page.selected().starts_with("The rain"));
     assert!(!rig.page.selected().contains("Morning"));
     rig.act(Act::All);
-    assert!(rig.page.selected().contains("Morning"));
+    let whole = rig.page.selected();
+    assert!(whole.starts_with("The Inn at the Ford\n\nThe rain") && whole.contains("Morning"));
+    rig.page.go(quill_book::pages::Place::default());
+    rig.act(Act::All);
+    assert_eq!(rig.page.selected(), "The Inn at the Ford");
 }
 
 #[test]

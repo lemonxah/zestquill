@@ -14,7 +14,8 @@ use quill_book::{Book, By};
 use std::cell::RefCell;
 pub use widget::{Paint, page};
 
-pub const BOOK_FONT: &str = "Libertinus Serif";
+pub const READING: f32 = 0.4;
+const BOOK_FONT: &str = "Libertinus Serif";
 pub const TYPE_FONT: &str = "Courier Prime";
 const LEAST_ZOOM: f32 = 0.6;
 const MOST_ZOOM: f32 = 3.0;
@@ -172,8 +173,37 @@ impl Page {
         flow.settle(&self.pages, &self.tints);
     }
 
+    fn mark(&self, place: Place) -> Option<(u32, bool, usize)> {
+        let sheet = self.pages.sheets.get(place.sheet)?;
+        let body = sheet.body();
+        let is_title = place.at < body;
+        let at = if is_title { place.at } else { place.at - body };
+        Some((sheet.id, is_title, at))
+    }
+
+    fn marked(&self, place: Place, mark: Option<(u32, bool, usize)>) -> Place {
+        let known = mark.and_then(|(id, is_title, at)| {
+            let sheet = self.pages.order(id)?;
+            let own = &self.pages.sheets[sheet];
+            let at = if is_title {
+                at.min(own.title().len())
+            } else {
+                own.body() + at
+            };
+            Some(Place { sheet, at })
+        });
+        self.pages.clamp(known.unwrap_or(place))
+    }
+
     pub fn sync(&mut self, book: &Book) {
+        let marks = [self.mark(self.from), self.mark(self.at)];
+        let sheets = &self.pages.sheets;
+        let top = sheets.get(self.flow.get_mut().anchor.sheet);
+        let top = top.map(|sheet| sheet.id);
         self.pages.sync(book);
+        if let Some(sheet) = top.and_then(|id| self.pages.order(id)) {
+            self.flow.get_mut().anchor.sheet = sheet;
+        }
         self.tints = self
             .pages
             .sheets
@@ -184,7 +214,8 @@ impl Page {
                 seams.map(|(range, _, _)| range).collect()
             })
             .collect();
-        (self.from, self.at) = (self.pages.clamp(self.from), self.pages.clamp(self.at));
+        self.from = self.marked(self.from, marks[0]);
+        self.at = self.marked(self.at, marks[1]);
         self.flow.get_mut().settle(&self.pages, &self.tints);
     }
 
@@ -224,7 +255,11 @@ impl Page {
     }
 
     pub fn sheet_in_sight(&self) -> usize {
-        self.flow.borrow().anchor.sheet
+        let mut flow = self.flow.borrow_mut();
+        let middle = flow.frame.size.height * READING;
+        let seen = flow.seen(&self.pages, &self.tints);
+        let own = seen.iter().rfind(|own| own.top <= middle);
+        own.or(seen.first()).map_or(0, |own| own.sheet)
     }
 
     pub fn is_picked(&self, pick: Pick) -> bool {
@@ -352,7 +387,7 @@ impl Page {
     fn select_all(&mut self) {
         let sheet = self.pages.whole_sheet(self.at);
         let is_whole = (self.from.min(self.at), self.from.max(self.at)) == sheet;
-        (self.from, self.at) = if is_whole {
+        (self.from, self.at) = if is_whole || sheet.0 == sheet.1 {
             let end = self.pages.walk(self.at, Step::End);
             (Place::default(), end)
         } else {

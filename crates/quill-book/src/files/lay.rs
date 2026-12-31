@@ -6,7 +6,9 @@ use crate::chapters::Sum;
 use crate::chats::Chat;
 use crate::front::Matter;
 use crate::genre::Genre;
+use crate::mark::Shown;
 use crate::notes::Kind;
+use crate::way::Way;
 use crate::words::short;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -47,6 +49,7 @@ pub struct Head {
     pub now: u32,
     pub sections: Vec<String>,
     pub uses: Vec<String>,
+    pub way: Way,
     pub writers: Writers,
     pub voices: Voices,
     pub genre: Genre,
@@ -160,7 +163,7 @@ pub fn head(book: &Book) -> Head {
         made: book.made,
         changed: book.changed,
         words: book.words(),
-        last: short(last, LAST),
+        last: short(&Shown::of(last).text, LAST),
         is_archived: book.is_archived,
         is_adult: book.is_adult,
         is_private: book.is_private,
@@ -170,6 +173,7 @@ pub fn head(book: &Book) -> Head {
         now: book.now,
         sections: book.sections.clone(),
         uses: book.uses.clone(),
+        way: book.way,
         writers: book.writers.clone(),
         voices: book.voices.clone(),
         genre: book.genre.clone(),

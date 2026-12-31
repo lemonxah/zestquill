@@ -29,6 +29,7 @@ pub struct Style {
     pub selection_text: Color,
     pub hover: Color,
     pub border: Color,
+    pub mark: Color,
     pub success: Color,
     pub warning: Color,
     pub danger: Color,
@@ -58,6 +59,14 @@ pub fn fade(colour: Color, amount: f32) -> Color {
     }
 }
 
+pub fn shade(place: u8, is_dark: bool) -> Color {
+    let turn = f32::from(place % 12) / 12.0 * std::f32::consts::TAU;
+    let part = |ahead: f32| 0.5 + 0.5 * (turn + ahead).cos();
+    let own = Color::from_rgb(part(0.0), part(-2.1), part(2.1));
+    let towards = if is_dark { 0.78 } else { 0.42 };
+    mix(Color::from_rgb(towards, towards, towards), own, 0.38)
+}
+
 pub fn mix(first: Color, second: Color, amount: f32) -> Color {
     let blend = |first: f32, second: f32| first + (second - first) * amount;
     Color {
@@ -77,21 +86,22 @@ impl Style {
     fn dark() -> Self {
         Self {
             is_dark: true,
-            background: color!(0x0012_1216),
-            sidebar: color!(0x0018_181d),
-            surface: color!(0x001e_1e26),
-            raised: color!(0x0028_2832),
-            text: color!(0x00e4_e4e8),
-            muted: color!(0x009a_9aac),
-            accent: color!(0x006a_a4f5),
-            accent_text: color!(0x000c_1526),
-            selection: color!(0x002c_4266),
-            selection_text: color!(0x00e4_e4e8),
-            hover: color!(0x0024_242d),
-            border: color!(0x0030_303b),
-            success: color!(0x008c_cf6e),
-            warning: color!(0x00f0_c45f),
-            danger: color!(0x00f0_5f6a),
+            background: color!(0x0014_161b),
+            sidebar: color!(0x001a_1d23),
+            surface: color!(0x0020_242b),
+            raised: color!(0x0029_2e37),
+            text: color!(0x00e6_e6e3),
+            muted: color!(0x009c_a0a8),
+            accent: color!(0x0084_d613),
+            accent_text: color!(0x001a_1d23),
+            selection: color!(0x0033_4320),
+            selection_text: color!(0x00f0_f2ea),
+            hover: color!(0x0026_2a32),
+            border: color!(0x0032_3740),
+            mark: color!(0x00ff_8c14),
+            success: color!(0x0084_d613),
+            warning: color!(0x00ff_b04d),
+            danger: color!(0x00f0_6a6a),
             shadow: Color::from_rgba8(0, 0, 0, 0.45),
             radius: 8.0,
             font: Font::DEFAULT,
@@ -106,22 +116,23 @@ impl Style {
     fn light() -> Self {
         Self {
             is_dark: false,
-            background: color!(0x00f4_f4f8),
-            sidebar: color!(0x00ec_ecf2),
-            surface: color!(0x00ff_ffff),
-            raised: color!(0x00ff_ffff),
-            text: color!(0x001c_1c22),
-            muted: color!(0x0063_6372),
-            accent: color!(0x002f_6fd0),
+            background: color!(0x00ef_eee9),
+            sidebar: color!(0x00f6_f5f1),
+            surface: color!(0x00ff_fefb),
+            raised: color!(0x00ff_fefb),
+            text: color!(0x001f_2126),
+            muted: color!(0x0060_636b),
+            accent: color!(0x0044_7a04),
             accent_text: color!(0x00ff_ffff),
-            selection: color!(0x00cf_e0fb),
-            selection_text: color!(0x0010_233f),
-            hover: color!(0x00e2_e2eb),
-            border: color!(0x00d8_d8e2),
-            success: color!(0x002f_8a3c),
-            warning: color!(0x009a_6700),
-            danger: color!(0x00c4_313d),
-            shadow: Color::from_rgba8(20, 20, 40, 0.18),
+            selection: color!(0x00de_eec4),
+            selection_text: color!(0x001a_1d23),
+            hover: color!(0x00e6_e4dc),
+            border: color!(0x00d8_d6cd),
+            mark: color!(0x00d9_6a00),
+            success: color!(0x0044_7a04),
+            warning: color!(0x009a_5b00),
+            danger: color!(0x00b9_2c36),
+            shadow: Color::from_rgba8(40, 36, 20, 0.18),
             ..Self::dark()
         }
     }
@@ -152,10 +163,10 @@ impl Style {
             text: self.text,
             faint: self.muted,
             tint: mix(self.text, self.accent, 0.45),
-            select: fade(self.accent, 0.32),
-            hit: fade(self.warning, 0.22),
-            found: fade(self.warning, 0.5),
-            caret: self.text,
+            select: fade(self.accent, 0.3),
+            hit: fade(self.mark, 0.2),
+            found: fade(self.mark, 0.45),
+            caret: self.mark,
         }
     }
 }

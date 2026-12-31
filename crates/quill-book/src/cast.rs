@@ -82,7 +82,7 @@ pub struct Card {
     pub page: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
     Name,
     Age,
@@ -417,7 +417,7 @@ impl Stage {
         }
     }
 
-    fn free_shade(&self) -> u8 {
+    pub fn free_shade(&self) -> u8 {
         let used = |shade: u8| self.cast.iter().filter(|card| card.shade == shade).count();
         (0..SHADES).min_by_key(|shade| used(*shade)).unwrap_or(0)
     }

@@ -1,0 +1,334 @@
+use super::command::Command;
+use super::popup::{Named, Popup};
+use super::project::{Project, Section};
+use super::{App, Message, PAGE, focus};
+use crate::keeper::Keeper;
+use crate::shelf::Shelf;
+use iced::Task;
+use quill_book::Book;
+use quill_book::files::{ENDING, Store, Trouble, folder_for, pack, slug};
+use std::path::{Path, PathBuf};
+use std::process::Command as Program;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Open,
+    Home,
+    Pack(PathBuf),
+}
+
+fn pick(ask: Ask, start: PathBuf) -> Task<Message> {
+    let dialog = rfd::AsyncFileDialog::new().set_directory(&start);
+    let asked = ask.clone();
+    let chosen = async move {
+        let chosen = match &asked {
+            Ask::Open => {
+                let dialog = dialog.set_title("Open a book");
+                let dialog = dialog.add_filter("Books of zestquill", &[ENDING]);
+                dialog.pick_file().await
+            }
+            Ask::Home => {
+                let dialog = dialog.set_title("Folder for new books");
+                dialog.pick_folder().await
+            }
+            Ask::Pack(folder) => {
+                let name = folder.file_name().unwrap_or_default().to_string_lossy();
+                let dialog = dialog.set_title("Pack the book into one file");
+                dialog
+                    .set_file_name(format!("{name}.zip"))
+                    .save_file()
+                    .await
+            }
+        };
+        chosen.map(|file| file.path().to_owned())
+    };
+    Task::perform(chosen, move |path| Message::Picked(ask.clone(), path))
+}
+
+fn coded(path: &Path) -> String {
+    let bytes = path.as_os_str().as_encoded_bytes().iter();
+    bytes
+        .map(|byte| match byte {
+            b'/' | b'-' | b'_' | b'.' | b'~' => char::from(*byte).to_string(),
+            byte if byte.is_ascii_alphanumeric() => char::from(*byte).to_string(),
+            byte => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+fn into_trash(folder: &Path, data_home: &Path) -> Result<(), String> {
+    let trash = data_home.join("Trash");
+    let (files, info) = (trash.join("files"), trash.join("info"));
+    let told = |error: std::io::Error| error.to_string();
+    std::fs::create_dir_all(&files).map_err(told)?;
+    std::fs::create_dir_all(&info).map_err(told)?;
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let mut own = name.to_string();
+    let mut count = 2;
+    while files.join(&own).exists() || info.join(format!("{own}.trashinfo")).exists() {
+        own = format!("{name} {count}");
+        count += 1;
+    }
+    let path = coded(folder);
+    let time = jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S");
+    let note = info.join(format!("{own}.trashinfo"));
+    let text = format!("[Trash Info]\nPath={path}\nDeletionDate={time}\n");
+    std::fs::write(&note, text).map_err(told)?;
+    std::fs::rename(folder, files.join(&own)).map_err(|error| {
+        let _ = std::fs::remove_file(&note);
+        format!("The folder could not be moved to the trash: {error}")
+    })
+}
+
+fn change_closed(folder: &Path, change: impl FnOnce(&mut Book)) -> Result<(), Trouble> {
+    let mut opened = Store::open(folder)?;
+    change(&mut opened.book);
+    opened.store.close(&opened.book)?;
+    Ok(())
+}
+
+impl App {
+    fn home(&self) -> PathBuf {
+        let home = self.settings.home(&self.dirs);
+        let _ = std::fs::create_dir_all(&home);
+        home
+    }
+
+    fn launch(&mut self, program: &mut Program) {
+        match program.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
+            Err(error) => {
+                let name = program.get_program().to_string_lossy().into_owned();
+                self.tell(format!("{name} could not be started: {error}"), None);
+            }
+        }
+    }
+
+    fn enter(&mut self, store: Store, book: Book) -> &mut Project {
+        if let Some(mut old) = self.project.take() {
+            old.close();
+        }
+        self.count += 1;
+        let (number, news) = (self.count, self.news.clone());
+        let folder = store.folder.clone();
+        let folder = folder.canonicalize().unwrap_or(folder);
+        Shelf::note(&self.dirs, &folder);
+        self.settings.last.clone_from(&folder);
+        let keeper = Keeper::start(store, move |new| {
+            let _ = news.unbounded_send(Message::News(number, new));
+        });
+        let mut project = Project::new(book, folder, keeper);
+        project.dress(self.settings.is_manuscript, self.settings.page_size);
+        project.go_to_end();
+        self.popup = None;
+        self.project.insert(project)
+    }
+
+    pub fn open(&mut self, path: &Path) -> Result<(), Trouble> {
+        let whole = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let folder = if whole.is_dir() {
+            whole.as_path()
+        } else {
+            whole.parent().unwrap_or(&whole)
+        };
+        if self
+            .project
+            .as_ref()
+            .is_some_and(|own| own.folder == folder)
+        {
+            return Ok(());
+        }
+        let opened = Store::open(&whole)?;
+        let project = self.enter(opened.store, opened.book);
+        project.damages = opened.damages;
+        if !opened.changed.is_empty() {
+            let names = opened.changed.iter();
+            let names =
+                names.map(|(id, _)| format!("\u{201c}{}\u{201d}", project.book.heading(*id)));
+            let names = names.collect::<Vec<_>>().join(", ");
+            self.tell(
+                format!("Changed by another program and taken over: {names}"),
+                None,
+            );
+        }
+        self.read_shelf();
+        Ok(())
+    }
+
+    pub fn try_open(&mut self, path: &Path) -> Task<Message> {
+        match self.open(path) {
+            Ok(()) => focus(PAGE),
+            Err(error) => {
+                self.tell(error.to_string(), None);
+                Task::none()
+            }
+        }
+    }
+
+    fn make_book(&mut self) -> Task<Message> {
+        let Some(Popup::New(new)) = self.popup.clone() else {
+            return Task::none();
+        };
+        let title = new.title.trim();
+        let title = if title.is_empty() { "New book" } else { title };
+        let folder = folder_for(&self.home(), title);
+        let now = crate::shelf::now();
+        let mut book = Book::new(&format!("{now:x}-{}", slug(title)));
+        (book.title, book.author) = (title.to_owned(), new.author.trim().to_owned());
+        (book.made, book.changed) = (now, now);
+        if new.genre != super::popup::NO_GENRE {
+            new.genre.trim().clone_into(&mut book.genre.main);
+        }
+        let id = book.new_chapter("");
+        match Store::create(&folder, &book) {
+            Ok(store) => {
+                let project = self.enter(store, book);
+                project.section = Section::Chapters;
+                project.go_to_chapter(id);
+                self.settings.side.is_open = false;
+                self.read_shelf();
+                focus(PAGE)
+            }
+            Err(error) => {
+                self.tell(error.to_string(), None);
+                Task::none()
+            }
+        }
+    }
+
+    fn rename(&mut self, folder: &Path, title: String) {
+        if title.is_empty() {
+            return;
+        }
+        match &mut self.project {
+            Some(project) if project.folder == folder => {
+                project.set(|book| book.title = title.clone());
+                project.save();
+            }
+            _ => {
+                if let Err(error) = change_closed(folder, |book| book.title.clone_from(&title)) {
+                    self.tell(error.to_string(), None);
+                    return;
+                }
+            }
+        }
+        let known = self
+            .shelf
+            .books
+            .iter_mut()
+            .find(|book| book.folder == folder);
+        if let Some(known) = known {
+            known.title = title;
+        }
+    }
+
+    fn take_popup_name(&mut self) -> Task<Message> {
+        let Some(Popup::Name(named, text)) = self.popup.take() else {
+            return Task::none();
+        };
+        let text = text.trim().to_owned();
+        match named {
+            Named::Chapter(id) => {
+                if let Some(project) = &mut self.project {
+                    project.change(|book| {
+                        book.set_title(id, &text);
+                    });
+                }
+                focus(PAGE)
+            }
+            Named::Book(folder) => {
+                self.rename(&folder, text);
+                Task::none()
+            }
+        }
+    }
+
+    fn title_of(&self, folder: &Path) -> String {
+        let known = self.shelf.books.iter().find(|book| book.folder == folder);
+        known.map(|book| book.title.clone()).unwrap_or_default()
+    }
+
+    pub fn follow_files(&mut self, command: Command) -> Task<Message> {
+        match command {
+            Command::MakeBook => return self.make_book(),
+            Command::OpenOther => return pick(Ask::Open, self.home()),
+            Command::Open(folder) => return self.try_open(&folder),
+            Command::OpenBeside(folder) => {
+                let own = std::env::current_exe().unwrap_or_else(|_| crate::NAME.into());
+                self.launch(Program::new(own).arg(folder));
+            }
+            Command::NameBook(folder) => {
+                let title = self.title_of(&folder);
+                return self.open_popup(Popup::Name(Named::Book(folder), title));
+            }
+            Command::TakeName => return self.take_popup_name(),
+            Command::Archive(folder, is_archived) => {
+                let changed = change_closed(&folder, |book| book.is_archived = is_archived);
+                if let Err(error) = changed {
+                    self.tell(error.to_string(), None);
+                }
+                self.read_shelf();
+            }
+            Command::Pack(folder) => {
+                if let Some(project) = &mut self.project
+                    && project.folder == folder
+                {
+                    project.save();
+                }
+                return pick(Ask::Pack(folder), self.dirs.documents.clone());
+            }
+            Command::ShowFolder(folder) => self.launch(Program::new("xdg-open").arg(folder)),
+            Command::AskTrash(folder) => {
+                let title = self.title_of(&folder);
+                return self.open_popup(Popup::Trash(folder, title));
+            }
+            Command::Trash(folder) => self.trash(&folder),
+            Command::ChooseHome => return pick(Ask::Home, self.home()),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn trash(&mut self, folder: &Path) {
+        let is_ours = quill_book::files::peek(folder).is_some();
+        let data_home = self
+            .dirs
+            .data
+            .parent()
+            .unwrap_or(&self.dirs.data)
+            .to_owned();
+        let result = if is_ours {
+            into_trash(folder, &data_home)
+        } else {
+            Err("This is not a book of zestquill.".into())
+        };
+        match result {
+            Ok(()) => {
+                Shelf::forget(&self.dirs, folder);
+                self.tell("The book is in the trash.", None);
+            }
+            Err(error) => self.tell(error, None),
+        }
+        self.read_shelf();
+    }
+
+    pub fn picked(&mut self, ask: Ask, path: Option<PathBuf>) -> Task<Message> {
+        let Some(path) = path else {
+            return Task::none();
+        };
+        match ask {
+            Ask::Open => return self.try_open(&path),
+            Ask::Home => {
+                self.settings.books = path;
+                self.read_shelf();
+            }
+            Ask::Pack(folder) => match pack(&folder, &path) {
+                Ok(count) => self.tell(format!("{count} files were packed."), None),
+                Err(error) => self.tell(error.to_string(), None),
+            },
+        }
+        Task::none()
+    }
+}

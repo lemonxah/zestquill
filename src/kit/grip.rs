@@ -119,7 +119,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
         let bounds = layout.bounds();
         let is_held = tree.state.downcast_ref::<State>().held.is_some();
         let is_lit = is_held || cursor.is_over(bounds);
-        let ground: Color = self.style.background;
+        let ground: Color = self.style.sidebar;
         renderer.fill_quad(
             renderer::Quad {
                 bounds,
@@ -129,9 +129,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
         );
         let edge = Rectangle {
             x: if self.is_right {
-                bounds.x + bounds.width - 1.0
-            } else {
                 bounds.x
+            } else {
+                bounds.x + bounds.width - 1.0
             },
             width: 1.0,
             ..bounds

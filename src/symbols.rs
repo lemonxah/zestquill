@@ -10,23 +10,19 @@ macro_rules! symbols {
 
 const SYMBOLS: &[(&str, &[u8])] = symbols![
     "arrow-down",
-    "arrow-left",
-    "arrow-right",
     "arrow-up",
     "asterisk",
     "bold",
     "book-open",
-    "calendar",
     "check",
     "chevron-down",
-    "chevron-left",
     "chevron-right",
     "chevron-up",
     "circle",
-    "circle-alert",
     "circle-check",
     "circle-half",
     "copy",
+    "corner-down-right",
     "ellipsis",
     "file-archive",
     "file-plus",
@@ -36,7 +32,6 @@ const SYMBOLS: &[(&str, &[u8])] = symbols![
     "folder-open",
     "git-branch",
     "globe",
-    "history",
     "indent",
     "info",
     "italic",
@@ -45,6 +40,7 @@ const SYMBOLS: &[(&str, &[u8])] = symbols![
     "lightbulb",
     "link",
     "maximize",
+    "message",
     "minus",
     "notebook",
     "outdent",
@@ -57,7 +53,6 @@ const SYMBOLS: &[(&str, &[u8])] = symbols![
     "settings",
     "split",
     "trash-2",
-    "triangle-alert",
     "type",
     "undo-2",
     "user",
@@ -71,6 +66,19 @@ static HANDLES: LazyLock<HashMap<&str, Handle>> = LazyLock::new(|| {
         .map(|(name, bytes)| (*name, Handle::from_memory(*bytes)))
         .collect()
 });
+
+static MARK: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(include_bytes!("../images/zestquill-mark.svg")));
+static LOGO: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(include_bytes!("../images/zestquill-logo.svg")));
+
+pub fn mark() -> Handle {
+    MARK.clone()
+}
+
+pub fn logo() -> Handle {
+    LOGO.clone()
+}
 
 pub fn find(name: &str) -> Option<Handle> {
     HANDLES.get(name).cloned()

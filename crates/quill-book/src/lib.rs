@@ -18,6 +18,7 @@ pub mod remarks;
 pub mod samples;
 pub mod splice;
 pub mod steps;
+pub mod way;
 pub mod words;
 
 pub use book::{Book, By, Piece, Voices, Writers};
@@ -29,3 +30,4 @@ pub use idea::{Idea, Part, Thought};
 pub use notes::{Kind, Note, State};
 pub use points::{Point, Shift, Stand};
 pub use remarks::Remark;
+pub use way::{Mode, Way};

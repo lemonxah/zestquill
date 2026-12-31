@@ -138,8 +138,15 @@ impl Pages {
 
     pub fn whole_sheet(&self, place: Place) -> (Place, Place) {
         let sheet = place.sheet.min(self.sheets.len().saturating_sub(1));
-        let end = self.sheets.get(sheet).map_or(0, super::Sheet::end);
-        (Place { sheet, at: 0 }, Place { sheet, at: end })
+        let own = self.sheets.get(sheet);
+        let (body, end) = own.map_or((0, 0), |own| (own.body(), own.end()));
+        let title = own.map_or(0, |own| own.title().len());
+        let (from, until) = if place.at < body {
+            (0, title)
+        } else {
+            (body, end)
+        };
+        (Place { sheet, at: from }, Place { sheet, at: until })
     }
 }
 

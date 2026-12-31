@@ -2,6 +2,7 @@ mod disk;
 mod form;
 mod lay;
 mod peek;
+mod plan;
 mod read;
 mod store;
 #[cfg(test)]
