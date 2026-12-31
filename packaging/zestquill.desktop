@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=zestquill
+GenericName=Book editor
+Comment=Write books
+Exec=zestquill %f
+Icon=zestquill
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=application/x-zestquill;
+StartupWMClass=zestquill

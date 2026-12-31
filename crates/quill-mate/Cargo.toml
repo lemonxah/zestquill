@@ -1,0 +1,17 @@
+[package]
+name = "quill-mate"
+description = "Writing partner of zestquill"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+quill-book.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+quill-book = { workspace = true, features = ["samples"] }

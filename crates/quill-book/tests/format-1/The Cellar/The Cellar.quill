@@ -1,0 +1,66 @@
+format = 1
+key = "test"
+title = "The Cellar"
+subtitle = ""
+author = "A. Writer"
+language = ""
+made = 0
+changed = 0
+words = 14
+last = "Later."
+is_archived = false
+is_adult = false
+is_private = false
+has_open_secrets = false
+dress = ""
+goal = 0
+now = 4
+sections = ["Recipes"]
+uses = []
+
+[writers]
+book = ""
+chats = ""
+memory = ""
+
+[voices]
+writer = ""
+hers = ""
+
+[genre]
+main = "horror"
+more = []
+light = "middle"
+pace = "middle"
+detail = "middle"
+audience = "adults"
+
+[matter]
+series = ""
+isbn = ""
+publisher = ""
+year = ""
+cover = ""
+copyright = ""
+dedication = """
+For *you*
+
+and you"""
+epigraph = ""
+about = ""
+
+[[chapters]]
+id = 1
+title = 'The Inn: a "beginning"'
+file = "01-the-inn-a-beginning.md"
+is_plain = false
+is_out = false
+is_proposed = false
+
+[[chapters]]
+id = 4
+title = ""
+file = "02-chapter.md"
+is_plain = false
+is_out = false
+is_proposed = false

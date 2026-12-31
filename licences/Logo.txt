@@ -1,0 +1,4 @@
+Logo of zestquill
+
+The letters are outlines from the font Zen Dots (SIL Open Font License 1.1),
+https://github.com/google/fonts/tree/main/ofl/zendots

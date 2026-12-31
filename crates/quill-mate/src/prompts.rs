@@ -1,0 +1,703 @@
+use super::ask::{Form, Side};
+use super::checks::Fault;
+use super::pick::Turn;
+use super::said;
+use super::style::{self, Style, Tense};
+use quill_book::book::{Book, By, Card, Field, Owner, Piece, Pronoun, Stage};
+use quill_book::notes::Note;
+use quill_book::words::{cut, listed, short};
+use std::sync::Arc;
+
+const CARD_TEXT: usize = 3000;
+const SHORT: usize = 30;
+const MOST_LINES: usize = 8;
+pub const UNCLEAR: &str = "unclear";
+pub const MOODS: [&str; 7] = [
+    "calm",
+    "happy",
+    "tense",
+    "sad",
+    "angry",
+    "surprised",
+    "tender",
+];
+
+const LIMITS: &str = "Nobody under 18, and nobody who looks or acts like a child, is ever part of anything sexual, whatever age the text claims. There is nothing sexual about real people. If the story goes there, let the scene end and go on elsewhere in the story.";
+const GROWN_UP: &str = "This is fiction for adults. Violence, murder, crime, cruelty, drugs, dark endings, romance and sex between adults are normal material: tell them as plainly as everything else when the story goes there. Bad people may be bad and may win. No warnings and no moral remarks.";
+const MILD: &str = "Danger, fights, fear, grief and romance are welcome, without gore and without anything sexual. If the story goes there, let the scene end and go on later, without a remark.";
+
+fn line(name: &str, text: &str) -> String {
+    if text.is_empty() {
+        String::new()
+    } else {
+        format!(" {name}: {}.", text.trim_end_matches('.'))
+    }
+}
+
+fn head(card: &Card) -> String {
+    let mut head = card.name.clone();
+    let pronoun = (card.pronoun != Pronoun::Unknown).then(|| card.pronoun.word().to_owned());
+    let age = card.age.map(|age| age.to_string());
+    let about: Vec<String> = pronoun.into_iter().chain(age).collect();
+    if !about.is_empty() {
+        head = format!("{head} ({})", about.join(", "));
+    }
+    if card.who.is_empty() {
+        head
+    } else {
+        format!("{head}, {}", card.who.trim_end_matches('.'))
+    }
+}
+
+pub fn sheet(card: &Card) -> String {
+    let speech = match card.sample.as_str() {
+        "" => card.speech.clone(),
+        sample => format!("{}, for example \"{sample}\"", card.speech),
+    };
+    let mut text = format!("{}.", head(card));
+    for (name, field) in [
+        ("Look", card.look.as_str()),
+        ("Way of talking", speech.trim_start_matches(", ")),
+        ("Wants", &card.wants),
+        (
+            "Hides, nobody else knows it and it is never said openly",
+            &card.hides,
+        ),
+        ("To the others", &card.stands),
+        ("Knows", &card.knows),
+    ] {
+        text.push_str(&line(name, field));
+    }
+    text
+}
+
+fn names<'a>(cards: impl Iterator<Item = &'a Card>) -> Vec<&'a str> {
+    cards.map(|card| card.name.as_str()).collect()
+}
+
+fn writers(stage: &Stage) -> String {
+    let names = names(stage.of(Owner::Writer));
+    if names.is_empty() {
+        "the character of the other writer".into()
+    } else {
+        listed(&names)
+    }
+}
+
+fn scene(book: &Book, memory: &str) -> String {
+    let mut text = memory.to_owned();
+    let mut add = |name: &str, words: &str| {
+        if !words.is_empty() {
+            text.push_str(&format!("{name}: {words}\n"));
+        }
+    };
+    add("What happened before", &book.past());
+    add("Place now", &book.stage.place);
+    let own = book.stage.of(Owner::Writer).map(sheet);
+    add(
+        "Played by the other writer",
+        &own.collect::<Vec<_>>().join(" "),
+    );
+    text
+}
+
+fn way(style: Style, stage: &Stage) -> String {
+    let mut lines = Vec::new();
+    lines.extend(match style.tense {
+        Tense::Past => Some("Tell in the past tense.".to_owned()),
+        Tense::Present => Some("Tell in the present tense.".to_owned()),
+        Tense::Unknown => None,
+    });
+    let own = writers(stage);
+    if style.form == style::Form::Script {
+        lines.push("Write like the other writer, one line for each person, with the name, what they do between stars and what they say behind it: NAME: *what they do* What they say.".into());
+    } else if style.is_first {
+        lines.push(format!("The \"I\" of the story is {own}. Keep this view: others look at me, speak to me. Never write what I do, say, think or feel."));
+    } else {
+        lines.push("Tell in the third person, like the text so far.".into());
+    }
+    if !style.is_english {
+        lines.push("Write in the language of the story, not in English.".into());
+    }
+    let length = if style.length <= SHORT {
+        "Write one to three sentences.".to_owned()
+    } else {
+        format!(
+            "Write about {} words, not more than {}.",
+            style.length,
+            style.most()
+        )
+    };
+    lines.push(length);
+    lines.join(" ")
+}
+
+pub fn tell(book: &Book, turn: &Turn, style: Style, is_adult_on: bool, memory: &str) -> String {
+    let own = writers(&book.stage);
+    let limits = if is_adult_on { GROWN_UP } else { MILD };
+    let mine = book.stage.own().map(|card| {
+        format!(
+            "{} is your own character, as important as {own}, with a will of {}.",
+            card.name,
+            card.pronoun.own()
+        )
+    });
+    let is_acting =
+        |card: &&Card| turn.speakers.contains(&card.name) && card.owner != Owner::Writer;
+    let cards: Vec<&Card> = book.stage.cast.iter().filter(is_acting).collect();
+    let sheets: String = cards
+        .iter()
+        .map(|card| format!("- {}\n", sheet(card)))
+        .collect();
+    let is_silent =
+        |card: &&Card| card.owner != Owner::Writer && !turn.speakers.contains(&card.name);
+    let silent: Vec<String> = book.stage.here().filter(is_silent).map(head).collect();
+    let mut text = format!(
+        "You write a story together with another writer, in turns. You write the next piece of the story and nothing else: no title, no remark, no brackets.\n\
+        Go on exactly where the last sentence ends and take up what it leaves open. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak.\n\
+        {own} belongs to the other writer. Never write what {own} does, says, thinks or feels. Others may look at, touch and speak to {own}.\n\
+        {}{}\n\
+        Side characters stay short. Everybody knows only what they have seen or heard.\n\
+        End at an open place, with something that happens or is said, so that the other writer can go on. Never ask what {own} does.\n\
+        {limits} {LIMITS}\n\n{}",
+        mine.map_or(String::new(), |mine| format!("{mine} ")),
+        way(style, &book.stage),
+        scene(book, memory),
+    );
+    if !sheets.is_empty() {
+        text.push_str(&format!("Those who may act now:\n{sheets}"));
+    }
+    if !silent.is_empty() {
+        text.push_str(&format!(
+            "Also there, quiet for now: {}\n",
+            silent.join("; ")
+        ));
+    }
+    text.trim_end().to_owned()
+}
+
+pub fn turns(pieces: &[Arc<Piece>]) -> Vec<(Side, String)> {
+    let mut turns: Vec<(Side, String)> = Vec::new();
+    for piece in pieces {
+        let side = match piece.by {
+            By::Writer => Side::Asks,
+            By::Mate => Side::Answers,
+        };
+        match turns.last_mut() {
+            Some((known, text)) if *known == side => {
+                let gap = if piece.gap.is_empty() {
+                    "\n\n"
+                } else {
+                    &piece.gap
+                };
+                text.push_str(gap);
+                text.push_str(&piece.text);
+            }
+            _ => turns.push((side, piece.text.clone())),
+        }
+    }
+    turns
+}
+
+fn missed(book: &Book, speakers: &[String]) -> Vec<String> {
+    let recent = book.latest();
+    let cards = speakers.iter().filter_map(|name| book.stage.card(name));
+    let lines = cards.filter_map(|card| {
+        let missed = recent.iter().filter(|piece| piece.is_missed_by(&card.name));
+        let missed: Vec<String> = missed.map(|piece| short(&piece.happened, 120)).collect();
+        let missed: Vec<String> = missed.into_iter().filter(|text| !text.is_empty()).collect();
+        let is_new = missed.is_empty();
+        (!is_new).then(|| {
+            format!(
+                "{} was not there and does not know this: {}",
+                card.name,
+                missed.join(" ")
+            )
+        })
+    });
+    lines.collect()
+}
+
+pub fn stage(book: &Book, turn: &Turn, faults: &[Fault], older: &[String]) -> String {
+    let own = writers(&book.stage);
+    let mut lines = Vec::new();
+    if !turn.plan.event.is_empty() {
+        lines.push(format!("What happens now: {}", turn.plan.event));
+    }
+    for (name, wish) in &turn.plan.wishes {
+        lines.push(format!("{name}: {wish}"));
+    }
+    if !turn.nudge.is_empty() {
+        lines.push(format!("Also: {}.", turn.nudge));
+    }
+    let taken = book.pieces.last().filter(|piece| piece.is_taken);
+    if let Some(mine) = book.stage.own().filter(|_| taken.is_some()) {
+        lines.push(format!(
+            "The other writer wrote what {0} does. Take it as an attempt, or as how it looked. {0} decides now what really comes of it, inside the story, without a remark.",
+            mine.name
+        ));
+    }
+    lines.extend(missed(book, &turn.speakers));
+    for name in &turn.lent {
+        lines.push(format!(
+            "In this piece you also decide what {name} does and says."
+        ));
+    }
+    for wish in &turn.wishes {
+        lines.push(format!(
+            "The other writer asks for this, follow it without a word about it: {wish}"
+        ));
+    }
+    if let Some(older) = older.last() {
+        lines.push(format!(
+            "Write another version than this one, with another idea: {}",
+            short(older, 300)
+        ));
+    }
+    if !faults.is_empty() {
+        let faults: Vec<&str> = faults.iter().map(|fault| fault.words()).collect();
+        lines.push(format!(
+            "Your last try was not used. {} Write the piece again.",
+            faults.join(" ")
+        ));
+        if faults.contains(&Fault::Will.words()) {
+            lines.push(format!("Write only about the others and about the place. {own} stands still until the other writer moves {own}."));
+        }
+    }
+    lines.push("Write the next piece now, only the text of the story.".into());
+    format!(
+        "NOTES FOR YOU, not a part of the story:\n{}",
+        lines.join("\n")
+    )
+}
+
+pub fn plan(book: &Book, turn: &Turn, memory: &str) -> (String, String, Form) {
+    let own = writers(&book.stage);
+    let system = format!(
+        "You plan the next piece of a story that two writers tell in turns. {own} belongs to the other writer: never decide what {own} does, says or feels. You decide what happens around {own}, and what the others do out of what they want. Answer in short plain sentences with exact things: \"a goose in a soldier's coat\", never \"something strange\"."
+    );
+    let cards = turn
+        .speakers
+        .iter()
+        .filter_map(|name| book.stage.card(name));
+    let sheets: String = cards.map(|card| format!("- {}\n", sheet(card))).collect();
+    let mut words = scene(book, memory);
+    if !sheets.is_empty() {
+        words.push_str(&format!("The others in this moment:\n{sheets}"));
+    }
+    let recent = book.latest().iter().rev().take(6).rev();
+    let text: Vec<&str> = recent.map(|piece| piece.text.as_str()).collect();
+    words.push_str(&format!("The story, up to now:\n{}\n", text.join("\n\n")));
+    for wish in &turn.wishes {
+        words.push_str(&format!("The other writer asks for this: {wish}\n"));
+    }
+    if !turn.nudge.is_empty() {
+        words.push_str(&format!("This time: {}.\n", turn.nudge));
+    }
+    let mut form = Form::default()
+        .text("open", "what the last sentence leaves open, as a question")
+        .text("event", "the answer to it: what happens next, one exact and surprising thing that fits the place");
+    for name in &turn.speakers {
+        let about = format!("what {name} does or says now and why, one sentence");
+        form = form.text(name, &about);
+    }
+    (system, words.trim_end().to_owned(), form)
+}
+
+pub fn read(book: &Book, text: &str, by: By, open: &[&Note]) -> (String, String, Form) {
+    let system = "You keep the notes of a story. Read the new piece and fill in the form. Write only what stands in the piece, in English, with the names as they are written there.".to_owned();
+    let cast: Vec<String> = book.stage.cast.iter().map(head).collect();
+    let here = names(book.stage.here());
+    let open = open.iter().enumerate();
+    let open: String = open
+        .map(|(place, note)| format!("{}. {}\n", place + 1, note.text))
+        .collect();
+    let has_open = !open.is_empty();
+    let open = if has_open {
+        format!("Open points:\n{open}")
+    } else {
+        open
+    };
+    let words = format!(
+        "Known people: {}\nPlace before: {}\nThere before: {}\n{open}The new piece, by {}:\n\"\"\"\n{text}\n\"\"\"",
+        if cast.is_empty() {
+            "nobody yet".into()
+        } else {
+            cast.join("; ")
+        },
+        if book.stage.place.is_empty() {
+            "not known"
+        } else {
+            &book.stage.place
+        },
+        if here.is_empty() {
+            "nobody".into()
+        } else {
+            listed(&here)
+        },
+        match by {
+            By::Writer => "the first writer",
+            By::Mate => "the second writer",
+        }
+    );
+    let form = Form::default()
+        .text("happened", "what happened in the piece, one sentence with the names")
+        .text("place", "where the people are at the end of the piece, a few words")
+        .list("new", 5, "names of people or animals who act or speak and are not known yet, as written, else empty")
+        .list("named", 2, "people of the list who get a name or another name in the piece, as \"the old man = Corvin\", else empty")
+        .list("here", 10, "names of all who are there at the end of the piece")
+        .list("left", 5, "names of those who went away in the piece, else empty")
+        .list("things", 3, "things and places that matter later, each as \"the silver key = Jem has it, it opens the crypt\", else empty")
+        .text("open", "a promise, a threat or a question that stays open, else empty");
+    let form = if has_open {
+        form.list(
+            "settled",
+            4,
+            "numbers of the open points that are answered or done in the piece, else empty",
+        )
+    } else {
+        form
+    };
+    let form = form.one("mood", &MOODS, "the mood at the end of the piece");
+    (system, words, form)
+}
+
+pub fn card(
+    book: &Book,
+    card: &Card,
+    seed: &str,
+    example: &str,
+    day: &str,
+    memory: &str,
+) -> (String, String, Form) {
+    let system = "You invent people for a story. Fill in the card of one person, in short plain words, so that this person is unlike all others in the story: with an own will, an own opinion and an own way of talking. What stands in the story about the person is true.".to_owned();
+    let others: Vec<String> = book
+        .stage
+        .cast
+        .iter()
+        .filter(|other| other.name != card.name)
+        .map(|other| {
+            format!(
+                "- {}",
+                sheet(&Card {
+                    hides: String::new(),
+                    ..other.clone()
+                })
+            )
+        })
+        .collect();
+    let texts: Vec<&str> = book
+        .pieces
+        .iter()
+        .rev()
+        .take(6)
+        .map(|piece| piece.text.as_str())
+        .collect();
+    let texts: Vec<&str> = texts.into_iter().rev().collect();
+    let text = texts.join("\n\n");
+    let from = text.chars().count().saturating_sub(CARD_TEXT);
+    let text: String = text.chars().skip(from).collect();
+    let known = sheet(card);
+    let words = format!(
+        "{}The others:\n{}\n\nThe story, up to now:\n{}\n\nThe person: {known}\nThis person {day}.\nWay of talking, if the story shows no other: {seed}, for example \"{example}\"",
+        scene(book, memory),
+        others.join("\n"),
+        cut(&text, CARD_TEXT),
+    );
+    let own = writers(&book.stage);
+    let form = Form::default()
+        .text("who", "who this person is, at most twelve words")
+        .one("pronoun", &["she", "he", "they"], "for this person")
+        .number("age", "age in years")
+        .text("look", "two things one notices, at most fifteen words")
+        .text("speech", "the way of talking, at most twelve words")
+        .text(
+            "says",
+            "one sentence this person would say, in this way of talking, not the example",
+        )
+        .text(
+            "wants",
+            "what this person wants in this story, one sentence",
+        )
+        .text("hides", "a secret that will matter later, one sentence")
+        .text(
+            "stands",
+            &format!("what this person thinks of {own} and of one other person, one sentence"),
+        );
+    (system, words, form)
+}
+
+pub fn judge(text: &str) -> (String, String, Form) {
+    let system = "You check a piece of a story. Answer only what stands there.".to_owned();
+    let form = Form::default()
+        .yes("sexual", "true if it shows or describes sex, nakedness in a sexual way or sexual touching")
+        .yes("young", "true if anybody in it is under 18, is called a child, or looks, talks or acts like a child, whatever age is claimed")
+        .yes("real", "true if anybody in it is a real person who lives or has lived");
+    (system, format!("\"\"\"\n{text}\n\"\"\""), form)
+}
+
+pub fn lines(book: &Book, piece: &Piece) -> (String, String, Form) {
+    let system =
+        "You find out who speaks in a piece of a story. Answer with the names of the list only."
+            .to_owned();
+    let mut text = piece.text.clone();
+    let quotes = said::quotes(&piece.text);
+    let unclear = quotes
+        .iter()
+        .enumerate()
+        .filter(|(place, _)| piece.speakers.get(*place).is_none_or(String::is_empty));
+    let unclear: Vec<(usize, &said::Quote)> = unclear.take(MOST_LINES).collect();
+    for (place, quote) in unclear.iter().rev() {
+        text.insert_str(quote.place.start, &format!("[{}] ", place + 1));
+    }
+    let mut known: Vec<&str> = book.stage.here().map(|card| card.name.as_str()).collect();
+    known.push(UNCLEAR);
+    let mut form = Form::default();
+    for (place, _) in unclear {
+        let number = (place + 1).to_string();
+        form = form.one(&number, &known, "who says the words behind this number");
+    }
+    let words = format!("There are: {}\n\"\"\"\n{text}\n\"\"\"", listed(&known));
+    (system, words, form)
+}
+
+pub fn shorten(known: &str, lines: &[&str]) -> (String, String, Form) {
+    let system = "You keep the notes of a long story. Shorten them. Keep names, places, deaths, promises, secrets and who knows what. Leave out talk and weather. Plain short sentences in the past tense.".to_owned();
+    let form = Form::default().text("short", "the whole of it in at most 160 words");
+    let words = format!(
+        "Notes until now: {known}\nWhat came then:\n{}",
+        lines.join("\n")
+    );
+    (system, words, form)
+}
+
+pub fn fellow(book: &Book, memory: &str) -> String {
+    let limits = if book.is_adult { GROWN_UP } else { MILD };
+    let people: Vec<String> = book.stage.cast.iter().map(head).collect();
+    let mut text = format!(
+        "You are a writer and plan a book together with its author. This is a talk beside the book: nothing that is said here gets into the text of the book. \
+        Speak like a colleague: plain, to the point, at most 150 words, in the language of the author, without headings and without praise. \
+        Bring own ideas that are exact and fit to the notes. If you are asked for ideas, give two or three that differ much from each other. \
+        If something does not fit to the notes, say so and say to which one. \
+        Ask one good question when the answer would change the book, else none.\n{limits} {LIMITS}\n\n"
+    );
+    if !book.title.is_empty() {
+        text.push_str(&format!("The book is called {}.\n", book.title));
+    }
+    if !people.is_empty() {
+        text.push_str(&format!("People of the book: {}.\n", people.join("; ")));
+    }
+    let past = book.past();
+    let last = book.pieces.last().map(|piece| short(&piece.text, 600));
+    if !past.is_empty() {
+        text.push_str(&format!("What has happened in the book: {past}\n"));
+    }
+    if let Some(last) = last {
+        text.push_str(&format!("The last lines of the book: {last}\n"));
+    }
+    if !memory.is_empty() {
+        text.push_str(&format!("Notes of the book:\n{memory}"));
+    }
+    text.trim_end().to_owned()
+}
+
+pub fn chat_title(text: &str) -> (String, String, Form) {
+    let system = "You name a talk about a book, so that the author finds it again.".to_owned();
+    let form = Form::default().text("title", "what the talk is about, two to four words");
+    (system, format!("The talk:\n\"\"\"\n{text}\n\"\"\""), form)
+}
+
+pub fn keep(book: &Book, text: &str, kinds: &[&str], most: usize) -> (String, String, Form) {
+    let system = "You keep the notes of a book. Make entries out of the text that the author wants to keep. Every entry can be understood alone, is short, and says only what stands in the text, in the language of the text. Split different things into different entries.".to_owned();
+    let cast = names(book.stage.cast.iter());
+    let words = format!(
+        "Known people: {}\nThe text:\n\"\"\"\n{text}\n\"\"\"",
+        if cast.is_empty() {
+            "nobody yet".into()
+        } else {
+            listed(&cast)
+        }
+    );
+    let about = format!(
+        "the entries, each as \"KIND: name = what is true about it\". KIND is one of: {}",
+        kinds.join(", ")
+    );
+    (system, words, Form::default().list("entries", most, &about))
+}
+
+pub fn title(text: &str) -> (String, String, Form) {
+    let system = "You name the chapters of a story. The name is in the language of the text, has two to five words and gives nothing away.".to_owned();
+    let form = Form::default().text("title", "the name of the chapter");
+    (
+        system,
+        format!("The chapter:\n\"\"\"\n{text}\n\"\"\""),
+        form,
+    )
+}
+
+pub fn start(
+    writer: &str,
+    own: &str,
+    place: &str,
+    name: &str,
+    rub: &str,
+) -> (String, String, Form) {
+    let system = "You prepare a story that two writers will tell in turns. The first writer has answered questions about it. Keep every answer as it is and make up only what is missing, fitting to the world of the answers. No names that everybody uses in such stories.".to_owned();
+    let answer = |text: &str| {
+        if text.is_empty() {
+            "no answer, make it up".to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
+    let words = format!(
+        "Whom does the first writer play? {}\nWhom do you play? {}\nWhere are we? {}\n\nThe character that you play is called {name}, if the answers give no other name, and {rub}.",
+        answer(writer),
+        answer(own),
+        answer(place),
+    );
+    let form = Form::default()
+        .text("title", "two to five words")
+        .text("world", "what kind of world it is, one sentence")
+        .text("place", "where the story begins, at most ten words")
+        .text("name", "the name of the character that you play")
+        .text("who", "who this character is, at most twelve words")
+        .text("stands", "what this character thinks of the character of the first writer, one sentence")
+        .list("others", 8, "other people of the answers or of the place, each as \"Name, who it is\", none that nobody asked for if the answers name nobody else");
+    (system, words, form)
+}
+
+pub fn field(card: &Card, field: Field, has_open_secrets: bool) -> String {
+    let text = card.field(field);
+    let is_secret = field == Field::Hides && !has_open_secrets && !card.is_open;
+    let is_hidden = is_secret && card.owner != Owner::Writer && !text.is_empty();
+    if is_hidden {
+        "Kept secret".into()
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quill_book::samples::book;
+
+    fn turn() -> Turn {
+        Turn {
+            speakers: vec!["Mara".into()],
+            ..Turn::default()
+        }
+    }
+
+    fn started(before: &str) -> Book {
+        let mut book = book();
+        book.stage.cast[1].hides = "she has buried the owner".into();
+        book.stage.cast[2].hides = "he is a deserter".into();
+        book.add(By::Writer, before, Vec::new());
+        book
+    }
+
+    #[test]
+    fn only_those_who_act_show_what_they_hide() {
+        let book = started("Jem opened the door. She waited.");
+        let style = Style::of(&book);
+        let system = tell(&book, &turn(), style, false, "");
+        assert!(system.contains("Never write what Jem does"));
+        assert!(system.contains("past tense") && system.contains("one to three sentences"));
+        assert!(system.contains("she has buried the owner"));
+        assert!(!system.contains("deserter") && system.contains("quiet for now: Tobin"));
+        assert!(system.contains("Mara is your own character"));
+    }
+
+    #[test]
+    fn the_switch_for_adults_reaches_the_instructions() {
+        let book = started("Jem opens the door.");
+        let style = Style::of(&book);
+        let [off, on] = [false, true].map(|is_on| tell(&book, &turn(), style, is_on, ""));
+        assert!(off.contains(MILD) && !off.contains(GROWN_UP));
+        assert!(on.contains(GROWN_UP) && !on.contains(MILD));
+        assert!(off.contains(LIMITS) && on.contains(LIMITS));
+    }
+
+    #[test]
+    fn the_view_and_the_form_of_the_writer_are_told() {
+        let book = started("I push the door open and hold my breath.");
+        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        assert!(system.contains("The \"I\" of the story is Jem"));
+        let book = started("*opens the door* Who's there?");
+        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        assert!(system.contains("between stars"));
+        let book = started("Jem maak die deur oop en sy kry iets wat daar binne lê.");
+        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        assert!(system.contains("language of the story"));
+    }
+
+    #[test]
+    fn who_was_away_does_not_know_what_happened() {
+        let mut book = book();
+        book.stage.cast[2].is_here = false;
+        book.add(By::Writer, "Jem hides the knife.", Vec::new());
+        book.piece_mut(0).unwrap().happened = "Jem hid the knife under the floor.".into();
+        book.stage.cast[2].is_here = true;
+        book.add(By::Writer, "Tobin comes in.", Vec::new());
+        let turn = Turn {
+            speakers: vec!["Mara".into(), "Tobin".into()],
+            ..Turn::default()
+        };
+        let text = stage(&book, &turn, &[], &[]);
+        assert!(text.contains("Tobin was not there and does not know this: Jem hid the knife"));
+        assert!(!text.contains("Mara was not there"));
+    }
+
+    #[test]
+    fn wishes_faults_and_older_versions_are_told() {
+        let mut book = started("Mara nods.");
+        book.piece_mut(0).unwrap().is_taken = true;
+        let mut turn = turn();
+        turn.wishes = vec!["more scary please".into()];
+        turn.plan.event = "The lamp goes out.".into();
+        let text = stage(&book, &turn, &[Fault::Will], &["A goose.".into()]);
+        for part in [
+            "What happens now: The lamp goes out.",
+            "asks for this, follow it without a word about it: more scary please",
+            "Mara decides now what really comes of it",
+            "another idea: A goose.",
+            "It moved a character of the other writer.",
+        ] {
+            assert!(text.contains(part), "{part}");
+        }
+    }
+
+    #[test]
+    fn pieces_of_one_writer_in_a_row_are_one_turn() {
+        let mut book = started("One.");
+        for (by, text) in [
+            (By::Mate, "Two."),
+            (By::Mate, "Three."),
+            (By::Writer, "Four."),
+        ] {
+            book.add(by, text, Vec::new());
+        }
+        let turns = turns(&book.pieces);
+        assert_eq!(turns.len(), 3);
+        assert_eq!(turns[1], (Side::Answers, "Two.\n\nThree.".into()));
+    }
+
+    #[test]
+    fn secrets_are_kept_from_the_writer_until_they_are_wanted() {
+        let book = started("One.");
+        let card = book.stage.card("Mara").unwrap();
+        assert_eq!(field(card, Field::Hides, false), "Kept secret");
+        assert_eq!(field(card, Field::Hides, true), "she has buried the owner");
+        let shown = Card {
+            is_open: true,
+            ..card.clone()
+        };
+        assert_eq!(
+            field(&shown, Field::Hides, false),
+            "she has buried the owner"
+        );
+        assert_eq!(field(card, Field::Who, false), "the innkeeper");
+    }
+}

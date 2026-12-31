@@ -1,0 +1,1 @@
+- A lamp that remembers {#3} {#14}

@@ -1,0 +1,314 @@
+use super::{Play, Trouble, Work};
+use crate::ask::{self, Form, Job, Question, Side};
+use crate::{checks, prompts, recall};
+use quill_book::book::{By, Card, Field, Owner, Piece};
+use quill_book::chats::Desk;
+use quill_book::notes::{Kind, Note};
+use quill_book::words::{count, short};
+use serde_json::Value;
+use std::sync::Arc;
+
+const LOOKS_BACK: usize = 16;
+const LENGTH: u32 = 700;
+const HEAT: f32 = 0.8;
+const MOST: usize = 8;
+const REFUSAL: usize = 60;
+const NAMES_AT: usize = 4;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Talk {
+    chat: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Person,
+    Note(Kind),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposal {
+    pub slot: Slot,
+    pub name: String,
+    pub text: String,
+    pub chat: Option<u32>,
+}
+
+impl Slot {
+    pub const ALL: [(&str, Self); 12] = [
+        ("character", Self::Person),
+        ("place", Self::Note(Kind::Place)),
+        ("group", Self::Note(Kind::Group)),
+        ("history", Self::Note(Kind::History)),
+        ("rule", Self::Note(Kind::Rule)),
+        ("thing", Self::Note(Kind::Thing)),
+        ("language", Self::Note(Kind::Language)),
+        ("main line", Self::Note(Kind::Main)),
+        ("side line", Self::Note(Kind::Side)),
+        ("promise", Self::Note(Kind::Promise)),
+        ("event", Self::Note(Kind::Event)),
+        ("world", Self::Note(Kind::World)),
+    ];
+
+    pub fn name(self) -> &'static str {
+        let known = Self::ALL.iter().find(|(_, slot)| *slot == self);
+        known.map_or("way of writing", |(name, _)| name)
+    }
+}
+
+fn proposal(line: &str, chat: Option<u32>) -> Option<Proposal> {
+    let (kind, rest) = line.split_once(':')?;
+    let kind = kind.trim().to_lowercase();
+    let known = Slot::ALL.iter().find(|(name, _)| *name == kind)?;
+    let (name, text) = rest.split_once('=').unwrap_or(("", rest));
+    let text = short(text, 400);
+    (!text.is_empty()).then(|| Proposal {
+        slot: known.1,
+        name: short(name, 60),
+        text,
+        chat,
+    })
+}
+
+impl Play {
+    pub fn talk(&mut self, chat: u32, words: &str) -> bool {
+        let trouble = self.bar(words);
+        if trouble.is_some() {
+            self.trouble = trouble;
+            return false;
+        }
+        self.stop();
+        self.steps.note(&self.book);
+        if self.book.say(chat, By::Writer, words).is_none() {
+            return false;
+        }
+        self.talk = Some(Talk { chat });
+        self.is_changed = true;
+        true
+    }
+
+    pub fn talk_on(&mut self, chat: u32) {
+        self.stop();
+        self.talk = self.book.chat(chat).map(|_| Talk { chat });
+    }
+
+    pub fn talks_in(&self) -> Option<u32> {
+        self.talk.as_ref().map(|talk| talk.chat)
+    }
+
+    pub fn edit_talk(&mut self, chat: u32, id: u32, text: &str) -> bool {
+        let text = super::piece(text);
+        if let Some(trouble) = self.bar(&text) {
+            self.trouble = Some(trouble);
+            return false;
+        }
+        self.steps.note(&self.book);
+        let piece = self.book.leaf_mut(Desk::Chat(chat), id);
+        let Some(piece) = piece.filter(|_| !text.is_empty()) else {
+            return false;
+        };
+        if piece.text != text {
+            piece.change(text);
+        }
+        self.is_changed = true;
+        true
+    }
+
+    pub(super) fn talking(&mut self) -> Option<Question> {
+        let chat = self.talk.as_ref()?.chat;
+        self.talk_before(chat, None, "")
+    }
+
+    pub(super) fn talk_before(
+        &mut self,
+        chat: u32,
+        before: Option<u32>,
+        wish: &str,
+    ) -> Option<Question> {
+        let pieces = &self.book.chat(chat)?.pieces;
+        let end = pieces.iter().position(|piece| Some(piece.id) == before);
+        let pieces = &pieces[..end.unwrap_or(pieces.len())];
+        let from = pieces.len().saturating_sub(LOOKS_BACK);
+        let pieces: Vec<Arc<Piece>> = pieces[from..].to_vec();
+        let room = if self.way.is_large {
+            super::LARGE
+        } else {
+            super::ROOM
+        };
+        self.used = recall::choose_for(&self.book, &self.shared, room, &pieces);
+        let system = prompts::fellow(&self.book, &recall::told(&self.used));
+        let mut turns = prompts::turns(&pieces);
+        let last = turns.pop_if(|(side, _)| *side == Side::Asks);
+        let mut words = last.map_or(String::new(), |(_, text)| text);
+        if words.is_empty() {
+            words.push_str("Go on.");
+        }
+        if !wish.is_empty() {
+            words.push_str(&format!("\n\n(For this answer: {wish})"));
+        }
+        Some(Question {
+            number: self.number,
+            job: Job::Talk,
+            system,
+            turns,
+            words,
+            form: None,
+            length: LENGTH,
+            heat: HEAT,
+        })
+    }
+
+    pub(super) fn fine_talk(&self, text: &str) -> Result<String, Trouble> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Trouble::Silent);
+        }
+        if checks::is_refusal(text) && count(text) < REFUSAL {
+            return Err(Trouble::Declined);
+        }
+        match self.bar(text) {
+            Some(trouble) => Err(trouble),
+            None => Ok(text.to_owned()),
+        }
+    }
+
+    pub(super) fn hear_talk(&mut self, text: &str) {
+        let Some(talk) = self.talk.take() else {
+            return;
+        };
+        match self.fine_talk(text) {
+            Ok(text) => {
+                self.steps.note(&self.book);
+                self.fresh = self.book.say(talk.chat, By::Mate, &text);
+                (self.is_resting, self.trouble) = (false, None);
+            }
+            Err(trouble) => self.trouble = Some(trouble),
+        }
+    }
+
+    pub(super) fn unnamed_chat(&self) -> Option<Work> {
+        let is_open =
+            |chat: &&quill_book::book::Chat| !chat.is_named && chat.pieces.len() >= NAMES_AT;
+        let chat = self.book.chats.iter().find(is_open)?;
+        Some(Work::NameChat(chat.id))
+    }
+
+    pub(super) fn naming(&self, chat: u32) -> Option<(String, String, Form)> {
+        let pieces = &self.book.chat(chat)?.pieces;
+        let lines = pieces.iter().take(NAMES_AT);
+        let lines: Vec<String> = lines.map(|piece| short(&piece.text, 300)).collect();
+        Some(prompts::chat_title(&lines.join("\n")))
+    }
+
+    pub(super) fn name_chat(&mut self, chat: u32, value: &Value) {
+        let title = ask::field(value, "title");
+        let title = title.trim_matches(['"', '.']);
+        if let Some(chat) = self.book.chat_mut(chat) {
+            chat.is_named = true;
+        }
+        self.book.name_chat(chat, title, true);
+    }
+
+    pub fn keep(&mut self, text: &str, chat: Option<u32>) {
+        self.stop();
+        self.proposals.clear();
+        self.keep = Some((text.trim().to_owned(), chat)).filter(|(text, _)| !text.is_empty());
+    }
+
+    pub fn is_keeping(&self) -> bool {
+        self.keep.is_some()
+    }
+
+    pub(super) fn keeping(&self) -> Option<(String, String, Form)> {
+        let (text, _) = self.keep.as_ref()?;
+        let kinds: Vec<&str> = Slot::ALL.iter().map(|(name, _)| *name).collect();
+        Some(prompts::keep(&self.book, text, &kinds, MOST))
+    }
+
+    pub(super) fn propose(&mut self, value: &Value) {
+        let Some((text, chat)) = self.keep.take() else {
+            return;
+        };
+        let lines = ask::list(value, "entries").into_iter().take(MOST);
+        self.proposals = lines.filter_map(|line| proposal(&line, chat)).collect();
+        if self.proposals.is_empty() {
+            self.proposals.push(Proposal {
+                slot: Slot::Note(Kind::World),
+                name: String::new(),
+                text: short(&text, 400),
+                chat,
+            });
+        }
+    }
+
+    pub fn accept_proposal(&mut self, place: usize) {
+        if place >= self.proposals.len() {
+            return;
+        }
+        let own = self.proposals.remove(place);
+        self.steps.note(&self.book);
+        match own.slot {
+            Slot::Person => self.accept_person(&own),
+            Slot::Note(kind) => {
+                self.book.note(Note {
+                    is_own: true,
+                    chat: own.chat,
+                    ..Note::new(kind, &own.name, &own.text)
+                });
+            }
+        }
+        self.is_changed = true;
+    }
+
+    fn accept_person(&mut self, own: &Proposal) {
+        let name = if own.name.is_empty() {
+            short(&own.text, 40)
+        } else {
+            own.name.clone()
+        };
+        if self.book.stage.card(&name).is_none() {
+            self.add_card(&name);
+        }
+        self.tune(&name, |card: &mut Card| {
+            let free = [Field::Who, Field::History, Field::Wants];
+            let free = free.into_iter().find(|part| card.field(*part).is_empty());
+            match free {
+                Some(Field::Who) if own.text != name => card.set(Field::Who, &own.text),
+                _ => {
+                    let known = format!("{} {}", card.history, own.text);
+                    card.set(Field::History, &known);
+                }
+            }
+        });
+    }
+
+    pub fn to_chapter(&mut self, chapter: u32, by: By, text: &str, at: Option<usize>) -> bool {
+        let text = super::piece(text);
+        if text.is_empty() || self.is_busy() || self.bar(&text).is_some() {
+            self.trouble = self.bar(&text);
+            return false;
+        }
+        self.steps.note(&self.book);
+        let old = self.book.text(chapter);
+        let place = at.filter(|at| old.is_char_boundary(*at) && *at < old.trim_end().len());
+        match place {
+            None if chapter == self.book.now || self.book.now == 0 => {
+                self.add_piece(by, &text, Vec::new());
+            }
+            None => {
+                self.book
+                    .rewrite(chapter, &format!("{}\n\n{text}", old.trim_end()));
+            }
+            Some(at) => {
+                let new = [&old[..at], "\n\n", text.as_str(), "\n\n", &old[at..]].concat();
+                self.book.rewrite(chapter, &new);
+            }
+        }
+        self.is_changed = true;
+        true
+    }
+
+    pub fn owner_of(&self, name: &str) -> Option<Owner> {
+        self.book.stage.card(name).map(|card| card.owner)
+    }
+}

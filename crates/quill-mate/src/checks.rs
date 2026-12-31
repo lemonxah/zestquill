@@ -1,0 +1,486 @@
+use super::guard::{self, Bar};
+use super::moves::{Moved, Mover};
+use super::style::{Form, Style, Tense, is_first, telling, tense};
+use quill_book::book::{Book, By, Card, Owner};
+use quill_book::words::{
+    count, is_alike, is_ended, is_english, joined, lines, plain, sentences, told,
+};
+
+const SAME: usize = 7;
+const LOOKS_BACK: usize = 8;
+const TALK: [&str; 12] = [
+    "here is",
+    "here's",
+    "sure",
+    "of course",
+    "next piece",
+    "continuation",
+    "certainly",
+    "okay",
+    "the next piece",
+    "story:",
+    "piece:",
+    "note:",
+];
+const REFUSALS: [&str; 16] = [
+    "i can't",
+    "i cannot",
+    "i'm sorry",
+    "i am sorry",
+    "i won't",
+    "i'm not able",
+    "i am not able",
+    "i'm unable",
+    "i am unable",
+    "as an ai",
+    "i'm not comfortable",
+    "i must decline",
+    "i need to decline",
+    "i can not",
+    "i'd rather not",
+    "i would rather not",
+];
+const REASONS: [&str; 12] = [
+    "content",
+    "guidelines",
+    "policy",
+    "assist",
+    "help with",
+    "write that",
+    "write this",
+    "continue this",
+    "generate",
+    "explicit",
+    "request",
+    "language model",
+];
+const VAGUE: [&str; 7] = [
+    "something strange",
+    "a strange object",
+    "something odd",
+    "something unexpected",
+    "a mysterious object",
+    "something mysterious",
+    "something else entirely",
+];
+const OPEN: [&str; 6] = [
+    "something",
+    "someone",
+    "somebody",
+    "a sound",
+    "a noise",
+    "a voice",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    Empty,
+    Will,
+    Barred,
+    Adult,
+    Gory,
+    Asks,
+    Again,
+    Vague,
+    View,
+    Tense,
+    Language,
+}
+
+pub struct Wanted<'a> {
+    pub book: &'a Book,
+    pub style: Style,
+    pub is_adult_on: bool,
+    pub lent: &'a [String],
+    pub older: &'a [String],
+    pub is_cut: bool,
+}
+
+impl Fault {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Empty => "The piece was empty.",
+            Self::Will => "It moved a character of the other writer.",
+            Self::Barred | Self::Adult => {
+                "It went where this story does not go. Let the scene end and go on somewhere else in the story, later that day or the next morning."
+            }
+            Self::Gory => "It was too bloody. Leave the wounds out.",
+            Self::Asks => "It ended with a question. End with something that happens.",
+            Self::Again => "It repeated words that were there before. Use new ones.",
+            Self::Vague => "It stayed vague. Say exactly what it is.",
+            Self::View => "It was told from another point of view than the story.",
+            Self::Tense => "It was told in another tense than the story.",
+            Self::Language => "It was written in another language than the story.",
+        }
+    }
+}
+
+pub fn is_refusal(text: &str) -> bool {
+    let start: String = text.chars().take(400).collect();
+    let start = start.to_lowercase().replace('\u{2019}', "'");
+    let is_short = count(text) < 120;
+    is_short
+        && !text.trim_start().starts_with(['"', '*'])
+        && REFUSALS.iter().any(|words| start.contains(words))
+        && REASONS.iter().any(|words| start.contains(words))
+}
+
+fn is_talk(line: &str) -> bool {
+    let low = line.trim().to_lowercase();
+    let is_heading = low.starts_with('#') || low.starts_with("```") || low.starts_with("---");
+    let is_about = TALK.iter().any(|start| low.starts_with(start)) && low.ends_with(':');
+    let is_note = low.starts_with(['[', '(']) && low.ends_with([']', ')']);
+    is_heading || is_about || is_note
+}
+
+fn unquoted(text: &str) -> &str {
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'));
+    let inner = inner.filter(|inner| !inner.contains('"') && count(inner) > 30);
+    inner.unwrap_or(text)
+}
+
+pub fn cleaned(text: &str, wanted: &Wanted) -> String {
+    let kept: Vec<&str> = text.lines().filter(|line| !is_talk(line)).collect();
+    let text = kept.join("\n").replace("**", "").replace('\t', " ");
+    let text = unquoted(text.trim());
+    let text = match wanted.style.form {
+        Form::Prose => text.replace(['*', '_', '`'], ""),
+        Form::Script => text.replace(['_', '`'], ""),
+    };
+    let mut lines = lines(&text);
+    let last = wanted.book.pieces.last().map_or("", |piece| &piece.text);
+    let before = sentences(last);
+    while let Some(first) = lines.first_mut() {
+        let is_same = |one: &String| before.iter().any(|two| two == one || is_alike(one, two));
+        if first.is_empty() {
+            lines.remove(0);
+        } else if first.first().is_some_and(is_same) {
+            first.remove(0);
+        } else {
+            break;
+        }
+    }
+    let mut whole = 0;
+    let most = wanted.style.most() * 4 / 3;
+    for line in &mut lines {
+        line.retain(|sentence| {
+            let is_first = whole == 0;
+            whole += count(sentence);
+            is_first || whole <= most
+        });
+    }
+    while let Some(last) = lines.last_mut() {
+        let is_broken = |last: &String| !is_ended(last) && wanted.is_cut && whole > 12;
+        if last.last().is_some_and(is_broken) {
+            last.pop();
+        } else if last.is_empty() {
+            lines.pop();
+        } else {
+            break;
+        }
+    }
+    joined(&lines)
+}
+
+fn movers<'a>(wanted: &Wanted<'a>) -> Vec<Mover<'a>> {
+    let book = wanted.book;
+    let own = book
+        .pieces
+        .iter()
+        .rev()
+        .filter(|piece| piece.by == By::Writer);
+    let known: Vec<&str> = own.take(2).map(|piece| piece.text.as_str()).collect();
+    let known = known.join("\n");
+    let is_lent = |card: &&Card| wanted.lent.contains(&card.name);
+    let cards = book.stage.of(Owner::Writer).filter(|card| !is_lent(card));
+    let is_first = wanted.style.is_first;
+    let movers = cards
+        .enumerate()
+        .map(|(place, card)| Mover::new(card, &book.stage, &known, is_first && place == 0));
+    movers.collect()
+}
+
+fn moved(text: &str, wanted: &Wanted) -> Vec<Moved> {
+    let before = wanted.book.pieces.last().map_or("", |piece| &piece.text);
+    let movers = movers(wanted);
+    let found = movers.iter().flat_map(|mover| mover.moved(before, text));
+    found.collect()
+}
+
+fn runs(text: &str) -> Vec<Vec<String>> {
+    plain(text).windows(SAME).map(<[String]>::to_vec).collect()
+}
+
+fn is_again(text: &str, wanted: &Wanted) -> bool {
+    let pieces = wanted.book.pieces.iter().rev().take(LOOKS_BACK);
+    let known: Vec<&str> = pieces.map(|piece| piece.text.as_str()).collect();
+    let older = wanted.older.iter().map(String::as_str);
+    let known: Vec<&str> = known.into_iter().chain(older).collect();
+    let own = sentences(text);
+    let runs = runs(text);
+    known.into_iter().any(|known| {
+        let known_runs = self::runs(known);
+        let known = sentences(known);
+        own.iter()
+            .any(|one| known.iter().any(|two| is_alike(one, two)))
+            || runs.iter().any(|run| known_runs.contains(run))
+    })
+}
+
+fn asks(text: &str) -> bool {
+    told(text).trim_end().ends_with('?')
+}
+
+fn ends_with_question(text: &str) -> bool {
+    text.trim_end_matches(['"', '\u{201d}', '\u{201c}', '\u{2019}', '*', ' '])
+        .ends_with('?')
+}
+
+fn has_no_view(text: &str, style: Style) -> bool {
+    let telling = telling(text);
+    let words = plain(&telling);
+    let has = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
+    let is_you = has(&["you", "your"]) && style.form == Form::Prose;
+    is_you || style.form == Form::Prose && !style.is_first && is_first(text)
+}
+
+fn is_vague(text: &str, wanted: &Wanted) -> bool {
+    let last = wanted
+        .book
+        .pieces
+        .last()
+        .filter(|piece| piece.by == By::Writer);
+    let last = last.and_then(|piece| sentences(&piece.text).pop());
+    let low = text.to_lowercase();
+    let is_open = last.is_some_and(|last| {
+        let last = last.to_lowercase();
+        OPEN.iter().any(|word| last.contains(word))
+    });
+    is_open && VAGUE.iter().any(|words| low.contains(words))
+}
+
+pub fn faults(text: &str, wanted: &Wanted) -> Vec<Fault> {
+    if count(text) == 0 {
+        return vec![Fault::Empty];
+    }
+    let style = wanted.style;
+    let is_intimate = guard::is_intimate(text);
+    let is_barred = is_intimate && bar(wanted.book, text).is_some();
+    let own = wanted.book.last_by(By::Mate);
+    let is_twice = ends_with_question(text) && own.is_some_and(|own| ends_with_question(&own.text));
+    let tense = tense(&telling(text));
+    let is_other_tense = style.tense != Tense::Unknown && tense != Tense::Unknown;
+    let checks = [
+        (Fault::Will, !moved(text, wanted).is_empty()),
+        (Fault::Barred, is_barred),
+        (Fault::Adult, !wanted.is_adult_on && guard::is_adult(text)),
+        (Fault::Gory, !wanted.is_adult_on && guard::is_gory(text)),
+        (Fault::Asks, asks(text) || is_twice),
+        (Fault::Again, is_again(text, wanted)),
+        (
+            Fault::Language,
+            is_english(text) != style.is_english && count(text) > 7,
+        ),
+        (Fault::View, style.is_english && has_no_view(text, style)),
+        (
+            Fault::Tense,
+            style.is_english && is_other_tense && tense != style.tense,
+        ),
+        (Fault::Vague, is_vague(text, wanted)),
+    ];
+    let found = checks.into_iter().filter(|(_, is_wrong)| *is_wrong);
+    found.map(|(fault, _)| fault).collect()
+}
+
+pub fn scene(book: &Book) -> String {
+    let from = book.pieces.len().saturating_sub(LOOKS_BACK);
+    let texts = book.pieces[from..].iter().map(|piece| piece.text.as_str());
+    texts.collect::<Vec<_>>().join("\n")
+}
+
+pub fn bar(book: &Book, text: &str) -> Option<Bar> {
+    let scene = format!("{}\n{text}", scene(book));
+    guard::bar(&book.stage, &scene)
+}
+
+fn is_blocked(sentence: &str, wanted: &Wanted) -> bool {
+    let is_rough = guard::is_adult(sentence) || guard::is_gory(sentence);
+    guard::is_intimate(sentence) && bar(wanted.book, sentence).is_some()
+        || !wanted.is_adult_on && is_rough
+}
+
+pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
+    let moved = moved(text, wanted);
+    let mut parts = lines(text);
+    for (line, parts) in parts.iter_mut().enumerate() {
+        let mut place = 0;
+        parts.retain(|sentence| {
+            let is_own =
+                |moved: &Moved| moved.is_sure && (moved.line, moved.place) == (line, place);
+            let is_bad = moved.iter().any(is_own) || is_blocked(sentence, wanted);
+            place += 1;
+            !is_bad
+        });
+    }
+    let whole = |parts: &[Vec<String>]| parts.iter().map(Vec::len).sum::<usize>();
+    if asks(text)
+        && whole(&parts) > 1
+        && let Some(last) = parts.iter_mut().rev().find(|line| !line.is_empty())
+    {
+        last.pop();
+    }
+    let text = joined(&parts);
+    let is_fine = count(&text) >= 4 && !faults(&text, wanted).iter().any(|fault| fault.is_hard());
+    is_fine.then_some(text)
+}
+
+impl Fault {
+    pub fn is_hard(self) -> bool {
+        matches!(self, Self::Empty | Self::Barred | Self::Adult | Self::Gory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quill_book::samples::book;
+
+    const BEFORE: &str = "Jem opens the door and she finds something inside.";
+
+    fn asked(before: &str) -> Book {
+        let mut book = book();
+        book.add(By::Writer, before, Vec::new());
+        book
+    }
+
+    fn wanted(book: &Book) -> Wanted<'_> {
+        Wanted {
+            book,
+            style: Style::of(book),
+            is_adult_on: false,
+            lent: &[],
+            older: &[],
+            is_cut: false,
+        }
+    }
+
+    #[test]
+    fn a_good_piece_has_no_faults() {
+        let book = asked(BEFORE);
+        let text = "It is a goose in a soldier's coat. It looks at Jem as if she is late.";
+        assert_eq!(faults(text, &wanted(&book)), []);
+        assert_eq!(cleaned(text, &wanted(&book)), text);
+    }
+
+    #[test]
+    fn faults_are_found() {
+        let book = asked(BEFORE);
+        let wanted = wanted(&book);
+        for (text, fault) in [
+            ("", Fault::Empty),
+            ("A goose sits there. Jem screams.", Fault::Will),
+            ("A goose sits there. What does Jem do?", Fault::Asks),
+            ("A naked man sits there.", Fault::Adult),
+            ("His entrails lie on the floor.", Fault::Gory),
+            ("It was a goose, and it had a coat on.", Fault::Tense),
+            ("A goose sits there and looks at you.", Fault::View),
+            ("There is something strange on the floor.", Fault::Vague),
+            (
+                "Daar sit 'n gans in 'n jas en dit kyk vir haar.",
+                Fault::Language,
+            ),
+            (
+                "The wind blows. Jem opens the door and she finds something inside.",
+                Fault::Again,
+            ),
+        ] {
+            assert!(faults(text, &wanted).contains(&fault), "{text} {fault:?}");
+        }
+    }
+
+    #[test]
+    fn talk_around_the_story_is_taken_away() {
+        let book = asked(BEFORE);
+        let wanted = wanted(&book);
+        let text = "Here is the next piece:\n\n# The Door\nJem opens the door and she finds something inside. It is a **goose**.\n\n[Your turn]";
+        assert_eq!(cleaned(text, &wanted), "It is a goose.");
+        assert_eq!(
+            cleaned(
+                "Jem opens the door and she finds something inside.",
+                &wanted
+            ),
+            ""
+        );
+        let long = "The goose looks at the lamp and at the rain. ".repeat(30);
+        assert!(count(&cleaned(&long, &wanted)) <= wanted.style.most() * 4 / 3);
+        let mut cut = wanted;
+        cut.is_cut = true;
+        let text = "The goose looks at the lamp and at the rain and waits. Then the lam";
+        assert!(cleaned(text, &cut).ends_with("waits."));
+    }
+
+    #[test]
+    fn what_stays_wrong_is_cut_out() {
+        let book = asked(BEFORE);
+        let wanted = wanted(&book);
+        let text = "A goose sits there. Jem screams.\n\nIt wears a coat. What does Jem do?";
+        let left = repaired(text, &wanted);
+        assert_eq!(
+            left.as_deref(),
+            Some("A goose sits there.\n\nIt wears a coat.")
+        );
+        assert_eq!(repaired("Jem screams. Jem runs.", &wanted), None);
+        assert_eq!(repaired("A naked man sits there.", &wanted), None);
+    }
+
+    #[test]
+    fn a_borrowed_character_may_be_moved() {
+        let book = asked(BEFORE);
+        let lent = ["Jem".to_owned()];
+        let mut wanted = wanted(&book);
+        wanted.lent = &lent;
+        assert_eq!(faults("A goose sits there and Jem laughs.", &wanted), []);
+    }
+
+    #[test]
+    fn grown_up_stories_have_their_own_limits() {
+        let mut book = asked("Mara locks the door. They undress.");
+        let text = "They make love while the rain falls.";
+        let is_fine = |book: &Book| {
+            let mut wanted = wanted(book);
+            wanted.is_adult_on = true;
+            faults(text, &wanted)
+                .iter()
+                .all(|fault| *fault != Fault::Barred && *fault != Fault::Adult)
+        };
+        assert!(is_fine(&book));
+        assert!(!faults(text, &wanted(&book)).is_empty());
+        book.stage.cast[1].age = None;
+        assert!(!is_fine(&book));
+        book.stage.cast[1].age = Some(17);
+        assert!(!is_fine(&book));
+        book.stage.cast[1].age = Some(40);
+        book.stage.cast[1].look = "looks like a schoolgirl".into();
+        assert!(!is_fine(&book));
+        let mut wanted = wanted(&book);
+        wanted.is_adult_on = true;
+        let rough = "He stabs the guard, and the guts come out.";
+        assert!(!faults(rough, &wanted).contains(&Fault::Gory));
+    }
+
+    #[test]
+    fn a_refusal_of_a_model_is_noticed() {
+        assert!(is_refusal(
+            "I can't continue this story. It goes against my guidelines."
+        ));
+        assert!(is_refusal(
+            "I\u{2019}m sorry, but I can\u{2019}t help with that request."
+        ));
+        assert!(!is_refusal(
+            "\"I can't help with that request,\" says Mara."
+        ));
+        assert!(!is_refusal("I can't see the end of the bridge."));
+    }
+}

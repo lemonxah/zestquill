@@ -1,0 +1,34 @@
+{
+  "pieces": [
+    {
+      "id": 5,
+      "by": "writer",
+      "gap": "\n\n",
+      "text": "Later.",
+      "wishes": [],
+      "happened": "",
+      "here": [
+        "Jem",
+        "Mara",
+        "Tobin"
+      ],
+      "mood": "",
+      "speakers": [],
+      "takes": [],
+      "take": 0,
+      "is_out": false,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    }
+  ],
+  "sums": [],
+  "tail": "\n\n\n"
+}

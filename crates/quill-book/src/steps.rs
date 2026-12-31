@@ -1,0 +1,306 @@
+use crate::book::{Book, Chat, Piece};
+use crate::cast::Stage;
+use crate::chapters::Chapter;
+use crate::idea::{Idea, Thought};
+use crate::notes::Note;
+use crate::points::Point;
+use crate::remarks::Remark;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const MOST: usize = 200;
+const PAUSE: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug)]
+struct Step {
+    pieces: Vec<Arc<Piece>>,
+    chapters: Vec<Chapter>,
+    chats: Vec<Chat>,
+    points: Vec<Point>,
+    thoughts: Vec<Thought>,
+    idea: Idea,
+    remarks: Vec<Remark>,
+    now: u32,
+}
+
+#[derive(Clone, Debug)]
+struct Things {
+    stage: Stage,
+    notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug)]
+enum Kept {
+    Text(Step),
+    Things(Things),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Steps {
+    back: Vec<Kept>,
+    ahead: Vec<Kept>,
+    typed: Option<(Instant, usize)>,
+    filled: Option<(Instant, String)>,
+}
+
+impl Things {
+    fn of(book: &Book) -> Self {
+        Self {
+            stage: book.stage.clone(),
+            notes: book.notes.clone(),
+        }
+    }
+}
+
+impl Kept {
+    fn like(&self, book: &Book) -> Self {
+        match self {
+            Self::Text(_) => Self::Text(Step::of(book)),
+            Self::Things(_) => Self::Things(Things::of(book)),
+        }
+    }
+
+    fn put(self, book: &mut Book) {
+        match self {
+            Self::Text(step) => step.put(book),
+            Self::Things(things) => (book.stage, book.notes) = (things.stage, things.notes),
+        }
+    }
+}
+
+impl Step {
+    fn of(book: &Book) -> Self {
+        let chapters = book.chapters.iter().map(|own| Chapter {
+            sums: Vec::new(),
+            ..own.clone()
+        });
+        Self {
+            pieces: book.pieces.clone(),
+            chapters: chapters.collect(),
+            chats: book.chats.clone(),
+            points: book.points.clone(),
+            thoughts: book.thoughts.clone(),
+            idea: book.idea.clone(),
+            remarks: book.remarks.clone(),
+            now: book.now,
+        }
+    }
+
+    fn put(mut self, book: &mut Book) {
+        let ids = |pieces: &[Arc<Piece>]| pieces.iter().map(|piece| piece.id).collect();
+        let (old, new): (BTreeSet<u32>, BTreeSet<u32>) = (ids(&book.pieces), ids(&self.pieces));
+        let gone: BTreeSet<u32> = old.difference(&new).copied().collect();
+        let mut before = std::mem::replace(&mut book.pieces, self.pieces);
+        before.sort_by_key(|piece| piece.id);
+        for piece in &mut book.pieces {
+            let known = before.binary_search_by_key(&piece.id, |piece| piece.id);
+            let known = known.ok().map(|place| &before[place]);
+            if known.is_none_or(|known| known.text != piece.text) {
+                let piece = Arc::make_mut(piece);
+                (piece.is_read, piece.is_passed) = (false, false);
+            }
+        }
+        let mut chapters = std::mem::take(&mut book.chapters);
+        for mut chapter in self.chapters {
+            let known = chapters.iter_mut().find(|known| known.id == chapter.id);
+            if let Some(known) = known {
+                chapter.sums = std::mem::take(&mut known.sums);
+            }
+            book.chapters.push(chapter);
+        }
+        book.now = self.now;
+        (book.points, book.thoughts) = (self.points, self.thoughts);
+        (book.idea, book.remarks) = (self.idea, self.remarks);
+        for chat in &mut self.chats {
+            let known = book.chats.iter().find(|known| known.id == chat.id);
+            if let Some(known) = known {
+                chat.draft.clone_from(&known.draft);
+            }
+        }
+        book.chats = self.chats;
+        for id in book
+            .chapters
+            .iter()
+            .map(|chapter| chapter.id)
+            .collect::<Vec<_>>()
+        {
+            let own = &book.pieces[book.range(id)];
+            let same = own.iter().take_while(|piece| !piece.is_waiting()).count();
+            book.cut_sums(id, same);
+        }
+        book.go_back(&gone);
+        book.kept.retain(|(id, _)| new.contains(id));
+        book.arrange();
+    }
+}
+
+impl Steps {
+    pub fn note(&mut self, book: &Book) {
+        (self.typed, self.filled) = (None, None);
+        self.push(Kept::Text(Step::of(book)));
+    }
+
+    pub fn note_things(&mut self, book: &Book) {
+        (self.typed, self.filled) = (None, None);
+        self.push(Kept::Things(Things::of(book)));
+    }
+
+    pub fn note_field(&mut self, book: &Book, field: &str, is_text: bool, now: Instant) {
+        let is_going_on = self.filled.as_ref().is_some_and(|(since, own)| {
+            now.saturating_duration_since(*since) < PAUSE && own == field
+        });
+        self.typed = None;
+        self.filled = Some((now, field.to_owned()));
+        if is_going_on {
+            return;
+        }
+        self.push(if is_text {
+            Kept::Text(Step::of(book))
+        } else {
+            Kept::Things(Things::of(book))
+        });
+    }
+
+    pub fn note_typing(&mut self, book: &Book, at: usize, now: Instant) {
+        let is_going_on = self.typed.is_some_and(|(since, place)| {
+            now.saturating_duration_since(since) < PAUSE && place.abs_diff(at) <= 1
+        });
+        (self.typed, self.filled) = (Some((now, at)), None);
+        if !is_going_on {
+            self.push(Kept::Text(Step::of(book)));
+        }
+    }
+
+    fn push(&mut self, kept: Kept) {
+        self.ahead.clear();
+        self.back.push(kept);
+        let many = self.back.len().saturating_sub(MOST);
+        self.back.drain(..many);
+    }
+
+    pub fn has_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn has_ahead(&self) -> bool {
+        !self.ahead.is_empty()
+    }
+
+    pub fn back(&mut self, book: &mut Book) -> bool {
+        let Some(step) = self.back.pop() else {
+            return false;
+        };
+        (self.typed, self.filled) = (None, None);
+        self.ahead.push(step.like(book));
+        step.put(book);
+        true
+    }
+
+    pub fn ahead(&mut self, book: &mut Book) -> bool {
+        let Some(step) = self.ahead.pop() else {
+            return false;
+        };
+        (self.typed, self.filled) = (None, None);
+        self.back.push(step.like(book));
+        step.put(book);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::book::By;
+    use crate::samples::book;
+
+    fn told() -> Book {
+        let mut book = book();
+        book.add(By::Writer, "Jem opens the door.", Vec::new());
+        book.add(By::Mate, "Mara looks up.", Vec::new());
+        for place in 0..2 {
+            book.piece_mut(place).unwrap().is_read = true;
+        }
+        book
+    }
+
+    #[test]
+    fn typing_is_one_step_until_a_pause_or_another_place() {
+        let mut book = told();
+        let mut steps = Steps::default();
+        let start = Instant::now();
+        let first = book.text(book.now);
+        let mut text = first.clone();
+        for count in 0..5 {
+            steps.note_typing(&book, text.len(), start + PAUSE / 5 * count);
+            text.push('!');
+            book.rewrite(book.now, &text);
+        }
+        steps.note_typing(&book, 0, start + PAUSE);
+        book.rewrite(book.now, &format!("A {text}"));
+        assert!(steps.back(&mut book));
+        assert_eq!(book.text(book.now), text);
+        assert!(steps.back(&mut book) && !steps.back(&mut book));
+        assert_eq!(book.text(book.now), first);
+        assert!(steps.ahead(&mut book) && steps.ahead(&mut book));
+        assert_eq!(book.text(book.now), format!("A {text}"));
+        assert!(!steps.has_ahead() && steps.has_back());
+    }
+
+    #[test]
+    fn a_turn_can_be_undone_and_done_again() {
+        let mut book = told();
+        let mut steps = Steps::default();
+        steps.note(&book);
+        book.add(By::Writer, "Rook comes in.", Vec::new());
+        book.stage.place = "the cellar".into();
+        steps.back(&mut book);
+        assert_eq!(
+            (book.pieces.len(), book.stage.place.as_str()),
+            (2, "the old inn")
+        );
+        assert!(book.is_whole(0..2));
+        steps.ahead(&mut book);
+        assert_eq!(book.pieces[2].text, "Rook comes in.");
+        assert!(!book.pieces[2].is_read);
+    }
+
+    #[test]
+    fn a_deleted_chapter_comes_back_with_its_place() {
+        let mut book = told();
+        let first = book.now;
+        let second = book.new_chapter("Two");
+        book.add(By::Writer, "Rain.", Vec::new());
+        book.sum_up(first, 2, "Jem met Mara.");
+        let mut steps = Steps::default();
+        steps.note(&book);
+        book.remove_chapter(first);
+        steps.back(&mut book);
+        assert_eq!(book.chapters[0].id, first);
+        assert_eq!((book.now, book.range(second)), (second, 2..3));
+        assert_eq!(book.text(first), "Jem opens the door.\n\nMara looks up.");
+    }
+
+    #[test]
+    fn a_change_of_a_card_is_taken_back_without_touching_the_text() {
+        let mut book = crate::samples::book();
+        let mut steps = Steps::default();
+        let now = Instant::now();
+        let who = book.stage.card("Mara").unwrap().who.clone();
+        for text in ["a", "an", "an innkeeper"] {
+            steps.note_field(&book, "Mara who", false, now);
+            book.stage.card_mut("Mara").unwrap().who = text.into();
+        }
+        steps.note(&book);
+        book.add(By::Writer, "Jem leaves.", Vec::new());
+        assert!(steps.back(&mut book));
+        assert_eq!(book.stage.card("Mara").unwrap().who, "an innkeeper");
+        assert!(steps.back(&mut book));
+        assert_eq!(book.stage.card("Mara").unwrap().who, who);
+        assert!(!steps.has_back());
+        steps.ahead(&mut book);
+        assert_eq!(book.stage.card("Mara").unwrap().who, "an innkeeper");
+        steps.ahead(&mut book);
+        assert!(book.pieces.last().unwrap().text.contains("Jem leaves."));
+    }
+}

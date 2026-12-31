@@ -1,0 +1,226 @@
+use super::{Play, Trouble, Work};
+use crate::ask::Question;
+use quill_book::book::{Book, By, Owner};
+use quill_book::chance::Chance;
+use quill_book::chats::Desk;
+use std::collections::VecDeque;
+
+pub(super) struct Again {
+    desk: Desk,
+    left: VecDeque<u32>,
+    all: usize,
+    wish: String,
+    play: Option<Box<Play>>,
+    question: Option<Question>,
+}
+
+impl Again {
+    fn asked(&self) -> Option<u32> {
+        self.play.as_ref().and_then(|play| play.number())
+    }
+}
+
+impl Play {
+    pub fn run_again(&mut self, desk: Desk, ids: &[u32], wish: &str) -> bool {
+        let leaf = self.book.leaf(desk).iter();
+        let chosen = leaf.filter(|piece| piece.by == By::Mate && ids.contains(&piece.id));
+        let left: VecDeque<u32> = chosen.map(|piece| piece.id).collect();
+        if left.is_empty() {
+            return false;
+        }
+        self.stop();
+        self.steps.note(&self.book);
+        self.again = Some(Box::new(Again {
+            desk,
+            all: left.len(),
+            left,
+            wish: wish.trim().to_owned(),
+            play: None,
+            question: None,
+        }));
+        self.is_changed = true;
+        true
+    }
+
+    pub fn again(&mut self) -> bool {
+        let last = self.book.pieces.last().map(|piece| piece.id);
+        last.is_some_and(|last| self.can_do_again() && self.run_again(Desk::Story, &[last], ""))
+    }
+
+    pub fn answers_after(&self, desk: Desk, id: u32) -> Vec<u32> {
+        let leaf = self.book.leaf(desk).iter();
+        let later = leaf.skip_while(|piece| piece.id != id).skip(1);
+        let hers = later.filter(|piece| piece.by == By::Mate);
+        hers.map(|piece| piece.id).collect()
+    }
+
+    pub fn again_now(&self) -> Option<(Desk, u32, usize, usize)> {
+        let again = self.again.as_ref()?;
+        let now = *again.left.front()?;
+        Some((again.desk, now, again.all - again.left.len() + 1, again.all))
+    }
+
+    fn before(&self, id: u32) -> Option<Book> {
+        let mut book = self.book.clone();
+        book.chats.clear();
+        let place = book.place_of(id)?;
+        book.go_to(book.pieces[place].chapter);
+        let place = book.place_of(id)?;
+        let kept = self.book.kept.iter().find(|(known, _)| *known == id);
+        if let Some((_, stage)) = kept {
+            book.stage = stage.clone();
+        } else if place > 0 {
+            let here = book.pieces[place - 1].here.clone();
+            for card in &mut book.stage.cast {
+                card.is_here = here.contains(&card.name) || card.owner == Owner::Writer;
+            }
+        }
+        book.pieces.truncate(place);
+        book.kept.clear();
+        let count = book.range(book.now).len();
+        book.cut_sums(book.now, count);
+        Some(book)
+    }
+
+    fn scratch(&mut self, id: u32, wish: &str) -> Option<Box<Play>> {
+        let piece = self.book.pieces.get(self.book.place_of(id)?)?.clone();
+        let chance = Chance::from(self.chance.number());
+        let mut play = Self::new(self.before(id)?, self.way, chance);
+        play.shared.clone_from(&self.shared);
+        play.older = vec![piece.text.clone()];
+        let wishes = piece.wishes.iter().cloned();
+        let wish = Some(wish.to_owned()).filter(|wish| !wish.is_empty());
+        play.begin_round(wishes.chain(wish).collect());
+        Some(Box::new(play))
+    }
+
+    pub(super) fn again_work(&mut self) -> Option<Work> {
+        let again = self.again.as_ref()?;
+        let Some(id) = again.left.front().copied() else {
+            self.again = None;
+            return None;
+        };
+        if matches!(again.desk, Desk::Chat(_)) {
+            return Some(Work::Again(id));
+        }
+        if again.play.is_none() {
+            let wish = again.wish.clone();
+            let play = self.scratch(id, &wish);
+            let trouble = play.as_ref().is_none_or(|play| !play.is_writing());
+            if trouble {
+                let known = play.and_then(|play| play.trouble.clone());
+                self.end_again(known);
+                return None;
+            }
+            self.again.as_mut()?.play = play;
+        }
+        let again = self.again.as_mut()?;
+        again.question = again.play.as_mut()?.ask();
+        if again.question.is_none() {
+            self.end_again(None);
+            return None;
+        }
+        Some(Work::Again(id))
+    }
+
+    fn end_again(&mut self, trouble: Option<Trouble>) {
+        self.again = None;
+        self.trouble = Some(trouble.unwrap_or(Trouble::Words));
+        self.is_changed = true;
+    }
+
+    pub(super) fn asked_again(&mut self) -> Option<Question> {
+        let (desk, id) = self.again_now().map(|(desk, id, ..)| (desk, id))?;
+        if let Desk::Chat(chat) = desk {
+            let wish = self.again.as_ref()?.wish.clone();
+            return self.talk_before(chat, Some(id), &wish);
+        }
+        let question = self.again.as_mut()?.question.take()?;
+        Some(Question {
+            number: self.number,
+            ..question
+        })
+    }
+
+    pub(super) fn hear_again(&mut self, text: &str) {
+        let Some((desk, id, ..)) = self.again_now() else {
+            return;
+        };
+        if let Desk::Chat(_) = desk {
+            match self.fine_talk(text) {
+                Ok(text) => self.take_over(desk, id, &text),
+                Err(trouble) => self.end_again(Some(trouble)),
+            }
+            return;
+        }
+        let Some(again) = self.again.as_mut() else {
+            return;
+        };
+        let number = again.asked();
+        let Some((play, number)) = again.play.as_mut().zip(number) else {
+            return;
+        };
+        play.answer(number, text);
+        self.used.clone_from(&play.used);
+        if play.is_writing() {
+            return;
+        }
+        let new = play.take_fresh().and_then(|_| play.book.pieces.last());
+        let new = new.map(|piece| piece.text.clone());
+        let trouble = play.trouble.clone();
+        match new {
+            Some(new) => self.take_over(desk, id, &new),
+            None => self.end_again(trouble),
+        }
+    }
+
+    fn take_over(&mut self, desk: Desk, id: u32, text: &str) {
+        match desk {
+            Desk::Story => {
+                if let Some(place) = self.book.place_of(id) {
+                    self.change_piece(place, |piece| {
+                        piece.is_asking = !piece.add_take(text);
+                    });
+                }
+            }
+            Desk::Chat(_) => {
+                if let Some(piece) = self.book.leaf_mut(desk, id) {
+                    piece.is_asking = !piece.add_take(text);
+                }
+            }
+        }
+        self.fresh = Some(id);
+        if let Some(again) = &mut self.again {
+            again.left.pop_front();
+            again.play = None;
+            if again.left.is_empty() {
+                self.again = None;
+            }
+        }
+    }
+
+    pub fn choose(&mut self, desk: Desk, id: u32, take: usize) {
+        self.steps.note(&self.book);
+        let choose = |piece: &mut quill_book::book::Piece| {
+            piece.is_asking = false;
+            if take < piece.takes.len() {
+                piece.pick(take);
+            } else {
+                piece.keep_hand();
+            }
+        };
+        match desk {
+            Desk::Story => {
+                if let Some(place) = self.book.place_of(id) {
+                    self.change_piece(place, choose);
+                }
+            }
+            Desk::Chat(_) => {
+                if let Some(piece) = self.book.leaf_mut(desk, id) {
+                    choose(piece);
+                }
+            }
+        }
+        self.is_changed = true;
+    }
+}
