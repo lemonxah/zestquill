@@ -9,7 +9,9 @@ macro_rules! symbols {
 }
 
 const SYMBOLS: &[(&str, &[u8])] = symbols![
+    "app-window",
     "arrow-down",
+    "arrow-left-right",
     "arrow-up",
     "asterisk",
     "bold",

@@ -14,7 +14,7 @@ fn with_control(letter: char, keys: Modifiers) -> Option<Command> {
         ('n', true) => Command::NewChapter,
         ('o', false) => Command::Books,
         ('p', false) => Command::Export,
-        ('w' | 'q', false) => Command::Quit,
+        ('q', false) => Command::Quit,
         ('z', false) => Command::Undo,
         ('z', true) | ('y', false) => Command::Redo,
         ('+' | '=', _) => Command::Zoom(1),
@@ -56,22 +56,35 @@ pub fn command(event: &keyboard::Event) -> Option<Message> {
         Key::Character("-") => '-',
         _ => key.to_latin(*physical_key)?,
     };
+    if letter == 'w' && !keys.shift() {
+        return Some(Message::Shut);
+    }
     with_control(letter, *keys).map(Message::Do)
+}
+
+fn of_window(event: &window::Event, window: window::Id) -> Option<Message> {
+    match event {
+        window::Event::Opened { size, .. } => Some(Message::Opened(window, *size)),
+        window::Event::Resized(size) => Some(Message::Sized(window, *size)),
+        window::Event::Rescaled(scale) => Some(Message::Scaled(window, *scale)),
+        window::Event::Focused => Some(Message::Focus(true)),
+        window::Event::Unfocused => Some(Message::Focus(false)),
+        window::Event::CloseRequested => Some(Message::Shut),
+        _ => None,
+    }
 }
 
 pub fn heard(event: Event, status: event::Status, window: window::Id) -> Option<Message> {
     match event {
-        Event::Keyboard(event) if status == event::Status::Ignored => command(&event),
         Event::Keyboard(event) => {
             let message = command(&event)?;
-            matches!(message, Message::Escape).then_some(message)
+            let is_free = status == event::Status::Ignored || matches!(message, Message::Escape);
+            is_free.then(|| Message::Heard(window, Box::new(message)))
         }
-        Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
-            Some(Message::Sized(window, size))
+        Event::Window(event) => {
+            let message = of_window(&event, window)?;
+            Some(Message::In(window, Box::new(message)))
         }
-        Event::Window(window::Event::Focused) => Some(Message::Focus(true)),
-        Event::Window(window::Event::Unfocused) => Some(Message::Focus(false)),
-        Event::Window(window::Event::CloseRequested) => Some(Message::Quit),
         _ => None,
     }
 }

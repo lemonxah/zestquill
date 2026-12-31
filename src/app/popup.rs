@@ -244,7 +244,7 @@ impl App {
             Popup::Name(..) => Some(Line::Name),
             _ => None,
         };
-        self.popup = Some(popup);
+        (self.popup, self.popup_at) = (Some(popup), self.here);
         match line {
             Some(line) => Task::batch([focus(line_id(line)), operation::select_all(line_id(line))]),
             None => Task::none(),

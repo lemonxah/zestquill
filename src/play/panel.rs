@@ -3,6 +3,7 @@ use super::seat::Seat;
 use super::sheets::length;
 use super::{DRAFT, FOOT, Message, NEAR, TURNS};
 use crate::app::project::Project;
+use crate::app::windows::What;
 use crate::app::{self, App};
 use crate::kit::{
     Element, Look, SMALL, button_style, calm, choice, clipped, fade, heading, hinted, line, muted,
@@ -12,12 +13,16 @@ use crate::view::side::field_style;
 use iced::keyboard::key::{Key, Named};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Binding, KeyPress};
-use iced::widget::{Id, button, column, container, keyed_column, row, scrollable, space, tooltip};
-use iced::{Center, Color, Fill};
+use iced::widget::{
+    Id, Row, button, column, container, keyed_column, row, scrollable, space, tooltip,
+};
+use iced::{Center, Color, Fill, Size};
 use quill_book::genre::GUIDES;
 use quill_book::{By, Degree, Mode, Owner};
 
 const LINES: f32 = 5.0;
+const DRAFT_PART: f32 = 0.22;
+const MEASURE: f32 = 50.0;
 const START: [(&str, &str); 4] = [
     ("You play", "Jem, 26, carries letters"),
     ("The other side plays", "Mara, 51, keeps the inn"),
@@ -71,7 +76,30 @@ impl App {
             .into()
     }
 
-    pub(crate) fn play_panel<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    pub(crate) fn play_tools(&self, is_own: bool) -> Row<'_, app::Message> {
+        let style = self.style;
+        let tool = |symbol: &str, hint: &'static str, is_on: bool, message: app::Message| {
+            symbol_button(style, symbol, hint, is_on, Some(message))
+        };
+        let beside = app::Message::Beside(What::Play, !is_own);
+        if is_own {
+            return row![tool("app-window", "Back to the book", true, beside)];
+        }
+        let own = |message: Message| app::Message::Play(message);
+        let side = "To the other side of the page";
+        row![
+            tool("arrow-left-right", side, false, own(Message::Side)),
+            tool("app-window", "Own window", false, beside),
+            tool("x", "Close (F8)", false, own(Message::Panel)),
+        ]
+    }
+
+    pub(crate) fn play_panel<'a>(
+        &'a self,
+        project: &'a Project,
+        size: Size,
+        tools: Row<'a, app::Message>,
+    ) -> Element<'a> {
         let style = self.style;
         let Some(seat) = &self.partner.seat else {
             return space().into();
@@ -82,15 +110,15 @@ impl App {
             self.play_turns(project, seat)
         };
         column![
-            self.play_head(project),
+            self.play_head(project, tools),
             body,
             line(style),
-            self.play_foot(project, seat)
+            self.play_foot(project, seat, size)
         ]
         .into()
     }
 
-    fn play_head<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    fn play_head<'a>(&'a self, project: &'a Project, tools: Row<'a, app::Message>) -> Element<'a> {
         let style = self.style;
         let book = &project.book;
         let chapters = book.chapters.iter();
@@ -100,19 +128,13 @@ impl App {
         let chapters = choice(style, chapters, now, |own| {
             app::Message::Play(Message::Chapter(own.0))
         });
-        let tool = |symbol: &str, hint: &'static str, message: Message| {
-            let message = Some(app::Message::Play(message));
-            symbol_button(style, symbol, hint, false, message)
-        };
-        row![
-            container(chapters).width(Fill),
-            tool("settings", "How this book is written", Message::Way),
-            tool("x", "Close (F8)", Message::Panel),
-        ]
-        .spacing(4)
-        .align_y(Center)
-        .padding([6, 10])
-        .into()
+        let way = Some(app::Message::Play(Message::Way));
+        let way = symbol_button(style, "settings", "How this book is written", false, way);
+        row![container(chapters).width(Fill), way, tools]
+            .spacing(4)
+            .align_y(Center)
+            .padding([6, 10])
+            .into()
     }
 
     fn play_start<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
@@ -143,7 +165,10 @@ impl App {
             });
             parts = parts.push(column![small(style, "Genre"), genre].spacing(4));
         }
-        scroll(style, parts.padding([6, 14])).height(Fill).into()
+        let parts = parts.padding([6, 14]).max_width(style.size * MEASURE);
+        scroll(style, container(parts).center_x(Fill))
+            .height(Fill)
+            .into()
     }
 
     fn play_turns<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
@@ -177,7 +202,8 @@ impl App {
             rows.push((0, container(text).padding([8, 10]).into()));
         }
         let turns = keyed_column(rows).spacing(10).padding([6, 10]);
-        scroll(style, turns)
+        let turns = turns.max_width(style.size * MEASURE);
+        scroll(style, container(turns).center_x(Fill))
             .id(TURNS)
             .on_scroll(|seen: scrollable::Viewport| {
                 let (offset, view) = (seen.absolute_offset().y, seen.bounds().height);
@@ -244,10 +270,11 @@ impl App {
         )
     }
 
-    fn play_foot<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
+    fn play_foot<'a>(&'a self, project: &'a Project, seat: &'a Seat, size: Size) -> Element<'a> {
         let style = self.style;
         let way = project.book.way;
-        let height = (style.size * 1.3 * LINES + 14.0).round();
+        let least = style.size * 1.3 * LINES + 14.0;
+        let height = (size.height * DRAFT_PART).max(least).round();
         let field = iced::widget::text_editor(seat.draft.content())
             .id(DRAFT)
             .placeholder(self.play_hint(project, seat))
@@ -286,9 +313,10 @@ impl App {
             field,
             options.spacing(6).align_y(Center)
         ];
-        container(foot.spacing(6).padding([6, 10]))
+        let foot = foot.spacing(6).padding([6, 10]);
+        container(foot.max_width(style.size * MEASURE))
             .id(FOOT)
-            .width(Fill)
+            .center_x(Fill)
             .into()
     }
 

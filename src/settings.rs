@@ -1,7 +1,9 @@
 use crate::look::Shade;
+use iced::Size;
 use quill_book::files::write_whole;
 use quill_local::Mind;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const LEAST_WIDTH: f32 = 900.0;
@@ -20,6 +22,21 @@ pub struct Panel {
     pub is_open: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Beside {
+    pub is_own: bool,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desk {
+    pub is_play_left: bool,
+    pub play: Beside,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -35,9 +52,11 @@ pub struct Settings {
     pub height: f32,
     pub is_large: bool,
     pub is_play: bool,
+    pub play_width: f32,
     pub mind: Option<Mind>,
     pub list: Panel,
     pub side: Panel,
+    pub desks: BTreeMap<String, Desk>,
 }
 
 impl Default for Settings {
@@ -55,6 +74,7 @@ impl Default for Settings {
             height: 800.0,
             is_large: false,
             is_play: true,
+            play_width: 360.0,
             mind: None,
             list: Panel {
                 width: 250.0,
@@ -64,7 +84,28 @@ impl Default for Settings {
                 width: 330.0,
                 is_open: false,
             },
+            desks: BTreeMap::new(),
         }
+    }
+}
+
+impl Beside {
+    pub fn size(&self, first: Size, least: Size) -> Size {
+        let own = |value: f32, first: f32, least: f32| {
+            if value.is_finite() && value > 0.0 {
+                value.clamp(least, 8000.0)
+            } else {
+                first
+            }
+        };
+        Size::new(
+            own(self.width, first.width, least.width),
+            own(self.height, first.height, least.height),
+        )
+    }
+
+    pub fn set_size(&mut self, size: Size) {
+        (self.width, self.height) = (size.width, size.height);
     }
 }
 
@@ -125,6 +166,7 @@ impl Settings {
         self.height = within(self.height, LEAST_HEIGHT, 6000.0, 800.0);
         self.list.width = within(self.list.width, 200.0, 460.0, 250.0);
         self.side.width = within(self.side.width, 260.0, 620.0, 330.0);
+        self.play_width = within(self.play_width, 300.0, 760.0, 360.0);
         self
     }
 
@@ -158,6 +200,9 @@ mod tests {
             ..Settings::default()
         };
         settings.list.width = 300.0;
+        let desk = settings.desks.entry("a.book-1".into()).or_default();
+        desk.play.is_own = true;
+        desk.play.set_size(Size::new(500.0, 900.0));
         settings.write(&dirs).unwrap();
         assert_eq!(Settings::read(&dirs), settings);
         std::fs::write(&dirs.settings, "width = nan\ntext_size = 900.0").unwrap();
@@ -165,6 +210,17 @@ mod tests {
         assert_eq!((read.width, read.text_size), (1280.0, 24.0));
         std::fs::write(&dirs.settings, "width = [").unwrap();
         assert_eq!(Settings::read(&dirs), Settings::default());
+    }
+
+    #[test]
+    fn a_window_beside_the_book_gets_a_size_that_can_be_used() {
+        let (first, least) = (Size::new(520.0, 760.0), Size::new(380.0, 460.0));
+        let mut own = Beside::default();
+        assert_eq!(own.size(first, least), first);
+        own.set_size(Size::new(100.0, f32::NAN));
+        assert_eq!(own.size(first, least), Size::new(380.0, 760.0));
+        own.set_size(Size::new(700.0, 1300.0));
+        assert_eq!(own.size(first, least), Size::new(700.0, 1300.0));
     }
 
     #[test]

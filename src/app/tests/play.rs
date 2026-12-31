@@ -7,9 +7,9 @@ use quill_mate::{Job, Question};
 use serde_json::json;
 use std::sync::Arc;
 
-const GOOSE: &str = "Mara does not look up. The knife goes through the bread as if there were \
+pub const GOOSE: &str = "Mara does not look up. The knife goes through the bread as if there were \
 nobody at the door. \u{201c}The soup is hot,\u{201d} she says. \u{201c}That is all it is.\u{201d}";
-const RAIN: &str = "She puts a bucket under the hole in the roof and listens to it for a while. \
+pub const RAIN: &str = "She puts a bucket under the hole in the roof and listens to it for a while. \
 \u{201c}It drinks more than the guests do.\u{201d}";
 const LAMP: &str = "The lamp swings. For a moment there are two of her on the wall, and only one \
 of them is cutting bread.";
@@ -17,9 +17,9 @@ const FIRST: &str = "The door is heavier than it looks. I push it with my should
 the light with the rain still running out of my sleeves. \u{201c}Is there *anything* warm \
 left?\u{201d}";
 
-const HERS: &str = "I sit down where the fire can see me. \u{201c}Soup, then.\u{201d}";
+pub const HERS: &str = "I sit down where the fire can see me. \u{201c}Soup, then.\u{201d}";
 
-fn own(message: Own) -> Message {
+pub fn own(message: Own) -> Message {
     Message::Play(message)
 }
 
@@ -36,7 +36,7 @@ fn usual(question: &Question, text: &str) -> String {
 }
 
 impl Rig {
-    fn draft(&mut self, text: &str) {
+    pub fn draft(&mut self, text: &str) {
         let paste = Edit::Paste(Arc::new(text.into()));
         self.tell(own(Own::Draft(Action::SelectAll)));
         self.tell(own(Own::Draft(Action::Edit(paste))));
@@ -47,7 +47,7 @@ impl Rig {
         self.tell(own(Own::Enter));
     }
 
-    fn until(&mut self, job: Job) -> Question {
+    pub fn until(&mut self, job: Job) -> Question {
         for _ in 0..12 {
             let question = self.app.play_asked().expect("nothing is asked");
             if question.job == job {
@@ -59,7 +59,7 @@ impl Rig {
         panic!("{job:?} is not asked");
     }
 
-    fn answer(&mut self, text: &str) {
+    pub fn answer(&mut self, text: &str) {
         let question = self.until(Job::Tell);
         let end = Heard::End(text.into());
         self.app.play_heard(question.number, end);
@@ -82,7 +82,7 @@ impl Rig {
         }
     }
 
-    fn at_play() -> Self {
+    pub fn at_play() -> Self {
         let mut rig = Self::new();
         rig.app.play_on_paper();
         rig.make("The Post Comes on Thursdays");
@@ -97,7 +97,7 @@ impl Rig {
         shown.find(selector::id(id)).unwrap().bounds()
     }
 
-    fn turns(&self) -> Vec<(By, String)> {
+    pub fn turns(&self) -> Vec<(By, String)> {
         let pieces = self.book().pieces.iter();
         pieces.map(|own| (own.by, own.text.clone())).collect()
     }

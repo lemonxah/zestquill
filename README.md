@@ -45,6 +45,7 @@ The panel "Role play" on the right (F8) writes a book in turns. You write your c
 - Your character is never moved by the other side. If an answer does so, it is written again.
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
 - Characters who come in get a card under Characters.
+- The buttons at the top of the panel put it on the other side of the page or into a window of its own. The button in that window, or closing it, brings the panel back. On the left side, it stands beside an open card if the window is wide enough. The choice and the size of the window are kept for each book.
 - "How this book is written" (gear) sets role play, co-writer or writing alone, prose or chat style, the length of the answers, adult stories, and who writes.
 
 The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
@@ -90,10 +91,11 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | Ctrl+S | Save now |
 | Ctrl+P | Export |
 | Ctrl++, Ctrl+-, Ctrl+0 | Size of the page |
-| F8 | Role play |
+| F8 | Role play. If it has a window of its own: the other window |
 | F9, F10, F11 | List, card, only the page |
 | Escape | Close what is open |
-| Ctrl+W, Ctrl+Q | Close the window |
+| Ctrl+W | Close this window |
+| Ctrl+Q | Close all windows of the book |
 
 ## Files
 
@@ -135,6 +137,7 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 ## Limits
 
+- On Wayland, a program cannot place its windows or bring them to the front. Windows come back with their size and not with their place, and F8 only marks the other window in the task bar if the desktop does that.
 - No spell check, no pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.

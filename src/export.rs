@@ -364,7 +364,7 @@ impl App {
             Message::Room(room) => {
                 press.room = room;
                 press.draw(kind);
-                let scale = window::latest().and_then(window::scale_factor);
+                let scale = window::scale_factor(self.home);
                 let count = self.count;
                 return scale.map(move |scale| app::Message::Export(count, Message::Scale(scale)));
             }

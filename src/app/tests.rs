@@ -1,11 +1,13 @@
 mod boards;
 mod export;
 mod play;
+mod windows;
 
 use super::carry::{Goal, Thing};
 use super::*;
+use crate::kit::Element;
 use crate::page::Motion;
-use crate::view::{BAR, LIST_PANEL, MIDDLE, SIDE, STATUS, TOOLS};
+use crate::view::{BAR, LIST_PANEL, MIDDLE, PLAY, SIDE, STATUS, TOOLS};
 use iced::futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use iced::{Font, Rectangle};
 use iced_test::Simulator;
@@ -133,12 +135,16 @@ impl Rig {
     }
 
     fn simulator(&self) -> Simulator<'_, Message> {
+        self.simulated(self.app.size, self.app.view())
+    }
+
+    fn simulated<'a>(&self, size: Size, view: Element<'a>) -> Simulator<'a, Message> {
         let settings = iced::Settings {
             fonts: crate::fonts(),
             default_font: Font::DEFAULT,
             ..iced::Settings::default()
         };
-        Simulator::with_size(settings, self.app.size, self.app.view())
+        Simulator::with_size(settings, size, view)
     }
 
     fn click(&mut self, text: &str) {
@@ -179,7 +185,10 @@ impl Rig {
     }
 
     fn show(&self, name: &str) {
-        let mut shown = self.simulator();
+        self.pictured(name, self.simulator());
+    }
+
+    fn pictured(&self, name: &str, mut shown: Simulator<'_, Message>) {
         let picture = shown.snapshot(&self.app.style.theme()).unwrap();
         if let Ok(folder) = std::env::var("QUILL_PICTURES") {
             let path = Path::new(&folder).join(format!("{name}.png"));
@@ -189,7 +198,9 @@ impl Rig {
     }
 
     fn frames(&self) -> Vec<(String, Rectangle)> {
-        let ids = [BAR, LIST_PANEL, MIDDLE, SIDE, TOOLS, STATUS, PAGE, LIST];
+        let ids = [
+            BAR, LIST_PANEL, MIDDLE, SIDE, PLAY, TOOLS, STATUS, PAGE, LIST,
+        ];
         let mut found = Vec::new();
         let mut shown = self.simulator();
         for id in ids {

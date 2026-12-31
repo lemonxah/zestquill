@@ -34,6 +34,7 @@ pub enum Message {
     Ring,
     Card(Option<u32>),
     Panel,
+    Side,
     Draft(Action),
     Back,
     Enter,
@@ -158,13 +159,17 @@ fn to_end() -> Task<app::Message> {
 
 impl App {
     pub fn is_play_shown(&self) -> bool {
-        self.is_play_open() && !self.is_card_open()
+        self.is_play_open() && (!self.is_card_open() || self.has_room_for_both())
     }
 
     pub fn is_play_open(&self) -> bool {
-        let mode = self.project.as_ref().map(|project| project.book.way.mode);
         let is_wanted = self.settings.is_play && !self.is_press_open();
-        is_wanted && mode.is_some_and(|mode| mode != Mode::Alone)
+        is_wanted && self.has_play() && !self.is_play_own()
+    }
+
+    pub(crate) fn has_play(&self) -> bool {
+        let project = self.project.as_ref();
+        project.is_some_and(|project| project.book.way.mode != Mode::Alone)
     }
 
     pub fn play(&mut self, message: Message) -> Task<app::Message> {
@@ -172,6 +177,7 @@ impl App {
             Message::Ring => return self.play_ring(),
             Message::Card(card) => self.partner.card = card,
             Message::Panel => return self.play_panel_on_off(),
+            Message::Side => self.change_desk(|desk| desk.is_play_left = !desk.is_play_left),
             Message::Way => return self.open_popup(Popup::Way),
             Message::Minds => {
                 self.partner.look();
@@ -234,17 +240,25 @@ impl App {
     }
 
     fn play_panel_on_off(&mut self) -> Task<app::Message> {
-        let mode = self.project.as_ref().map(|project| project.book.way.mode);
-        if mode == Some(Mode::Alone) {
+        if self.project.is_some() && !self.has_play() {
             return self.open_popup(Popup::Way);
         }
-        let is_shown = self.is_play_shown();
-        self.settings.is_play = !is_shown;
-        self.is_bare = false;
-        if is_shown {
+        if self.is_play_own() {
+            return self.change_places();
+        }
+        if self.is_play_shown() {
+            self.settings.is_play = false;
+            self.is_bare = false;
             return focus(app::PAGE);
         }
-        self.settings.side.is_open = false;
+        self.show_play()
+    }
+
+    pub(crate) fn show_play(&mut self) -> Task<app::Message> {
+        (self.settings.is_play, self.is_bare) = (true, false);
+        if !self.has_room_for_both() {
+            self.settings.side.is_open = false;
+        }
         self.partner.look();
         Task::batch([focus(DRAFT), to_end()])
     }

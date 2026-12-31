@@ -1,8 +1,8 @@
+use crate::app::windows::shape;
 use crate::app::{App, Message, keys};
 use crate::settings::{Dirs, LEAST_HEIGHT, LEAST_WIDTH, Settings};
 use iced::futures::channel::mpsc::unbounded;
 use iced::futures::{SinkExt, Stream};
-use iced::window::settings::PlatformSpecific;
 use iced::{Size, Subscription, Task, event, system, window};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -33,16 +33,10 @@ fn signals() -> impl Stream<Item = Message> {
 }
 
 fn first_window(settings: &Settings) -> window::Settings {
+    let size = Size::new(settings.width, settings.height);
     window::Settings {
-        size: Size::new(settings.width, settings.height),
         maximized: settings.is_large,
-        min_size: Some(Size::new(LEAST_WIDTH, LEAST_HEIGHT)),
-        exit_on_close_request: false,
-        platform_specific: PlatformSpecific {
-            application_id: crate::NAME.into(),
-            ..PlatformSpecific::default()
-        },
-        ..window::Settings::default()
+        ..shape(size, Size::new(LEAST_WIDTH, LEAST_HEIGHT))
     }
 }
 
@@ -52,8 +46,11 @@ impl App {
         let settings = Settings::read(&dirs);
         let (told, news) = unbounded();
         let mut app = Self::new(dirs, settings, told);
+        let (home, opened) = window::open(first_window(&app.settings));
+        (app.home, app.here) = (home, home);
         let open = path.map_or(Task::none(), |path| app.try_open(path));
         let tasks = [
+            opened.discard(),
             Task::run(news, |message| message),
             system::theme().map(Message::Mode),
             open,
@@ -78,17 +75,15 @@ impl App {
 }
 
 pub fn run(path: Option<PathBuf>) -> iced::Result {
-    let settings = Settings::read(&Dirs::system());
-    let program = iced::application(move || App::boot(path.as_ref()), App::update, App::view)
-        .title(App::title)
-        .theme(|app: &App| app.style.theme())
+    let program = iced::daemon(move || App::boot(path.as_ref()), App::update, App::view_in)
+        .title(App::title_in)
+        .theme(|app: &App, _window| app.style.theme())
         .subscription(App::subscription)
         .settings(iced::Settings {
             id: Some(crate::NAME.into()),
             fonts: crate::fonts(),
             antialiasing: true,
             ..iced::Settings::default()
-        })
-        .window(first_window(&settings));
+        });
     program.run()
 }

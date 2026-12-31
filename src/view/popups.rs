@@ -113,8 +113,9 @@ impl App {
         let items = self.items(target);
         let (width, height) = (MENU * style.size / 14.0, menu_row(style));
         let whole = items.len() as f32 * height + 22.0;
-        let x = at.x.min(self.size.width - width - 6.0).max(6.0);
-        let y = at.y.min(self.size.height - whole - 6.0).max(6.0);
+        let room = self.size_of(self.popup_at);
+        let x = at.x.min(room.width - width - 6.0).max(6.0);
+        let y = at.y.min(room.height - whole - 6.0).max(6.0);
         let mut parts = column![];
         for item in items {
             if item.is_last {

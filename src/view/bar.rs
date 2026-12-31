@@ -26,7 +26,7 @@ impl App {
         for own in Section::ALL {
             parts = parts.push(section(own));
             if own == Section::Chapters {
-                let is_on = self.is_play_shown();
+                let is_on = self.is_play_shown() || self.is_play_own();
                 let play = Message::Play(play::Message::Panel);
                 parts = parts.push(button("message", "Role play (F8)", is_on, play));
             }

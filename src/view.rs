@@ -12,16 +12,18 @@ pub mod times;
 
 pub use popups::found_row;
 
+use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{Element, carry, filled, grip};
 use crate::play;
 use iced::widget::{column, container, opaque, row, space, stack};
-use iced::{Fill, Length};
+use iced::{Fill, Length, Size, window};
 
 pub const BAR: &str = "bar";
 pub const LIST_PANEL: &str = "list panel";
 pub const MIDDLE: &str = "middle";
 pub const SIDE: &str = "side panel";
+pub const PLAY: &str = "play panel";
 pub const TOOLS: &str = "tools";
 pub const STATUS: &str = "status";
 pub const PRESS: &str = "press";
@@ -30,10 +32,10 @@ impl App {
     pub fn view(&self) -> Element<'_> {
         let style = self.style;
         let Some(project) = &self.project else {
-            return self.framed(self.start_page());
+            return self.framed(self.home, self.start_page());
         };
         if self.is_bare {
-            return self.framed(self.page(project));
+            return self.framed(self.home, self.page(project));
         }
         let mut parts = row![self.bar(project)];
         if self.settings.list.is_open {
@@ -52,39 +54,56 @@ impl App {
             self.status(project)
         ];
         let middle = container(middle).id(MIDDLE).width(Fill).height(Fill);
-        if !self.is_side_open() {
-            return self.framed(parts.push(middle).into());
-        }
-        let is_card = self.is_card_open();
-        let least = if is_card { 0.0 } else { play::LEAST };
-        let width = self.settings.side.width.max(least);
-        let side = if is_card {
-            self.side(project)
-        } else {
-            self.play_panel(project)
-        };
-        let side = container(side)
-            .id(SIDE)
-            .width(width)
-            .height(Fill)
-            .style(move |_| filled(style.sidebar));
-        let side = row![grip(style, width, true, Message::SideWidth), side];
-        let parts = if self.is_narrow() {
-            let over = row![space().width(Fill), opaque(side)];
+        let (is_card, is_play) = (self.is_card_open(), self.is_play_shown());
+        let is_left = self.desk().is_play_left;
+        let play = (is_play && is_left).then(|| {
+            let width = self.settings.play_width;
+            let play = self.docked(PLAY, width, self.play_docked(project, width));
+            row![play, grip(style, width, false, Message::PlayWidth)]
+        });
+        let side = (is_card || is_play && !is_left).then(|| {
+            let least = if is_card { 0.0 } else { play::LEAST };
+            let width = self.settings.side.width.max(least);
+            let side = if is_card {
+                self.side(project)
+            } else {
+                self.play_docked(project, width)
+            };
+            let side = self.docked(SIDE, width, side);
+            row![grip(style, width, true, Message::SideWidth), side]
+        });
+        let parts = if self.is_narrow() && (play.is_some() || side.is_some()) {
+            let (play, side) = (play.map(opaque), side.map(opaque));
+            let over = row![play, space().width(Fill), side];
             parts.push(stack![middle, over])
         } else {
-            parts.push(middle).push(side)
+            parts.push(play).push(middle).push(side)
         };
-        self.framed(parts.into())
+        self.framed(self.home, parts.into())
     }
 
-    fn framed<'a>(&'a self, content: Element<'a>) -> Element<'a> {
+    fn docked<'a>(&self, id: &'static str, width: f32, content: Element<'a>) -> Element<'a> {
+        let style = self.style;
+        container(content)
+            .id(id)
+            .width(width)
+            .height(Fill)
+            .style(move |_| filled(style.sidebar))
+            .into()
+    }
+
+    fn play_docked<'a>(&'a self, project: &'a Project, width: f32) -> Element<'a> {
+        let size = Size::new(width, self.size.height);
+        self.play_panel(project, size, self.play_tools(false))
+    }
+
+    pub(crate) fn framed<'a>(&'a self, window: window::Id, content: Element<'a>) -> Element<'a> {
         let style = self.style;
         let mut layers = stack![content];
-        if let Some(popup) = &self.popup {
+        if let Some(popup) = self.popup.as_ref().filter(|_| self.popup_at == window) {
             layers = layers.push(self.popup(popup));
         }
-        if let Some(told) = &self.told {
+        if let Some(told) = self.told.as_ref().filter(|told| told.at == window) {
             layers = layers.push(self.told(told));
         }
         let whole = container(layers)

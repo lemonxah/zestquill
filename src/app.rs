@@ -8,9 +8,11 @@ pub mod popup;
 pub mod project;
 #[cfg(test)]
 mod tests;
+pub mod windows;
 
 use crate::export::{self, Press};
 use crate::keeper::News;
+pub use crate::kit::focus;
 use crate::look::{Shade, Style};
 use crate::page::Act;
 use crate::play::{self, Partner};
@@ -21,13 +23,14 @@ use command::Command;
 use fields::{Chosen, Key};
 use iced::futures::channel::mpsc::UnboundedSender;
 use iced::theme::Mode;
-use iced::widget::{Id, operation, text_editor};
+use iced::widget::{operation, text_editor};
 use iced::{Point, Size, Task, window};
 use popup::Popup;
 use project::{Project, Section};
 use quill_book::{Audience, Degree, Shift, Side};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use windows::{Pane, What};
 
 pub const PAGE: &str = "page";
 pub const LIST: &str = "list";
@@ -54,6 +57,10 @@ pub enum Line {
 #[derive(Clone, Debug)]
 pub enum Message {
     Nothing,
+    In(window::Id, Box<Message>),
+    Heard(window::Id, Box<Message>),
+    Beside(What, bool),
+    Shut,
     Do(Command),
     Act(Act),
     Field(Key, text_editor::Action),
@@ -64,7 +71,10 @@ pub enum Message {
     Close,
     Tick(Instant),
     Mode(Mode),
+    Opened(window::Id, Size),
     Sized(window::Id, Size),
+    Kept(window::Id, Size, bool),
+    Scaled(window::Id, f32),
     Large(bool),
     Enlarge,
     Focus(bool),
@@ -77,6 +87,7 @@ pub enum Message {
     Picked(files::Ask, Option<PathBuf>),
     ListWidth(f32),
     SideWidth(f32),
+    PlayWidth(f32),
     Shade(Shade),
     TextSize(f32),
     PageSize(f32),
@@ -102,6 +113,7 @@ pub enum Message {
 pub struct Told {
     pub text: String,
     pub way: Option<Command>,
+    pub at: window::Id,
     since: Instant,
 }
 
@@ -112,6 +124,10 @@ pub struct App {
     pub shelf: Shelf,
     pub project: Option<Project>,
     pub popup: Option<Popup>,
+    pub popup_at: window::Id,
+    pub home: window::Id,
+    pub panes: Vec<Pane>,
+    pub here: window::Id,
     pub(crate) partner: Partner,
     pub told: Option<Told>,
     pub lifted: Option<Thing>,
@@ -128,13 +144,10 @@ pub struct App {
     pub(crate) news: UnboundedSender<Message>,
 }
 
-pub fn focus(id: impl Into<Id>) -> Task<Message> {
-    operation::focus(id.into())
-}
-
 impl App {
     pub fn new(dirs: Dirs, settings: Settings, news: UnboundedSender<Message>) -> Self {
         let home = settings.home(&dirs);
+        let window = window::Id::unique();
         let mut app = Self {
             partner: Partner::new(&dirs, news.clone()),
             shelf: Shelf::read(&dirs, &home),
@@ -146,6 +159,10 @@ impl App {
             dirs,
             project: None,
             popup: None,
+            popup_at: window,
+            home: window,
+            panes: Vec::new(),
+            here: window,
             told: None,
             lifted: None,
             is_bare: false,
@@ -184,16 +201,13 @@ impl App {
         self.told = Some(Told {
             text: text.into(),
             way,
+            at: self.here,
             since: Instant::now(),
         });
     }
 
     pub fn is_narrow(&self) -> bool {
         self.size.width < LEAST_FOR_BOTH * self.style.size / 14.0
-    }
-
-    pub fn is_side_open(&self) -> bool {
-        self.is_card_open() || self.is_play_open()
     }
 
     pub fn is_card_open(&self) -> bool {
@@ -307,8 +321,20 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.take(message);
+        match self.arrange() {
+            Some(windows) => Task::batch([task, windows]),
+            None => task,
+        }
+    }
+
+    fn take(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Nothing => {}
+            Message::In(window, message) => return self.update_in(window, *message),
+            Message::Heard(window, message) => return self.hear(window, *message),
+            Message::Shut => return self.shut(),
+            Message::Beside(what, is_own) => return self.beside(what, is_own),
             Message::Do(command) => return self.follow(command),
             Message::Act(act) => {
                 if let Some(project) = &mut self.project {
@@ -344,22 +370,25 @@ impl App {
             }
             Message::Lift(thing) => self.lifted = thing,
             Message::Drop(goal, side) => self.dropped(&goal, side),
-            Message::Menu(target, at) => self.popup = Some(Popup::Menu(target, at)),
+            Message::Menu(target, at) => return self.open_popup(Popup::Menu(target, at)),
             Message::Close => self.popup = None,
             Message::Escape => return self.escape(),
             Message::Arrow(is_back) => return self.follow(Command::SeekBy(is_back)),
-            Message::Next(true) => return operation::focus_previous(),
-            Message::Next(false) => return operation::focus_next(),
+            Message::Next(is_back) => return self.focus_next(is_back),
             Message::ListAt(from, height) => self.list_at = (from, height),
             Message::Tick(now) => self.tick(now),
             Message::Mode(mode) => {
                 self.mode = mode;
                 self.dress();
             }
-            Message::Sized(window, size) => {
-                self.size = size;
-                return window::is_maximized(window).map(Message::Large);
+            Message::Opened(window, size) => return self.opened(window, size),
+            Message::Sized(window, size) => return self.sized(window, size),
+            Message::Kept(window, size, false) => self.keep_size(window, size),
+            Message::Kept(..) => {}
+            Message::Scaled(window, scale) if window == self.home => {
+                return self.export(export::Message::Scale(scale));
             }
+            Message::Scaled(..) => {}
             Message::Large(is_large) => {
                 if is_large {
                     self.large_tries = 0;
@@ -386,6 +415,9 @@ impl App {
             }
             Message::SideWidth(width) => {
                 self.settings.side.width = width.clamp(260.0, 620.0);
+            }
+            Message::PlayWidth(width) => {
+                self.settings.play_width = width.clamp(300.0, 760.0);
             }
             Message::Shade(shade) => {
                 self.settings.shade = shade;
@@ -488,7 +520,7 @@ impl App {
             return Task::none();
         }
         self.large_tries -= 1;
-        let large = window::latest().and_then(|window| window::maximize(window, true));
+        let large = window::maximize(self.home, true);
         let pause = async { tokio::time::sleep(LARGE_PAUSE).await };
         Task::batch([large, Task::perform(pause, |()| Message::Enlarge)])
     }
@@ -511,11 +543,15 @@ impl App {
     }
 
     fn escape(&mut self) -> Task<Message> {
-        if self.popup.take().is_some() {
-            return focus(PAGE);
+        let first = focus(self.first_field(self.here));
+        if self.popup_at == self.here && self.popup.take().is_some() {
+            return first;
         }
         if self.partner.leave() {
             return focus(play::DRAFT);
+        }
+        if self.here != self.home {
+            return first;
         }
         if let Some(project) = &mut self.project
             && project.finding.is_open
