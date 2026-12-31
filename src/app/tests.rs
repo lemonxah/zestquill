@@ -1,6 +1,7 @@
 mod boards;
 mod export;
 mod lanes;
+mod lasting;
 mod pads;
 mod play;
 mod talk;
@@ -42,6 +43,7 @@ struct Rig {
     app: App,
     news: UnboundedReceiver<Message>,
     home: TempDir,
+    lasting: lasting::Lasting,
 }
 
 impl Rig {
@@ -54,7 +56,12 @@ impl Rig {
         let (told, news) = unbounded();
         let settings = Settings::read(&dirs);
         let app = App::new(dirs, settings, told);
-        Self { app, news, home }
+        Self {
+            app,
+            news,
+            home,
+            lasting: lasting::Lasting::new(),
+        }
     }
 
     fn again(mut self) -> Self {
@@ -66,6 +73,7 @@ impl Rig {
 
     fn tell(&mut self, message: Message) {
         let _task = self.app.update(message);
+        self.lasting.look(&self.app);
     }
 
     fn follow(&mut self, command: Command) {

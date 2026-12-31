@@ -3,6 +3,7 @@ mod carry;
 mod fit;
 mod focus;
 mod grip;
+mod hint;
 mod scatter;
 mod spot;
 mod wrap;
@@ -267,10 +268,7 @@ pub fn hinted<'a>(
         .padding([4, 8])
         .max_width(360)
         .style(move |_| raised(style));
-    tooltip(content, shown, side)
-        .gap(4)
-        .delay(std::time::Duration::from_millis(500))
-        .into()
+    hint::hint(content, shown, side)
 }
 
 pub fn input<'a>(

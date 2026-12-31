@@ -1,6 +1,8 @@
 use super::*;
 use crate::play::{DRAFT, FOOT, Message as Own, TURNS};
+use iced::Event;
 use iced::widget::text_editor::{Action, Edit};
+use iced::window::Event::RedrawRequested;
 use quill_book::{By, Degree, Desk, Mode, Owner};
 use quill_local::{Mind, News as Heard, State};
 use quill_mate::{Job, Question};
@@ -465,4 +467,38 @@ fn what_short_medium_and_long_mean_is_set_by_the_writer() {
     rig.tell(own(Own::Way));
     rig.tell(own(Own::FirstWords));
     assert_eq!(rig.app.settings.answers, [30, 60, 140]);
+}
+
+#[test]
+fn a_hint_stays_away_while_its_list_is_open() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let foot = rig.bounds(FOOT);
+    let at = Point::new(foot.x + 60.0, foot.y + 18.0);
+    let redraw = || Event::Window(RedrawRequested(Instant::now()));
+    let folder = tempfile::tempdir().unwrap();
+    let is_same = |name: &str, shown: &mut Simulator<'_, Message>| {
+        let picture = shown.snapshot(&rig.app.style.theme()).unwrap();
+        picture.matches_hash(folder.path().join(name)).unwrap()
+    };
+    let wait = |shown: &mut Simulator<'_, Message>| {
+        shown.simulate([redraw()]);
+        std::thread::sleep(Duration::from_millis(520));
+        shown.simulate([redraw()]);
+    };
+    let mut plain = rig.simulator();
+    plain.point_at(at);
+    assert!(is_same("closed", &mut plain));
+    wait(&mut plain);
+    assert!(!is_same("closed", &mut plain));
+    let mut quick = rig.simulator();
+    quick.point_at(at);
+    quick.simulate(iced_test::simulator::click());
+    assert!(is_same("open", &mut quick));
+    assert!(!is_same("closed", &mut quick));
+    wait(&mut quick);
+    assert!(is_same("open", &mut quick));
+    rig.pictured("play-list-open", quick);
+    plain.simulate(iced_test::simulator::click());
+    assert!(is_same("open", &mut plain));
 }

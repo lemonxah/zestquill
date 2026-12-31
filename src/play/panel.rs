@@ -89,6 +89,7 @@ impl App {
 
     pub(super) fn turn_list<'a>(&self, rows: Vec<(u32, Element<'a>)>) -> Element<'a> {
         let style = self.style;
+        let rows = rows.into_iter().map(|(id, row)| (id, column![row].into()));
         let turns = keyed_column(rows).spacing(10).padding([6, 10]);
         let turns = turns.max_width(style.size * MEASURE);
         scroll(style, container(turns).center_x(Fill))
