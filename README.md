@@ -2,7 +2,7 @@
 
 # zestquill
 
-Book editor for Linux. All chapters of a book stand in one long page. Characters, the world and the storyline have pages beside it. A book can be written alone or as a role play in turns. A book is a folder with text files that other programs can read.
+Book editor for Linux. All chapters of a book stand in one long page. Characters, the world and the storyline have pages beside it. A book can be written alone or as a role play in turns with an AI model that runs on this computer. A book is a folder with text files that other programs can read.
 
 ## Install
 
@@ -30,7 +30,7 @@ The storyline is a tree of points. A point is open, planned or written, and can 
 
 ## Role play
 
-The panel "Role play" on the right (F8) writes a book in turns. You write your character, the other side answers as the other characters, and every turn is text of the chapter.
+The panel "Role play" on the right (F8) writes a book in turns. You write your character, an AI model answers as the other characters, and every turn is text of the chapter.
 
 - The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up.
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
@@ -39,7 +39,7 @@ The panel "Role play" on the right (F8) writes a book in turns. You write your c
 - Characters who come in get a card under Characters.
 - "How this book is written" (gear) sets role play, co-writer or writing alone, prose or chat style, the length of the answers, adult stories, and who writes.
 
-The answers come from a model on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
+The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
 

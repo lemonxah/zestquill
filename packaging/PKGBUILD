@@ -21,7 +21,7 @@ depends=(
   'wayland'
 )
 optdepends=(
-  'ollama: role play and co-writer'
+  'ollama: AI model for role play and co-writer'
   'xdg-desktop-portal: file dialogs'
   'xdg-utils: open links'
 )
