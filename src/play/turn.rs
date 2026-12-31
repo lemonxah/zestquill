@@ -22,8 +22,8 @@ const SERIF: &str = "Libertinus Serif";
 pub(super) const LEADING: f32 = 1.4;
 pub(super) const GAP: f32 = 0.5;
 pub(super) const STARS: &str = "*   *   *";
-const LONG: usize = 3000;
-const END: usize = 1500;
+const WHOLE: usize = 24_000;
+pub(super) const LONG: usize = 3000;
 const MOST_NAMES: usize = 3;
 const TOOL: f32 = 15.0;
 
@@ -72,16 +72,17 @@ pub(super) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a
     column(parts).spacing(size * GAP).width(Fill).into()
 }
 
-pub(super) fn end_of(source: &str) -> (bool, &str) {
-    if source.len() <= LONG {
+pub(super) fn end_of(source: &str, most: usize) -> (bool, &str) {
+    if source.len() <= most {
         return (false, source);
     }
-    let mut from = source.len() - END;
+    let end = most / 2;
+    let mut from = source.len() - end;
     while !source.is_char_boundary(from) {
         from -= 1;
     }
     let after = source[from..].find("\n\n").map(|at| from + at + 2);
-    let after = after.filter(|at| at + END / 3 < source.len());
+    let after = after.filter(|at| at + end / 3 < source.len());
     let word = || source[from..].find(' ').map_or(from, |at| from + at + 1);
     (true, &source[after.unwrap_or_else(word)..])
 }
@@ -282,7 +283,7 @@ impl App {
         let (is_cut, end) = if is_fresh {
             (false, piece.text.as_str())
         } else {
-            end_of(&piece.text)
+            end_of(&piece.text, WHOLE)
         };
         if is_cut {
             parts = parts.push(small(style, "The whole text is on the page \u{2026}"));
@@ -319,13 +320,13 @@ mod tests {
 
     #[test]
     fn of_a_long_text_the_end_is_shown() {
-        assert_eq!(end_of("One.\n\nTwo."), (false, "One.\n\nTwo."));
+        assert_eq!(end_of("One.\n\nTwo.", LONG), (false, "One.\n\nTwo."));
         let long = "Words \u{e4}nd more. ".repeat(300);
         let whole = format!("{long}\n\n{}", "The last ones. ".repeat(60));
-        let (is_cut, end) = end_of(&whole);
+        let (is_cut, end) = end_of(&whole, LONG);
         assert!(is_cut && end.starts_with("The last") && whole.ends_with(end));
-        let (is_cut, end) = end_of(&long);
-        assert!(is_cut && end.len() <= END && long.ends_with(end));
+        let (is_cut, end) = end_of(&long, LONG);
+        assert!(is_cut && end.len() <= LONG / 2 && long.ends_with(end));
     }
 
     #[test]

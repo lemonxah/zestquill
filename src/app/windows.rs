@@ -77,6 +77,7 @@ fn is_for_pads(command: &Command) -> bool {
             | Command::NextHit(_)
             | Command::Zoom(_)
             | Command::Pads
+            | Command::Spell(_)
     )
 }
 
@@ -179,6 +180,7 @@ impl App {
 
     pub(super) fn arrange(&mut self) -> Option<Task<Message>> {
         self.keep_pads();
+        self.keep_spelling();
         let wanted = self.wanted();
         let mut tasks = Vec::new();
         self.panes.retain(|pane| {
@@ -240,6 +242,7 @@ impl App {
             ),
             Some(What::Pad(_)) => match &message {
                 Message::Escape | Message::Next(_) | Message::Shut => true,
+                Message::Arrow(_) | Message::Enter => self.is_menu_in(window),
                 Message::Do(command) => is_for_pads(command),
                 _ => false,
             },

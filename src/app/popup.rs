@@ -2,8 +2,10 @@ use super::command::Command;
 use super::project::Project;
 use super::windows::What;
 use super::{App, FOUND, Line, Message, focus};
-use iced::Task;
+use crate::pads::Paper;
+use crate::spelling::{self, Word};
 use iced::widget::{Id, operation};
+use iced::{Task, window};
 use quill_book::find::Found;
 use quill_book::{Kind, Shift, Stand};
 use std::path::PathBuf;
@@ -21,6 +23,7 @@ pub enum Target {
     Thought(u32),
     Pad(u32),
     Text,
+    Word(Word),
     Book(PathBuf, bool),
     Lanes(crate::lanes::menu::Aim),
     Add,
@@ -72,7 +75,7 @@ pub struct Item {
     pub symbol: &'static str,
     pub name: String,
     pub message: Option<Message>,
-    pub is_last: bool,
+    pub is_apart: bool,
 }
 
 impl PartialEq for Message {
@@ -81,12 +84,12 @@ impl PartialEq for Message {
     }
 }
 
-fn item(symbol: &'static str, name: &str, command: Command) -> Item {
+pub(crate) fn item(symbol: &'static str, name: &str, command: Command) -> Item {
     Item {
         symbol,
         name: name.into(),
         message: Some(Message::Do(command)),
-        is_last: false,
+        is_apart: false,
     }
 }
 
@@ -98,8 +101,8 @@ impl Item {
         self
     }
 
-    pub fn last(mut self) -> Self {
-        self.is_last = true;
+    pub fn apart(mut self) -> Self {
+        self.is_apart = true;
         self
     }
 }
@@ -126,7 +129,7 @@ fn of_chapter(project: &Project, id: u32) -> Vec<Item> {
             "Not part of the book",
             Command::OutChapter(id),
         ),
-        item("trash-2", "Delete", Command::RemoveChapter(id)).last(),
+        item("trash-2", "Delete", Command::RemoveChapter(id)).apart(),
     ]
 }
 
@@ -179,7 +182,7 @@ fn of_point(project: &Project, id: u32) -> Vec<Item> {
             ));
         }
     }
-    items.push(item("trash-2", "Delete", Command::RemovePoint(id)).last());
+    items.push(item("trash-2", "Delete", Command::RemovePoint(id)).apart());
     items
 }
 
@@ -196,7 +199,7 @@ fn of_thought(id: u32) -> Vec<Item> {
             "Into the world",
             Command::ThoughtToNote(id, Kind::World),
         ),
-        item("trash-2", "Delete", Command::RemoveThought(id)).last(),
+        item("trash-2", "Delete", Command::RemoveThought(id)).apart(),
     ]
 }
 
@@ -206,7 +209,7 @@ fn of_pad(project: &Project, id: u32, can_send: bool) -> Vec<Item> {
         symbol: "app-window",
         name: "Open in its own window".into(),
         message: Some(Message::Beside(What::Pad(id), true)),
-        is_last: false,
+        is_apart: false,
     };
     vec![
         item("square-pen", "Open", Command::OpenPad(id)),
@@ -216,18 +219,7 @@ fn of_pad(project: &Project, id: u32, can_send: bool) -> Vec<Item> {
         item("message", "Send to the role play", Command::SendPad(id)).only_if(can_send),
         item("copy", "Copy the text", Command::CopyPad(id)).only_if(has_text),
         item("eraser", "Empty", Command::EmptyPad(id)).only_if(has_text),
-        item("trash-2", "Delete", Command::RemovePad(id)).last(),
-    ]
-}
-
-fn of_text(project: &Project) -> Vec<Item> {
-    let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
-    vec![
-        pad("Scratch pad before this", false),
-        pad("Scratch pad after this", true),
-        item("copy", "Copy", Command::CopyText)
-            .only_if(project.page.has_selection())
-            .last(),
+        item("trash-2", "Delete", Command::RemovePad(id)).apart(),
     ]
 }
 
@@ -247,11 +239,65 @@ fn of_book(path: &std::path::Path, is_archived: bool, is_open: bool) -> Vec<Item
         item("library", archive, Command::Archive(path(), !is_archived)).only_if(!is_open),
         item("trash-2", "Move to the trash", Command::AskTrash(path()))
             .only_if(!is_open)
-            .last(),
+            .apart(),
     ]
 }
 
 impl App {
+    fn of_text(&self, project: &Project) -> Vec<Item> {
+        let paper = self.paper_in_use();
+        let has_selection = project.page_of(paper).has_selection();
+        let copy = item("copy", "Copy", Command::CopyText).only_if(has_selection);
+        if paper != Paper::Page {
+            return vec![copy];
+        }
+        let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
+        vec![
+            pad("Scratch pad before this", false),
+            pad("Scratch pad after this", true),
+            copy.apart(),
+        ]
+    }
+
+    pub(crate) fn is_menu_in(&self, window: window::Id) -> bool {
+        matches!(self.popup, Some(Popup::Menu(..))) && self.popup_at == window
+    }
+
+    pub(super) fn is_menu_open(&self) -> bool {
+        self.is_menu_in(self.here)
+    }
+
+    fn menu_items(&self) -> Vec<Item> {
+        match &self.popup {
+            Some(Popup::Menu(target, _)) => self.items(target),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn step_menu(&mut self, is_back: bool) {
+        let items = self.menu_items();
+        let possible = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.message.is_some());
+        let mut rows = possible.map(|(row, _)| row);
+        self.menu_row = match self.menu_row {
+            Some(own) if is_back => rows.rfind(|row| *row < own).or(Some(own)),
+            Some(own) => rows.find(|row| *row > own).or(Some(own)),
+            None if is_back => rows.last(),
+            None => rows.next(),
+        };
+    }
+
+    pub(super) fn take_menu(&mut self) -> Task<Message> {
+        let row = self.menu_row.filter(|_| self.is_menu_open());
+        let item = row.and_then(|row| self.menu_items().into_iter().nth(row));
+        match item.and_then(|item| item.message) {
+            Some(message) => self.take(message),
+            None => Task::none(),
+        }
+    }
+
     pub fn items(&self, target: &Target) -> Vec<Item> {
         if let Target::Book(path, is_archived) = target {
             let own = self.project.as_ref().map(|project| &project.folder);
@@ -265,12 +311,27 @@ impl App {
             Target::Point(id) => of_point(project, *id),
             Target::Thought(id) => of_thought(*id),
             Target::Pad(id) => of_pad(project, *id, self.can_send(*id)),
-            Target::Text => of_text(project),
+            Target::Text => {
+                let mut items = self.known_items(project);
+                let mut more = self.of_text(project);
+                if !items.is_empty() {
+                    more[0].is_apart = true;
+                }
+                items.extend(more);
+                items
+            }
+            Target::Word(word) => {
+                let mut items = spelling::items(word);
+                let mut more = self.of_text(project);
+                more[0].is_apart = true;
+                items.extend(more);
+                items
+            }
             Target::Card(name) => {
-                vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).last()]
+                vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).apart()]
             }
             Target::Note(id) => {
-                vec![item("trash-2", "Delete", Command::RemoveNote(*id)).last()]
+                vec![item("trash-2", "Delete", Command::RemoveNote(*id)).apart()]
             }
             Target::Lanes(aim) => crate::lanes::menu::items(project, *aim),
             Target::Add | Target::Book(..) => Vec::new(),
@@ -286,6 +347,7 @@ impl App {
             _ => None,
         };
         (self.popup, self.popup_at) = (Some(popup), self.here);
+        self.menu_row = None;
         match line {
             Some(line) => Task::batch([focus(line_id(line)), operation::select_all(line_id(line))]),
             None => Task::none(),

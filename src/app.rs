@@ -21,6 +21,7 @@ use crate::page::Act;
 use crate::play::{self, Partner};
 use crate::settings::{Dirs, Settings};
 use crate::shelf::Shelf;
+use crate::spelling::Words;
 use carry::{Goal, Thing};
 use command::Command;
 use fields::{Chosen, Key};
@@ -85,6 +86,7 @@ pub enum Message {
     Focus(bool),
     Escape,
     Arrow(bool),
+    Enter,
     Next(bool),
     ListAt(f32, f32),
     Quit,
@@ -131,10 +133,12 @@ pub struct App {
     pub project: Option<Project>,
     pub popup: Option<Popup>,
     pub popup_at: window::Id,
+    pub menu_row: Option<usize>,
     pub home: window::Id,
     pub panes: Vec<Pane>,
     pub here: window::Id,
     pub(crate) partner: Partner,
+    pub(crate) words: Words,
     pub told: Option<Told>,
     pub lifted: Option<Thing>,
     pub size: Size,
@@ -156,6 +160,7 @@ impl App {
         let window = window::Id::unique();
         let mut app = Self {
             partner: Partner::new(&dirs, news.clone()),
+            words: Words::read(&dirs),
             shelf: Shelf::read(&dirs, &home),
             style: Style::new(true, settings.text_size),
             size: Size::new(settings.width, settings.height),
@@ -166,6 +171,7 @@ impl App {
             project: None,
             popup: None,
             popup_at: window,
+            menu_row: None,
             home: window,
             panes: Vec::new(),
             here: window,
@@ -282,7 +288,10 @@ impl App {
                 self.partner.undone(project, &self.settings);
             }
             News::Restored(book) => {
-                project.replace_book(*book);
+                let mut book = *book;
+                book.keep_pads_of(&project.book);
+                book.spelling.clone_from(&project.book.spelling);
+                project.replace_book(book);
                 self.partner.undone(project, &self.settings);
                 let text = "The old version is back. The newer one was kept in the list.";
                 self.tell(text, None);
@@ -388,10 +397,13 @@ impl App {
             Message::Lanes(act) => return self.lanes(act),
             Message::Lift(thing) => self.lifted = thing,
             Message::Drop(goal, side) => self.dropped(&goal, side),
+            Message::Menu(popup::Target::Text, at) => return self.open_text_menu(at),
             Message::Menu(target, at) => return self.open_popup(Popup::Menu(target, at)),
             Message::Close => self.popup = None,
             Message::Escape => return self.escape(),
+            Message::Arrow(is_back) if self.is_menu_open() => self.step_menu(is_back),
             Message::Arrow(is_back) => return self.follow(Command::SeekBy(is_back)),
+            Message::Enter => return self.take_menu(),
             Message::Next(is_back) => return self.focus_next(is_back),
             Message::ListAt(from, height) => self.list_at = (from, height),
             Message::Tick(now) => self.tick(now),
@@ -570,6 +582,7 @@ impl App {
         }
         self.now = crate::shelf::now() as i64;
         self.offset = crate::shelf::offset();
+        self.look_for_words();
         match &self.project {
             Some(project) => project.look_outside(),
             None => self.read_shelf(),

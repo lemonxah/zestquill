@@ -40,7 +40,7 @@ fn item(symbol: &'static str, name: &str, message: Message) -> Item {
         symbol,
         name: name.into(),
         message: Some(message),
-        is_last: false,
+        is_apart: false,
     }
 }
 
@@ -54,7 +54,7 @@ fn ask(symbol: &'static str, name: &str, aim: Aim, is_possible: bool) -> Item {
 }
 
 fn delete(id: u32) -> Item {
-    item("trash-2", "Delete", Message::Do(Command::RemoveNote(id))).last()
+    item("trash-2", "Delete", Message::Do(Command::RemoveNote(id))).apart()
 }
 
 fn of_event(project: &Project, id: u32) -> Vec<Item> {

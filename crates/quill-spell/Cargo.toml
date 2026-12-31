@@ -1,0 +1,10 @@
+[package]
+name = "quill-spell"
+description = "Finds words of an English text that are not in the dictionary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

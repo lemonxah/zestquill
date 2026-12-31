@@ -42,7 +42,7 @@ pub fn head<'a>(style: Style, title: &'a str, buttons: Vec<Element<'a>>) -> Elem
         .into()
 }
 
-fn dots<'a>(target: Target, colour: Color, height: f32) -> Element<'a> {
+pub(crate) fn dots<'a>(target: Target, colour: Color, height: f32) -> Element<'a> {
     let dots = container(symbol("ellipsis", 16.0, colour))
         .center_x(MORE)
         .center_y(height);

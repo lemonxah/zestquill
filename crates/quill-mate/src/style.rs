@@ -44,6 +44,7 @@ pub struct Style {
     pub form: Form,
     pub is_first: bool,
     pub is_english: bool,
+    pub is_staying: bool,
     pub length: usize,
 }
 
@@ -131,6 +132,7 @@ impl Style {
             form,
             is_first: is_first(&all),
             is_english: is_english(&all),
+            is_staying: false,
             length,
         }
     }

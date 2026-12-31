@@ -5,6 +5,7 @@ use quill_book::book::Pronoun;
 use quill_book::chats::Desk;
 use quill_book::notes::{Kind, Note};
 use quill_book::samples::book;
+use quill_book::way::Mode;
 use serde_json::json;
 
 fn play(is_large: bool) -> Play {
@@ -803,10 +804,105 @@ fn a_long_turn_goes_on_until_it_is_long_enough() {
 fn a_model_that_has_nothing_more_to_tell_ends_the_turn() {
     let mut play = long_play(500);
     play.write("Jem opens the door.");
-    let jobs = run(&mut play, &[RAIN, "Mara nods.", "Jem runs away from it."]);
-    assert_eq!(jobs, [Job::Tell, Job::Tell, Job::Tell, Job::Read]);
+    let away = "Jem runs away from it.";
+    let jobs = run(&mut play, &[RAIN, "Mara nods.", away, away, "Mara nods."]);
+    assert_eq!(jobs[..5], [Job::Tell; 5]);
+    assert_eq!(jobs[5..], [Job::Read]);
     assert_eq!(play.book.pieces[1].text, RAIN);
     assert_eq!(play.trouble, None);
+}
+
+#[test]
+fn a_part_that_is_refused_is_written_again_until_the_turn_is_long_enough() {
+    let mut play = long_play(140);
+    play.write("Jem opens the door.");
+    let away = "Jem runs away from it.";
+    let jobs = run(&mut play, &[GOOSE, away, away, away, LONGER]);
+    assert_eq!(
+        jobs[..6],
+        [[Job::Tell; 5].as_slice(), &[Job::Read]].concat()
+    );
+    assert_eq!(play.book.pieces[1].text, format!("{GOOSE}\n\n{LONGER}"));
+}
+
+#[test]
+fn of_a_part_only_the_sentences_that_are_wrong_are_left_out() {
+    let mut play = long_play(140);
+    play.write("Jem opens the door.");
+    let part = format!("{GOOSE} {LONGER} Jem runs away from it.");
+    let jobs = run(&mut play, &[GOOSE, &part]);
+    assert_eq!(jobs[..3], [Job::Tell, Job::Tell, Job::Read]);
+    assert_eq!(play.book.pieces[1].text, format!("{GOOSE}\n\n{LONGER}"));
+}
+
+const CLOSE: &str =
+    "They kiss on the bed in the back room. Mara shivers, and her fingers are warm.";
+const STAYS: &str = "The scene is intimate and it is not over.";
+const NOTE: &str = "Stay in this scene and go on slowly";
+
+fn close_play(mode: Mode) -> Play {
+    let mut play = play(true);
+    play.way.is_staying = true;
+    play.book.set_adult(true);
+    play.book.way.mode = mode;
+    let note = |kind, text: &str| Note {
+        kind,
+        text: text.into(),
+        is_pinned: true,
+        ..Note::default()
+    };
+    play.book
+        .note(note(Kind::Main, "The dam is about to break."));
+    play.book.note(note(Kind::Thing, "The bed creaks."));
+    play.book.add(By::Writer, CLOSE, Vec::new());
+    play
+}
+
+fn asked(play: &mut Play, wish: &str) -> Question {
+    play.go_on(wish);
+    loop {
+        let question = play.ask().unwrap();
+        if question.job == Job::Tell {
+            return question;
+        }
+        play.answer(question.number, &usual(&question, ""));
+    }
+}
+
+#[test]
+fn a_close_scene_goes_on_without_the_plot_until_the_writer_ends_it() {
+    for mode in [Mode::Play, Mode::Help] {
+        let mut play = close_play(mode);
+        let question = asked(&mut play, "");
+        assert!(question.system.contains(STAYS), "{}", question.system);
+        assert!(question.system.contains(crate::prompts::LIMITS));
+        assert!(question.words.contains(NOTE));
+        let told = format!("{} {}", question.system, question.words);
+        assert!(told.contains("The bed creaks.") && !told.contains("The dam"));
+
+        let mut play = close_play(mode);
+        let question = asked(&mut play, "the next morning, at breakfast");
+        let told = format!("{} {}", question.system, question.words);
+        assert!(!told.contains(STAYS) && !told.contains(NOTE));
+        assert!(told.contains("The dam is about to break."));
+
+        let mut play = close_play(mode);
+        play.way.is_staying = false;
+        assert!(!asked(&mut play, "").system.contains(STAYS));
+    }
+}
+
+#[test]
+fn a_piece_that_leaves_the_close_scene_is_cut_before_it_leaves() {
+    let mut play = close_play(Mode::Help);
+    let question = asked(&mut play, "");
+    let stays = "Mara pulls the blanket over both of them and laughs about the cold. \"Closer,\" she says, and she means it.";
+    let leaves = "Hours later the dam breaks. The water comes.";
+    play.answer(question.number, &format!("{stays} {leaves}"));
+    while let Some(question) = play.ask() {
+        play.answer(question.number, &usual(&question, ""));
+    }
+    assert_eq!(play.book.pieces.last().unwrap().text, stays);
 }
 
 #[test]

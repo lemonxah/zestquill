@@ -23,7 +23,8 @@ impl App {
         let paint = self.style.paint();
         let shown = page(&project.page, Id::new(PAGE), paint, Message::Act)
             .on_menu(|at| Message::Menu(Target::Text, at))
-            .on_flag(|id| Message::Do(Command::OpenPad(id)));
+            .on_flag(|id| Message::Do(Command::OpenPad(id)))
+            .quiet(self.is_menu_in(self.home));
         let mut layers = stack![iced::Element::new(shown)];
         if project.finding.is_open {
             layers = layers.push(self.find_bar(&project.finding, &project.page, Paper::Page));
@@ -90,6 +91,7 @@ impl App {
                 Command::Find,
                 is_book
             ),
+            self.spelling_tool(),
             self.tool("type", look, is_plain, Command::Dress, true),
             self.tool("minus", "Smaller (Ctrl+-)", false, Command::Zoom(-1), true),
             container(size).center_x(style.size * 3.4),

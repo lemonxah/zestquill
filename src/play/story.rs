@@ -27,7 +27,8 @@ fn place_of(project: &Project, id: Option<u32>) -> Option<Place> {
 }
 
 impl Seat {
-    fn begun(&mut self, project: &Project) {
+    fn begun(&mut self, project: &mut Project) {
+        project.page.end_news();
         self.base = Some(Self::base_of(&project.book));
         self.wake();
         self.story.begun();
@@ -122,6 +123,9 @@ impl Seat {
         }
         let fresh = self.play.take_fresh();
         self.flows_out(fresh);
+        if let Some(fresh) = fresh {
+            project.page.add_news(&project.book, fresh);
+        }
         if is_seen && fresh.is_some() {
             for place in [place_of(project, None), place_of(project, fresh)] {
                 place.into_iter().for_each(|place| project.page.show(place));
@@ -134,7 +138,9 @@ impl Seat {
         if is_telling && self.is_answering(Desk::Story) && self.is_unchanged(project) {
             let shown = std::mem::take(&mut self.shown);
             self.lend_here(project, |play| play.end_here(&shown));
-            self.play.take_fresh();
+            if let Some(fresh) = self.play.take_fresh() {
+                project.page.add_news(&project.book, fresh);
+            }
             self.still();
         } else {
             self.lend(project, |play| {
@@ -297,6 +303,7 @@ impl Seat {
             slate.begun();
             slate.is_at_end = is_at_end;
             if desk == Desk::Story {
+                project.page.end_news();
                 self.base = Some(base);
             }
         }

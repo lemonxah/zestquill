@@ -10,6 +10,7 @@ use crate::notes::Note;
 use crate::pads::Pad;
 use crate::points::Point;
 use crate::remarks::Remark;
+use crate::spelling::Spelling;
 use crate::spot::{Held, Spot};
 use crate::way::Way;
 use crate::words::{count, cut, is_ended, short};
@@ -124,6 +125,8 @@ pub struct Book {
     pub export: Loose,
     #[serde(skip)]
     pub branches: Branches,
+    #[serde(skip)]
+    pub spelling: Spelling,
     #[serde(skip)]
     pub idea: Idea,
     #[serde(skip)]
@@ -263,6 +266,7 @@ impl Book {
         self.check_points();
         self.find_remarks();
         self.branches = std::mem::take(&mut self.branches).checked();
+        self.spelling = std::mem::take(&mut self.spelling).checked();
         self.check_pads();
         self.genre = self.genre.checked();
         self.is_adult &= self.genre.is_for_adults();

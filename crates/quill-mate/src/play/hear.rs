@@ -167,7 +167,12 @@ impl Play {
             return;
         }
         if round.tries + 1 < TRIES {
-            match checks::rescued(&text, &wanted) {
+            let found = if wanted.style.is_long() {
+                checks::kept(&text, &wanted)
+            } else {
+                checks::rescued(&text, &wanted)
+            };
+            match found {
                 Some(text) => self.take(text),
                 None => self.try_again(faults, text),
             }

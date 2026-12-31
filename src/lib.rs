@@ -10,6 +10,7 @@ mod play;
 mod run;
 pub mod settings;
 pub mod shelf;
+mod spelling;
 mod symbols;
 pub mod view;
 

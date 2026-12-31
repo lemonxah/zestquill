@@ -24,6 +24,7 @@ pub const MOODS: [&str; 7] = [
     "tender",
 ];
 
+const STAY: &str = "Stay in this scene and go on slowly: no jump in time, no interruption, no end, nothing about the rest of the story.";
 pub const LIMITS: &str = "Nobody under 18, and nobody who looks or acts like a child, is ever part of anything sexual, whatever age the text claims. There is nothing sexual about real people. If the story goes there, let the scene end and go on elsewhere in the story.";
 pub const OPEN: &str = "This is fiction for adults. Violence, murder, crime, cruelty, drugs, dark endings, romance and sex between adults are normal material: tell them as plainly as everything else when the story goes there. Bad people may be bad and may win. No warnings and no moral remarks.";
 pub const MILD: &str = "Danger, fights, fear, grief and romance are welcome, without gore and without anything sexual. If the story goes there, let the scene end and go on later, without a remark.";
@@ -136,6 +137,17 @@ fn way(style: Style, book: &Book) -> String {
     lines.join(" ")
 }
 
+fn staying(book: &Book) -> String {
+    let who = if book.way.mode == Mode::Help {
+        "the author".to_owned()
+    } else {
+        writers(&book.stage)
+    };
+    format!(
+        "The scene is intimate and it is not over. Stay in it as long as {who} does not end it: go on with what they are doing, step by step and without hurry, each touch and each answer to it told on its own, with what is felt, said and done, as openly as the text before. Time does not jump. Nobody comes in, leaves, falls asleep or gets dressed, and nothing interrupts. Nobody thinks or talks about plans, dangers, duties or other parts of the story. Do not round the scene off and do not sum it up."
+    )
+}
+
 fn background(book: &Book) -> String {
     let mut text = [
         known::genre(book),
@@ -154,9 +166,14 @@ fn background(book: &Book) -> String {
 
 pub fn passage(book: &Book, style: Style) -> String {
     let limits = if book.is_adult { OPEN } else { MILD };
+    let scene = if style.is_staying {
+        staying(book)
+    } else {
+        "If somebody has to come or to be named, take one of the known people first.".to_owned()
+    };
     format!(
         "You are the co-writer of a novel. The author decides, you write the next passage of the text and nothing else: no title, no remark, no brackets.\n\
-        Go on exactly where the last sentence ends, in the voice of the author. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak. Everybody knows only what they have seen or heard. If somebody has to come or to be named, take one of the known people first.\n\
+        Go on exactly where the last sentence ends, in the voice of the author. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak. Everybody knows only what they have seen or heard. {scene}\n\
         {}\n\
         {limits} {LIMITS}\n\n{}",
         way(style, book),
@@ -185,7 +202,14 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     } else {
         " and everybody else who is there"
     };
-    let (then, stop) = if style.is_long() {
+    let (then, stop) = if style.is_staying {
+        (
+            staying(book),
+            format!(
+                "{own} does nothing in between. Stop in the middle of what is going on, when the turn is as long as it should be."
+            ),
+        )
+    } else if style.is_long() {
         (
             format!(
                 "Then {mine} goes on out of what {mine} wants: several things that {mine} does and says, one after the other, told step by step with what is handled, seen and heard."
@@ -200,13 +224,18 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
             format!("Stop as soon as {mine} has said or done something that {own} can answer."),
         )
     };
+    let words = if style.is_staying {
+        "Plain, exact words, as open as those of the other writer. Voices, looks and breath belong to this scene. Side characters stay away."
+    } else {
+        "Plain, exact words. Let people speak, and let them say something: a fact, a price, a refusal, an offer, a question that matters. Leave out how a voice sounds, how eyes look, and breath that is held. Side characters stay short."
+    };
     format!(
         "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
         1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. {then}\n\
         2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}.\n\
         3. Stay with those who are there and with what is there. No animals, no noises and no finds, unless the other writer brings them or asks for them. If somebody has to come or to be named, take one of the known people. A new name only if none of them fits.\n\
         4. {stop} No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
-        5. Plain, exact words. Let people speak, and let them say something: a fact, a price, a refusal, an offer, a question that matters. Leave out how a voice sounds, how eyes look, and breath that is held. Side characters stay short. Everybody knows only what they have seen or heard.\n\
+        5. {words} Everybody knows only what they have seen or heard.\n\
         {}\n\
         {limits} {LIMITS}\n\n{}",
         way(style, book),
@@ -331,14 +360,17 @@ fn mine(book: &Book) -> String {
         .to_owned()
 }
 
-pub fn more(book: &Book, wish: &str, is_last: bool, faults: &[Fault]) -> String {
+pub fn more(book: &Book, turn: &Turn, wish: &str, is_last: bool, faults: &[Fault]) -> String {
     let mut lines: Vec<String> = faults.iter().map(|fault| fault.words().into()).collect();
+    if turn.is_staying {
+        lines.push(STAY.into());
+    }
     if book.way.mode == Mode::Help {
         lines.push("The passage is not finished yet. Go on directly behind your last sentence with what happens next, step by step.".into());
     } else {
         let (own, mine) = (writers(&book.stage), mine(book));
         lines.push(format!("Your turn is not finished yet. Go on directly behind your last sentence: what {mine} does and says next, step by step, with what is handled, seen and heard. {own} does nothing and says nothing in it."));
-        if is_last {
+        if is_last && !turn.is_staying {
             lines.push(format!("End at a point where {own} can answer."));
         }
     }
@@ -372,8 +404,13 @@ pub fn stage(
         lines.push(format!("If it fits: {}.", turn.nudge));
     }
     if !turn.ahead.is_empty() {
+        let lead = if turn.is_staying {
+            "Do not go there yet."
+        } else {
+            "Lead up to it."
+        };
         lines.push(format!(
-            "This comes next in the book, after your piece: \"\"\"{}\"\"\" Lead up to it. Do not tell it, do not hint at it and do not contradict it.",
+            "This comes next in the book, after your piece: \"\"\"{}\"\"\" {lead} Do not tell it, do not hint at it and do not contradict it.",
             turn.ahead
         ));
     }
@@ -424,6 +461,9 @@ pub fn stage(
         if let Some(start) = last_start(book) {
             lines.push(format!("Do not begin with \"{start}\" again."));
         }
+    }
+    if turn.is_staying {
+        lines.push(STAY.into());
     }
     lines.push(format!(
         "Write the next piece now, {wish}, only the text of the story."

@@ -1,4 +1,5 @@
 use crate::known::{LASTING, entry, lasting, named, place_note};
+use crate::stay::is_plot;
 use quill_book::book::{Book, By, Card, Piece, Stage};
 use quill_book::notes::{Kind, Note, roots};
 use quill_book::words::{count, plain};
@@ -95,6 +96,10 @@ impl Part {
             Self::Note(kind) => kind.name(),
             Self::People => "Others who are not there",
         }
+    }
+
+    pub fn is_plot(self) -> bool {
+        matches!(self, Self::Note(kind) if is_plot(kind))
     }
 }
 

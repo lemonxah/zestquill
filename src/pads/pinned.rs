@@ -5,7 +5,7 @@ use crate::page::{Act, Flag, Page};
 use crate::settings::Split;
 use iced::Point;
 use quill_book::Pin;
-use quill_book::pages::Place;
+use quill_book::pages::{Edit, Place};
 
 const END: Place = Place {
     sheet: usize::MAX,
@@ -323,22 +323,38 @@ impl Project {
             return;
         }
         let edit = page.pages.replace(&hits, &finding.new);
+        if is_all && paper == Paper::Page {
+            self.keep_version("before replacing");
+        }
+        self.apply_on(paper, &edit);
+        Finding::show(self.sought(paper).1);
+    }
+
+    fn apply_on(&mut self, paper: Paper, edit: &Edit) {
         match paper {
-            Paper::Page => {
-                if is_all {
-                    self.keep_version("before replacing");
-                }
-                self.change(|book| {
-                    book.apply(&edit.changes);
-                });
-            }
+            Paper::Page => self.change(|book| {
+                book.apply(&edit.changes);
+            }),
             Paper::Pad(id) => self.change_pad(id, |own| {
                 own.change(|book, _| {
                     book.apply(&edit.changes);
                 })
             }),
         }
-        Finding::show(self.sought(paper).1);
+    }
+
+    pub(crate) fn put_word(&mut self, paper: Paper, from: Place, until: Place, word: &str) {
+        if self.is_waiting {
+            return;
+        }
+        let edit = self.page_of(paper).pages.replace(&[(from, until)], word);
+        self.apply_on(paper, &edit);
+        let page = self.sought(paper).1;
+        let end = Place {
+            at: from.at + word.len(),
+            ..from
+        };
+        page.select(end, end);
     }
 
     fn keep_before(&self, id: u32) {

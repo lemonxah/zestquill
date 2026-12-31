@@ -34,6 +34,7 @@ const WISH: usize = 600;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Way {
     pub is_large: bool,
+    pub is_staying: bool,
     pub lengths: Lengths,
 }
 

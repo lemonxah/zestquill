@@ -32,9 +32,11 @@ pub struct Paint {
     pub text: Color,
     pub faint: Color,
     pub tint: Color,
+    pub fresh: Color,
     pub select: Color,
     pub hit: Color,
     pub found: Color,
+    pub wrong: Color,
     pub caret: Color,
     pub flag: Color,
     pub flag_on: Color,
@@ -48,6 +50,7 @@ pub struct View<'a, Message> {
     on_act: Box<dyn Fn(Act) -> Message + 'a>,
     on_menu: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_flag: Option<Box<dyn Fn(u32) -> Message + 'a>>,
+    is_quiet: bool,
 }
 
 #[derive(Default)]
@@ -75,6 +78,7 @@ pub fn page<'a, Message>(
         on_act: Box::new(on_act),
         on_menu: None,
         on_flag: None,
+        is_quiet: false,
     }
 }
 
@@ -86,6 +90,11 @@ impl<'a, Message> View<'a, Message> {
 
     pub fn on_flag(mut self, on_flag: impl Fn(u32) -> Message + 'a) -> Self {
         self.on_flag = Some(Box::new(on_flag));
+        self
+    }
+
+    pub fn quiet(mut self, is_quiet: bool) -> Self {
+        self.is_quiet = is_quiet;
         self
     }
 }
@@ -305,19 +314,17 @@ impl<Message> View<'_, Message> {
 
     fn ranges(&self) -> Vec<(super::Place, super::Place, Tone)> {
         let page = self.page;
-        let mut ranges: Vec<_> = page
-            .hits
-            .iter()
-            .enumerate()
-            .map(|(place, (from, until))| {
-                let tone = if place == page.hit {
-                    Tone::Found
-                } else {
-                    Tone::Hit
-                };
-                (*from, *until, tone)
-            })
-            .collect();
+        let fresh = page.fresh.iter();
+        let fresh = fresh.map(|(from, until)| (*from, *until, Tone::Fresh));
+        let hits = page.hits.iter().enumerate().map(|(place, (from, until))| {
+            let tone = if place == page.hit {
+                Tone::Found
+            } else {
+                Tone::Hit
+            };
+            (*from, *until, tone)
+        });
+        let mut ranges: Vec<_> = fresh.chain(hits).collect();
         if page.has_selection() {
             ranges.push((page.from.min(page.at), page.from.max(page.at), Tone::Select));
         }
@@ -336,6 +343,7 @@ impl<Message> View<'_, Message> {
                 continue;
             }
             let colour = match tone {
+                Tone::Fresh => self.paint.fresh,
                 Tone::Select => self.paint.select,
                 Tone::Hit => self.paint.hit,
                 Tone::Found => self.paint.found,
@@ -466,6 +474,12 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
                 state.now = Some(*now);
+                if self.page.is_asking
+                    && let (Some(on_menu), Some(caret)) = (&self.on_menu, self.caret(bounds))
+                {
+                    let below = Point::new(caret.x, caret.y + caret.height);
+                    shell.publish(on_menu(below));
+                }
                 if state.is_dragging && !state.is_on_bar {
                     let point = cursor
                         .land()
@@ -573,7 +587,7 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                 key: Key::Named(Named::Tab),
                 ..
             }) if state.focus.is_some() => shell.capture_event(),
-            Event::Keyboard(event) if state.focus.is_some() => {
+            Event::Keyboard(event) if state.focus.is_some() && !self.is_quiet => {
                 let Some(order) = order(event, self.page.has_selection()) else {
                     return;
                 };
@@ -650,6 +664,7 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
             fill(renderer, bounds, self.paint.desk, 0.0);
             self.papers(renderer, bounds, &seen);
             self.marks(renderer, bounds, &seen);
+            self.page.waves(renderer, bounds, &seen, self.paint.wrong);
             for own in &seen {
                 if own.para == 0 {
                     self.number(renderer, bounds, own);

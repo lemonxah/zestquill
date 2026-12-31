@@ -4,6 +4,7 @@ use super::project::{Finding, Project, Section};
 use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
 use crate::page::Act;
 use crate::settings::Split;
+use crate::spelling;
 use iced::Task;
 use iced::widget::operation;
 use quill_book::find::What;
@@ -113,6 +114,7 @@ pub enum Command {
     PinToEnd(u32),
     SplitPads(Split),
     CopyText,
+    Spell(spelling::Act),
 }
 
 const STEP: f32 = 1.1;
@@ -222,7 +224,12 @@ impl App {
                     | Command::Ahead
                     | Command::Save
             );
-            if !is_kept {
+            let is_set = matches!(self.popup, Some(Popup::Settings(_)))
+                && matches!(
+                    command,
+                    Command::Zoom(_) | Command::Dress | Command::Spell(_)
+                );
+            if !is_kept && !is_set {
                 self.popup = None;
             }
         }
@@ -321,6 +328,7 @@ impl App {
                 self.partner.undone(project, &self.settings);
             }
             Command::Save => project.save(),
+            Command::Spell(act) => return self.follow_spelling(act),
             Command::Italic => project.act_on(paper, Act::Look(Pick::Italic)),
             Command::Bold => project.act_on(paper, Act::Look(Pick::Bold)),
             Command::Scene => project.act_on(paper, Act::Scene),

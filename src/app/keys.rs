@@ -1,5 +1,6 @@
 use super::Message;
 use super::command::Command;
+use crate::spelling::Act;
 use iced::keyboard::key::{Key, Named};
 use iced::keyboard::{self, Modifiers};
 use iced::{Event, event, window};
@@ -41,6 +42,11 @@ pub fn command(event: &keyboard::Event) -> Option<Message> {
         Key::Named(Named::Tab) if !keys.command() => return Some(Message::Next(keys.shift())),
         Key::Named(Named::ArrowUp) => return Some(Message::Arrow(true)),
         Key::Named(Named::ArrowDown) => return Some(Message::Arrow(false)),
+        Key::Named(Named::Enter) if *keys == Modifiers::NONE => return Some(Message::Enter),
+        Key::Named(Named::F4) => {
+            let next = Act::Next(keys.shift());
+            return Some(Message::Do(Command::Spell(next)));
+        }
         Key::Named(Named::F7) => return Some(Message::Do(Command::Pads)),
         Key::Named(Named::F8) => return Some(Message::Play(crate::play::Message::Panel)),
         Key::Named(Named::F9) => return Some(Message::Do(Command::ListPanel)),

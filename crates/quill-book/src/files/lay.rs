@@ -18,6 +18,7 @@ const LAST: usize = 160;
 
 pub const EXPORT: &str = "export.json";
 pub const TIMELINE: &str = "timeline.json";
+pub const SPELLING: &str = "spelling.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -268,6 +269,9 @@ pub fn render(book: &Book, name: &str) -> Files {
     }
     if !book.branches.is_empty() {
         files.insert(TIMELINE.into(), json(&book.branches));
+    }
+    if !book.spelling.is_empty() {
+        files.insert(SPELLING.into(), json(&book.spelling));
     }
     if !book.points.is_empty() {
         files.insert(

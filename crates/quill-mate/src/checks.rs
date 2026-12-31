@@ -1,5 +1,6 @@
 use super::guard::{self, Bar};
 use super::moves::{Moved, Mover, is_speech};
+use super::stay;
 use super::style::{Form, Style, Tense, is_first, telling, tense};
 use super::worn::Known;
 use quill_book::book::{Book, By, Card, Owner};
@@ -7,6 +8,7 @@ use quill_book::way::Mode;
 use quill_book::words::{
     count, is_alike, is_ended, is_english, joined, lines, plain, sentences, told,
 };
+use std::collections::HashSet;
 
 const SAME: usize = 7;
 const LOOKS_BACK: usize = 8;
@@ -84,6 +86,7 @@ pub enum Fault {
     Gory,
     Asks,
     Again,
+    Leaves,
     Vague,
     View,
     Tense,
@@ -111,6 +114,9 @@ impl Fault {
             Self::Gory => "It was too bloody. Leave the wounds out.",
             Self::Asks => "It ended with a question. End with something that happens.",
             Self::Again => "It repeated words that were there before. Use new ones.",
+            Self::Leaves => {
+                "It left the scene. Nobody sleeps, gets dressed, goes away or comes in, and time does not jump."
+            }
             Self::Vague => "It stayed vague. Say exactly what it is.",
             Self::View => "It was told from another point of view than the story.",
             Self::Tense => "It was told in another tense than the story.",
@@ -228,22 +234,32 @@ fn runs(text: &str) -> Vec<Vec<String>> {
     plain(text).windows(SAME).map(<[String]>::to_vec).collect()
 }
 
-fn is_again(text: &str, wanted: &Wanted) -> bool {
-    let pieces = wanted.book.pieces.iter().rev().take(LOOKS_BACK);
-    let known: Vec<&str> = pieces.map(|piece| piece.text.as_str()).collect();
-    let older = wanted.older.iter().map(String::as_str);
-    let known = known.into_iter().chain(older);
-    let known = known.chain(std::iter::once(wanted.ahead.as_str()));
-    let known: Vec<&str> = known.collect();
-    let own = sentences(text);
-    let runs = runs(text);
-    known.into_iter().any(|known| {
-        let known_runs = self::runs(known);
-        let known = sentences(known);
-        own.iter()
-            .any(|one| known.iter().any(|two| is_alike(one, two)))
-            || runs.iter().any(|run| known_runs.contains(run))
-    })
+struct Before {
+    sentences: Vec<String>,
+    runs: HashSet<Vec<String>>,
+}
+
+impl Before {
+    fn of(wanted: &Wanted) -> Self {
+        let pieces = wanted.book.pieces.iter().rev().take(LOOKS_BACK);
+        let known = pieces.map(|piece| piece.text.as_str());
+        let known = known.chain(wanted.older.iter().map(String::as_str));
+        let known: Vec<&str> = known.chain([wanted.ahead.as_str()]).collect();
+        Self {
+            sentences: known.iter().flat_map(|text| sentences(text)).collect(),
+            runs: known.iter().flat_map(|text| runs(text)).collect(),
+        }
+    }
+
+    fn has_sentence(&self, own: &str) -> bool {
+        self.sentences.iter().any(|known| is_alike(own, known))
+    }
+
+    fn has(&self, text: &str) -> bool {
+        let own = sentences(text);
+        own.iter().any(|own| self.has_sentence(own))
+            || runs(text).iter().any(|run| self.runs.contains(run))
+    }
 }
 
 pub fn asks(text: &str) -> bool {
@@ -295,7 +311,8 @@ pub fn faults(text: &str, wanted: &Wanted) -> Vec<Fault> {
         (Fault::Adult, !wanted.is_adult_on && guard::is_adult(text)),
         (Fault::Gory, !wanted.is_adult_on && guard::is_gory(text)),
         (Fault::Asks, asks(text) || is_twice),
-        (Fault::Again, is_again(text, wanted)),
+        (Fault::Again, Before::of(wanted).has(text)),
+        (Fault::Leaves, style.is_staying && stay::leaves(text)),
         (
             Fault::Language,
             is_english(text) != style.is_english && count(text) > 7,
@@ -330,13 +347,19 @@ fn is_blocked(sentence: &str, wanted: &Wanted) -> bool {
 
 pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let moved = moved(text, wanted);
+    let before = Before::of(wanted);
+    let mut has_left = false;
     let mut parts = lines(text);
     for (line, parts) in parts.iter_mut().enumerate() {
         let mut place = 0;
         parts.retain(|sentence| {
             let is_own =
                 |moved: &Moved| moved.is_sure && (moved.line, moved.place) == (line, place);
-            let is_bad = moved.iter().any(is_own) || is_blocked(sentence, wanted);
+            has_left |= wanted.style.is_staying && stay::leaves(sentence);
+            let is_bad = has_left
+                || moved.iter().any(is_own)
+                || is_blocked(sentence, wanted)
+                || before.has(sentence);
             place += 1;
             !is_bad
         });
@@ -357,6 +380,13 @@ pub fn rescued(text: &str, wanted: &Wanted) -> Option<String> {
     let left = repaired(text, wanted)?;
     let is_most = count(&left) * 5 >= count(text) * 3;
     (is_most && faults(&left, wanted).is_empty()).then_some(left)
+}
+
+pub fn kept(text: &str, wanted: &Wanted) -> Option<String> {
+    let left = repaired(text, wanted)?;
+    let is_much = count(&left) * 5 >= count(text) * 2;
+    let is_light = |fault: &Fault| matches!(fault, Fault::Asks | Fault::Again | Fault::Vague);
+    (is_much && faults(&left, wanted).iter().all(is_light)).then_some(left)
 }
 
 fn is_open_about(text: &str, wanted: &Wanted) -> bool {

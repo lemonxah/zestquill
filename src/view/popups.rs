@@ -1,17 +1,20 @@
 use crate::app::command::Command;
 use crate::app::popup::{Item, NO_GENRE, Named, New, Popup, SHOWN, Seek, Target, line_id};
+use crate::app::project::Project;
 use crate::app::{App, FOUND, Line, Message};
 use crate::kit::{
     Element, Look, SMALL, Style, choice, clipped, fade, filled, heading, input, label, line, muted,
     raised, row_button, scroll, small, symbol, symbol_button, text_button, wrapped,
 };
 use crate::look::Shade;
+use crate::spelling::Act;
 use crate::symbols;
 use iced::widget::{Column, column, container, mouse_area, opaque, pin, row, space, stack, svg};
 use iced::{Center, Color, Fill, Point};
 use quill_book::files::Version;
 use quill_book::find::What;
 use quill_book::genre::GUIDES;
+use quill_spell::Kind;
 
 const MENU: f32 = 250.0;
 
@@ -118,11 +121,11 @@ impl App {
         let x = at.x.min(room.width - width - 6.0).max(6.0);
         let y = at.y.min(room.height - whole - 6.0).max(6.0);
         let mut parts = column![];
-        for item in items {
-            if item.is_last {
+        for (row, item) in items.into_iter().enumerate() {
+            if item.is_apart {
                 parts = parts.push(container(line(style)).padding([4, 6]));
             }
-            parts = parts.push(menu_item(style, item, height));
+            parts = parts.push(menu_item(style, item, height, self.menu_row == Some(row)));
         }
         let most = room.height - 12.0;
         let parts: Element = if whole > most {
@@ -301,6 +304,8 @@ impl App {
             button("Book", !own.is_manuscript, dress(false)),
             button("Manuscript", own.is_manuscript, dress(true)),
         ];
+        let switch = Message::Do(Command::Spell(Act::Switch));
+        let switch = button("Mark unknown words", own.has_spelling, switch);
         let author = input(style, line_id(Line::Author), "", &own.author, |text| {
             Message::Type(Line::Author, text)
         });
@@ -316,11 +321,28 @@ impl App {
             line_of(style, "Size of the texts", texts),
             line_of(style, "Size of the page", pages),
             line_of(style, "Look of the page", dresses.spacing(6)),
+            line_of(style, "Spelling", switch),
+            line_of(style, "English of this book", self.kinds_row(style)),
             line_of(style, "Your name", author),
             line_of(style, "New books go to", home),
             container(about).align_right(Fill),
         ];
         sheet(style, 560.0, parts)
+    }
+
+    fn kinds_row(&self, style: Style) -> Element<'_> {
+        let kind = self.project.as_ref().and_then(Project::spelling_kind);
+        let kinds = Kind::ALL.into_iter().map(|own| {
+            let choose = do_it(Command::Spell(Act::Kind(own)));
+            let choose = choose.filter(|_| self.has_spelling());
+            let look = if kind == Some(own) {
+                Look::Selected
+            } else {
+                Look::Outlined
+            };
+            text_button(style, own.name(), look, choose).into()
+        });
+        row(kinds).spacing(6).into()
     }
 
     fn about_sheet(&self) -> Element<'_> {
@@ -332,6 +354,7 @@ impl App {
             "Licence: MIT".into(),
             "Fonts: Libertinus Serif and Courier Prime, OFL 1.1".into(),
             "Symbols: Lucide, ISC".into(),
+            "List of words: harper-core, Apache 2.0, and SCOWL".into(),
         ];
         let texts = column(texts.map(|text| small(style, text).into())).spacing(4);
         let parts = column![
@@ -390,7 +413,7 @@ impl App {
     }
 }
 
-fn menu_item<'a>(style: Style, item: Item, height: f32) -> Element<'a> {
+fn menu_item<'a>(style: Style, item: Item, height: f32, is_chosen: bool) -> Element<'a> {
     let is_possible = item.message.is_some();
     let amount = if is_possible { 1.0 } else { 0.4 };
     let colour = if item.symbol == "trash-2" {
@@ -408,7 +431,12 @@ fn menu_item<'a>(style: Style, item: Item, height: f32) -> Element<'a> {
         .height(height)
         .on_press_maybe(item.message)
         .style(move |_, status| {
-            let mut own = crate::kit::button_style(style, Look::Flat, status);
+            let look = if is_chosen {
+                Look::Selected
+            } else {
+                Look::Flat
+            };
+            let mut own = crate::kit::button_style(style, look, status);
             own.text_color = colour;
             own
         })

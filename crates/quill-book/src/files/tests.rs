@@ -84,6 +84,8 @@ fn padded() -> Book {
     (pad.name, pad.is_used) = ("The: road \"north\"".into(), true);
     pad.text = "\n\nIt *snows*.\n\n+++\n\nNobody comes.\n".into();
     book.new_pad(None, 8).unwrap();
+    book.spelling.add("Aldmoor");
+    book.spelling.pass("to edric then");
     book.checked()
 }
 
@@ -549,6 +551,16 @@ fn scratch_pads_of_the_first_version_with_them_open() {
 }
 
 #[test]
+fn the_words_of_a_book_of_the_first_version_with_them_open() {
+    let (_home, opened) = stored("format-1-spelling", "The Mill");
+    let own = opened.book.spelling;
+    assert_eq!(
+        (own.words, own.passed),
+        (vec!["Aldmoor".into()], vec!["to edric then".into()])
+    );
+}
+
+#[test]
 fn what_a_later_version_wrote_stays() {
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("a");
@@ -637,6 +649,11 @@ fn what_a_later_version_wrote_stays() {
             "is_after = false",
             "is_after = false\nside = \"later 21\"",
         ),
+        (
+            "spelling.json",
+            "\"words\"",
+            "\"style\": \"later 22\",\n\"words\"",
+        ),
     ];
     for (path, old, new) in changes {
         let own = text(&folder, path);
@@ -670,7 +687,7 @@ fn what_a_later_version_wrote_stays() {
         .values()
         .map(|bytes| String::from_utf8_lossy(bytes))
         .collect();
-    for count in 1..=21 {
+    for count in 1..=22 {
         let marks = [format!("\"later {count}\""), format!(" later:{count}")];
         assert!(
             marks.iter().any(|mark| all.contains(mark)),

@@ -37,6 +37,7 @@ pub struct Row {
     pub line: usize,
     pub top: f32,
     pub height: f32,
+    pub base: f32,
 }
 
 #[derive(Debug)]
@@ -244,6 +245,7 @@ impl Laid {
                 line: run.line_i,
                 top: run.line_top,
                 height: run.line_height,
+                base: run.line_y,
             };
             below = run.line_top + run.line_height;
             if run.line_i != cursor.line {
@@ -277,6 +279,7 @@ impl Laid {
                 line: cursor.line,
                 top: (below - height).max(0.0),
                 height,
+                base: below,
             },
         ))
     }
@@ -308,6 +311,7 @@ impl Laid {
                 line: run.line_i,
                 top: run.line_top,
                 height: run.line_height,
+                base: run.line_y,
             };
             match run.highlight(from, until) {
                 Some((x, wide)) if wide > 0.0 => boxes.push((x, wide, row)),

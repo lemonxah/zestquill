@@ -4028,6 +4028,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quill-spell"
+version = "0.2.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7144,6 +7148,7 @@ dependencies = [
  "quill-export",
  "quill-local",
  "quill-mate",
+ "quill-spell",
  "rfd",
  "rustix 1.1.7",
  "serde",

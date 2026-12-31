@@ -99,6 +99,7 @@ pub enum Message {
     Words(Degree, String),
     FirstWords,
     Adult(bool),
+    Stay(bool),
     Minds,
     Mind(Mind),
     Get(Mind),
@@ -193,6 +194,7 @@ impl Partner {
         let mind = self.mind(settings);
         if let Some(seat) = &mut self.seat {
             seat.play.is_leading = settings.is_leading;
+            seat.play.way.is_staying = settings.is_staying;
             seat.set_lengths(settings.lengths());
             seat.next(project, &mut self.line, mind);
         }
@@ -275,6 +277,7 @@ impl App {
             }
             Message::Words(turns, text) => self.set_words(turns, &text),
             Message::FirstWords => self.reset_words(),
+            Message::Stay(is_on) => self.settings.is_staying = is_on,
             Message::Minds => {
                 self.partner.look();
                 (self.partner.refused, self.partner.doomed) = (None, None);

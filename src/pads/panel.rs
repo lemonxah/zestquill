@@ -10,18 +10,21 @@ use crate::kit::{
 };
 use crate::page::page;
 use crate::settings::Split;
-use crate::view::list::{head, number, two_lines, with_menu};
+use crate::spelling::Act;
+use crate::view::list::{dots, head, number, two_lines, with_menu};
 use iced::widget::{column, container, opaque, responsive, row, space, stack, tooltip};
 use iced::{Bottom, Center, Fill, Size};
 use quill_book::Pad;
 use quill_book::pages::Pick;
 
 const WIDE: f32 = 760.0;
-const STATE: f32 = 860.0;
-const NAMES: f32 = 460.0;
-const WORDS: f32 = 620.0;
-const USED: f32 = 750.0;
+const STATE: f32 = 940.0;
+const NAMES: f32 = 540.0;
+const WORDS: f32 = 690.0;
+const USED: f32 = 820.0;
+const TOOLS: f32 = 400.0;
 const SEND: &str = "The text becomes your turn at the place of the pad, and the other side answers";
+const CHECK: &str = "Go to the next word that is not known (F4)";
 const HIGH: f32 = 40.0;
 const LEAST_PAGE: Size = Size::new(200.0, 110.0);
 const LEAST_PAD: Size = Size::new(320.0, 220.0);
@@ -118,7 +121,10 @@ impl App {
             return space().into();
         };
         let paper = Paper::Pad(id);
-        let shown = page(&own.page, paper.id(), self.style.paint(), Message::Act);
+        let window = self.window_of(What::Pad(id)).unwrap_or(self.home);
+        let shown = page(&own.page, paper.id(), self.style.paint(), Message::Act)
+            .on_menu(|at| Message::Menu(Target::Text, at))
+            .quiet(self.is_menu_in(window));
         let mut layers = stack![iced::Element::new(shown)];
         if own.finding.is_open {
             layers = layers.push(self.find_bar(&own.finding, &own.page, paper));
@@ -168,6 +174,7 @@ impl App {
                 Command::Find,
                 true
             ),
+            self.spelling_tool(),
             self.tool("minus", "Smaller (Ctrl+-)", false, Command::Zoom(-1), true),
             container(size).center_x(style.size * 3.4),
             self.tool("plus", "Larger (Ctrl++)", false, Command::Zoom(1), true),
@@ -302,34 +309,23 @@ impl App {
         } else {
             "Not saved yet"
         };
+        let has_tools = self.has_width(size, TOOLS);
+        let tool = |symbol: &str, hint: &'static str, command: Command, is_possible: bool| {
+            has_tools.then(|| self.tool(symbol, hint, false, command, is_possible))
+        };
+        let more = || dots(Target::Pad(id), style.muted, 30.0);
         let foot = row![
             text_button(style, "Put into the book", Look::Primary, put),
             self.send_button(id, size),
-            self.tool(
-                "copy",
-                "Copy the text",
-                false,
-                Command::CopyPad(id),
-                has_text
-            ),
+            self.check_button(has_text, size),
+            tool("copy", "Copy the text", Command::CopyPad(id), has_text),
             space().width(Fill),
             slot(used.into(), 8.5, USED),
             slot(words, 11.0, WORDS),
             is_own.then(|| slot(state.into(), 7.0, STATE)),
-            self.tool(
-                "eraser",
-                "Empty the pad",
-                false,
-                Command::EmptyPad(id),
-                has_text
-            ),
-            self.tool(
-                "trash-2",
-                "Delete the pad",
-                false,
-                Command::RemovePad(id),
-                true
-            ),
+            tool("eraser", "Empty the pad", Command::EmptyPad(id), has_text),
+            tool("trash-2", "Delete the pad", Command::RemovePad(id), true),
+            (!has_tools).then(more),
         ];
         let foot = self.pad_band(foot.spacing(6).align_y(Center), 1.1);
         column![line(style), foot].into()
@@ -345,6 +341,17 @@ impl App {
         }
         let button = text_button(style, "Send to the role play", Look::Outlined, send);
         hinted(style, button, SEND, tooltip::Position::Top)
+    }
+
+    fn check_button(&self, has_text: bool, size: Size) -> Element<'_> {
+        let style = self.style;
+        let next = Message::Do(Command::Spell(Act::Next(false)));
+        let next = (has_text && self.has_spelling()).then_some(next);
+        if !self.has_width(size, NAMES) {
+            return symbol_button(style, "spell-check", CHECK, false, next);
+        }
+        let button = text_button(style, "Check", Look::Outlined, next);
+        hinted(style, button, CHECK, tooltip::Position::Top)
     }
 
     pub(crate) fn pads_list<'a>(&'a self, project: &'a Project) -> Element<'a> {

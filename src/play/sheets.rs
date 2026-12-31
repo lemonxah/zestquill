@@ -9,12 +9,19 @@ use quill_book::mark::unmarked;
 use quill_book::words::short;
 use quill_book::{Degree, Mode};
 
+const AROUND: f32 = 9.0;
+const LEAST: f32 = 12.0;
 const WISH: &str = "play wish";
 pub const STYLES: &str = "Story: Jem opens the door. \u{201c}Is anyone here?\u{201d}\n\
                           Script: Jem: *opens the door* Is anyone here?";
 const STYLE_NOTE: &str = "In a role play, this decides how the AI writes its answers. Your own \
                           text stays as you typed it, and what is already in the book does not \
                           change.";
+
+const STAYS: &str = "Stay in the scene: the AI goes on with the scene step by step. It leaves out \
+                     the plot, does not jump ahead in time and does not end the scene. You end it \
+                     with your own text or a wish, for example \u{201c}the next morning\u{201d}. \
+                     For all books with adult stories on.";
 
 fn about(mode: Mode) -> &'static str {
     match mode {
@@ -92,8 +99,18 @@ impl App {
                       adults, see \u{201c}Idea and storyline\u{201d}. Two limits always hold: \
                       nobody under 18, or described as or acting like a child, is part of anything \
                       sexual, and nothing sexual is told about real people.";
+        let is_staying = self.settings.is_staying;
+        let stay = [("Follow the story", false), ("Stay in the scene", true)];
+        let stay = stay.map(|(name, is_on)| -> Element<'_> {
+            let look = if is_staying == is_on {
+                Look::Selected
+            } else {
+                Look::Outlined
+            };
+            let message = is_adult.then_some(Message::Stay(is_on));
+            text_button(style, name, look, message.map(app::Message::Play)).into()
+        });
         let parts = column![
-            title(style, "How this book is written"),
             line_of(style, "Written as", self.mode_row(way.mode)),
             about,
             line_of(style, "Style", forms.spacing(6)),
@@ -105,9 +122,14 @@ impl App {
                 .color(style.muted),
             line_of(style, "Adult stories", adult.spacing(6)),
             faint(adults),
+            line_of(style, "Sex scenes", row(stay).spacing(6)),
+            faint(STAYS),
             line_of(style, "Who writes", self.mind_name()),
         ];
-        sheet(style, 520.0, parts)
+        let room = (self.size.height - style.size * AROUND).max(style.size * LEAST);
+        let parts = container(scroll(style, parts.spacing(12))).max_height(room);
+        let name = title(style, "How this book is written");
+        sheet(style, 520.0, column![name, parts])
     }
 
     pub(crate) fn again_sheet<'a>(&'a self, ids: &'a [u32], wish: &'a str) -> Element<'a> {

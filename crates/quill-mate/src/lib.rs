@@ -14,6 +14,7 @@ mod recall;
 pub mod said;
 mod seeds;
 mod start;
+mod stay;
 mod style;
 mod worn;
 

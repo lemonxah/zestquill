@@ -15,6 +15,7 @@ pub struct Turn {
     pub lent: Vec<String>,
     pub nudge: String,
     pub ahead: String,
+    pub is_staying: bool,
 }
 
 fn is_free(card: &Card) -> bool {

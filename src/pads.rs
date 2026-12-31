@@ -180,6 +180,7 @@ impl App {
     }
 
     pub(crate) fn follow_pads(&mut self, command: Command) -> Task<Message> {
+        let paper = self.paper_in_use();
         let Some(project) = &mut self.project else {
             return Task::none();
         };
@@ -252,7 +253,7 @@ impl App {
                 }
             }
             Command::CopyText => {
-                let text = project.copy_selected(Paper::Page);
+                let text = project.copy_selected(paper);
                 return iced::clipboard::write(text);
             }
             _ => {}

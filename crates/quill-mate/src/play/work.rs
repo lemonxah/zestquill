@@ -4,7 +4,7 @@ use crate::ask::{self, Form, Job, Question};
 use crate::pick::Turn;
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::{LONGER, Style};
-use crate::{known, pick, prompts, recall};
+use crate::{known, pick, prompts, recall, stay};
 use quill_book::book::{By, Card, Chapter, Owner, Piece, prose};
 use quill_book::way::Mode;
 use quill_book::words::{count, plain};
@@ -201,7 +201,11 @@ impl Play {
             let own = self.book.stage.of(Owner::Writer);
             lent.extend(own.map(|card| card.name.clone()));
         }
-        let nudge = if self.is_help() {
+        let is_staying = self.way.is_staying && {
+            let wishes = self.round.as_ref().map(|round| &round.turn.wishes[..]);
+            stay::is_on(&self.book, wishes.unwrap_or_default())
+        };
+        let nudge = if self.is_help() || is_staying {
             String::new()
         } else {
             let nudge = pick::nudge(&mut self.book, &speakers, &mut self.chance);
@@ -214,6 +218,7 @@ impl Play {
             round.turn.speakers = speakers;
             round.turn.lent = lent;
             round.turn.nudge = nudge;
+            round.turn.is_staying = is_staying;
             round.is_ready = true;
         }
     }
@@ -285,7 +290,9 @@ impl Play {
     pub(super) fn style(&self) -> Style {
         let mut style = Style::of(&self.book);
         style.length = self.way.lengths.of(self.book.way.turns);
-        let wishes = self.round.as_ref().map(|round| round.turn.wishes.join(" "));
+        let turn = self.round.as_ref().map(|round| &round.turn);
+        style.is_staying = turn.is_some_and(|turn| turn.is_staying);
+        let wishes = turn.map(|turn| turn.wishes.join(" "));
         let wishes = plain(&wishes.unwrap_or_default());
         let has = |word: &str| wishes.iter().any(|known| known == word);
         if has("longer") || has("long") {
@@ -303,16 +310,18 @@ impl Play {
     fn telling(&mut self) -> Option<Question> {
         let round = self.round.as_ref()?;
         let then = self.book.at(self.book.moment());
-        let book = then.as_ref();
-        let used = self.memory();
         let style = self.style();
+        let bare = style.is_staying.then(|| stay::without_plot(&then));
+        let book = bare.as_ref().unwrap_or(&then);
+        let mut used = self.memory();
+        used.retain(|chosen| !style.is_staying || !chosen.part.is_plot());
         let (first, part) = (
             longer::part(style, 0),
             longer::part(style, round.told.count()),
         );
         let more = round.told.is_begun().then(|| {
             let is_last = longer::is_last(style, round.told.count());
-            prompts::more(book, &part.wish(), is_last, &round.faults)
+            prompts::more(book, &round.turn, &part.wish(), is_last, &round.faults)
         });
         let faults: &[_] = if more.is_some() { &[] } else { &round.faults };
         let memory = recall::told(&used);
@@ -330,7 +339,7 @@ impl Play {
             turns.push((ask::Side::Answers, round.told.end().to_owned()));
             words = more;
         }
-        let is_again = round.tries > 0 || !self.older.is_empty();
+        let is_again = round.tries > 0 || round.told.is_tried() || !self.older.is_empty();
         let question = Question {
             number: self.number,
             job: Job::Tell,

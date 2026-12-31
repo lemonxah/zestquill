@@ -63,6 +63,7 @@ const SYMBOLS: &[(&str, &[u8])] = symbols![
     "rows-2",
     "search",
     "settings",
+    "spell-check",
     "split",
     "square",
     "square-pen",

@@ -1,6 +1,6 @@
 use super::disk::{self, trouble};
 use super::form::{More, loosely, parts, value};
-use super::lay::{EXPORT, Head, Rest, Row, TIMELINE, Told, folder};
+use super::lay::{EXPORT, Head, Rest, Row, SPELLING, TIMELINE, Told, folder};
 use super::{ENDING, FORMAT, Files, Trouble, tree};
 use crate::book::{Book, By, Piece};
 use crate::cast::Card;
@@ -532,6 +532,7 @@ fn small(reader: &mut Reader, book: &mut Book) {
     book.remarks = reader.json("notes/remarks.json").unwrap_or_default();
     book.export = reader.json(EXPORT).unwrap_or_default();
     book.branches = reader.json(TIMELINE).unwrap_or_default();
+    book.spelling = reader.json(SPELLING).unwrap_or_default();
     for path in reader.paths("genres") {
         let own = path.trim_start_matches("genres/").trim_end_matches(".md");
         let names = crate::genre::GUIDES.iter().map(|(name, _)| *name);

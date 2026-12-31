@@ -54,7 +54,20 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - The place stays with its paragraph when other text changes. If the paragraph is deleted, the place goes to the paragraph before it, and the pad says so. The text of the pad stays.
 - "Put into the book" writes the text at the place. The pad keeps its text, is marked as used, and its place moves behind the new text. Ctrl+Z takes it out of the book again.
 - "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
+- "Check" goes to the next word that is not known, see below.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
+
+## Spelling
+
+Words that are not known have a wavy line below them, on the page and on the pads. The text is compared with a list of English words on this computer. Nothing is corrected by itself.
+
+- A right click on a marked word shows up to five similar words. A click puts one in its place.
+- F4 and Shift+F4 go to the next marked word and the one before, and open this menu. The arrow keys and Enter choose, Escape closes it.
+- "Add to the words of this book" and "Add to the words of all books" make a word known. A right click on such a word has "Take out of the words of this book". "Ignore here" removes the line only at this place.
+- The names of the characters, places and other pages of the world are known by themselves, also as "Mara's". On pages of the kind "Language", every word of the text is known.
+- The word at the cursor is marked when the cursor leaves it.
+- The button "A" with the tick above the page switches the lines off and on. "Settings" has the same switch, and the English of the book: British, American or both.
+- Books in other languages have no marks. The language is set in the export under "Front and back" and is English at first.
 
 ## Role play
 
@@ -71,7 +84,10 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - The model knows the genre, the idea, the storyline, the cards, the relationships, the world and the story lines of the book, as far as they matter for the scene. It is told nothing that stands in later chapters.
 - "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it, and what is already in the book does not change.
 - "Answers" is the length that is asked for: short, medium or long. What each of them means is set in "How this book is written" (gear), 10 to 2000 words, for all books; at first 30, 60 and 140. From 80 words on, the AI goes on with its turn until about that length is reached or it has nothing new to tell. An answer can be shorter or longer.
-- "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, adult stories, and who writes.
+- "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, adult stories, sex scenes, and who writes.
+- A long answer is written in several steps. Sentences that repeat earlier text or break a rule are left out, and further steps follow until about nine tenths of the wanted words are there.
+- "Sex scenes: Stay in the scene" works in books with adult stories on. While a scene is intimate, the model gets no storylines, plans and events, and it is told not to end the scene and not to jump ahead. The scene ends with your own text or a wish, for example "the next morning". The program knows such a scene and its end by English words.
+- The newest answer has a coloured ground on the page until the next turn is sent.
 
 The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
 
@@ -127,6 +143,7 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | Ctrl+S | Save now |
 | Ctrl+P | Export |
 | Ctrl++, Ctrl+-, Ctrl+0 | Size of the page |
+| F4, Shift+F4 | Next word that is not known, the one before |
 | F7 | Scratch pad, and back to the page |
 | F8 | Role play and side chat. If the panel has a window of its own: the other window |
 | Ctrl+Shift+Space | Change between story and side chat |
@@ -142,6 +159,7 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | `~/Documents/zestquill/TITLE/` | A book. The folder for new books can be changed in the settings. |
 | `~/.config/zestquill/settings.toml` | Settings |
 | `~/.local/share/zestquill/books.json` | Books in other folders |
+| `~/.local/share/zestquill/words.txt` | Known words of all books, one in each line |
 
 Folder of a book:
 
@@ -154,6 +172,7 @@ Folder of a book:
 | `pads/` | One file for each scratch pad |
 | `timeline.json` | Branches of the storylines, written when there are some |
 | `export.json` | Settings of the export |
+| `spelling.json` | Known words of this book and the places that are ignored, written when there are some |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
 | `versions/aside/` | Files that were replaced after another program had changed them |
@@ -182,7 +201,8 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 - A scene that is put into an earlier chapter does not change the chapters behind it, even if they no longer fit.
 - The place of the role play is not kept when the book is closed. It starts at the end of the chapter again.
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
-- No spell check, no pictures in the text and no comments yet.
+- Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Cards, notes and the field of the role play are not checked.
+- No pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.
 - A chapter file can have up to 16 MB, a book up to 12 000 files.
@@ -194,4 +214,4 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 ## Licence
 
-MIT, see `LICENSE`. The licences of the fonts, the symbols and the page layout are in `licences`.
+MIT, see `LICENSE`. The licences of the fonts, the symbols, the page layout and the list of English words are in `licences`.

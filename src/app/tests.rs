@@ -3,9 +3,11 @@ mod export;
 mod flowing;
 mod lanes;
 mod lasting;
+mod news;
 mod pads;
 mod place;
 mod play;
+mod spelling;
 mod talk;
 mod windows;
 

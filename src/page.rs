@@ -4,6 +4,7 @@ mod lay;
 #[cfg(test)]
 mod tests;
 mod widget;
+mod wrong;
 
 pub use flags::Flag;
 use flow::{Flow, Room, Tints};
@@ -15,6 +16,8 @@ use quill_book::pages::{Edit, GAP, Pages, Pick, Place, Spot, Step, pasted};
 use quill_book::{Book, By};
 use std::cell::RefCell;
 pub use widget::{Paint, page};
+pub use wrong::Found;
+use wrong::Wrong;
 
 pub const READING: f32 = 0.4;
 const BOOK_FONT: &str = "Libertinus Serif";
@@ -77,6 +80,7 @@ pub struct Wish {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    Fresh,
     Select,
     Hit,
     Found,
@@ -92,8 +96,13 @@ pub struct Page {
     pub dress: Dress,
     pub has_tint: bool,
     pub flags: Vec<Flag>,
+    news: Vec<u32>,
+    pub fresh: Vec<(Place, Place)>,
     pub is_aiming: bool,
     pub is_tall: bool,
+    pub is_asking: bool,
+    is_typing: bool,
+    wrong: Wrong,
     goal: Option<f32>,
     look: Option<Look>,
     grain: Option<(u8, Place, Place)>,
@@ -173,8 +182,13 @@ impl Page {
             dress: Dress::Book,
             has_tint: true,
             flags: Vec::new(),
+            news: Vec::new(),
+            fresh: Vec::new(),
             is_aiming: false,
             is_tall: false,
+            is_asking: false,
+            is_typing: false,
+            wrong: Wrong::default(),
             goal: None,
             look: None,
             grain: None,
@@ -236,10 +250,39 @@ impl Page {
                 seams.map(|(range, _, _)| range).collect()
             })
             .collect();
+        self.find_news(book);
         self.heads = heads(book);
         self.from = self.marked(self.from, marks[0]);
         self.at = self.marked(self.at, marks[1]);
         self.flow.get_mut().settle(&self.pages, &self.tints);
+    }
+
+    fn find_news(&mut self, book: &Book) {
+        self.fresh.clear();
+        if self.news.is_empty() {
+            return;
+        }
+        for (place, sheet) in self.pages.sheets.iter().enumerate() {
+            let body = sheet.body();
+            let seams = book.seams(sheet.id).into_iter();
+            let seams = seams.filter(|(_, id, _)| self.news.contains(id));
+            let at = |at: usize| Place {
+                sheet: place,
+                at: body + at,
+            };
+            self.fresh
+                .extend(seams.map(|(range, ..)| (at(range.start), at(range.end))));
+        }
+    }
+
+    pub fn add_news(&mut self, book: &Book, id: u32) {
+        self.news.push(id);
+        self.find_news(book);
+    }
+
+    pub fn end_news(&mut self) {
+        self.news.clear();
+        self.fresh.clear();
     }
 
     pub fn take(&mut self, book: &Book, wish: &Wish) {
@@ -344,6 +387,9 @@ impl Page {
     }
 
     pub fn act(&mut self, act: Act) -> Option<Wish> {
+        if !matches!(act, Act::Wheel(_) | Act::Bar(_) | Act::Copied) {
+            self.is_typing = matches!(act, Act::Put(_) | Act::Erase(_));
+        }
         let is_blank = matches!(&act, Act::Put(text) if text.trim().is_empty());
         let is_move = matches!(
             act,

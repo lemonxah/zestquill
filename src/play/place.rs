@@ -1,5 +1,5 @@
 use super::head::Choice;
-use super::turn::{end_of, prose};
+use super::turn::{LONG, end_of, prose};
 use super::{HEAD_GAP, Message};
 use crate::app::project::Project;
 use crate::app::{self, App};
@@ -69,7 +69,7 @@ impl App {
     pub(super) fn text_before<'a>(&self, part: &str) -> Element<'a> {
         let style = self.style;
         let name = small(style, "The text before").font(style.strong);
-        container(column![name, prose(style, end_of(part).1, style.muted)].spacing(6))
+        container(column![name, prose(style, end_of(part, LONG).1, style.muted)].spacing(6))
             .padding([8, 10])
             .width(Fill)
             .into()
