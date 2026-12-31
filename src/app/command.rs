@@ -272,8 +272,14 @@ impl App {
             return Task::none();
         };
         match command {
-            Command::Undo => project.undo(),
-            Command::Redo => project.redo(),
+            Command::Undo => {
+                project.undo();
+                self.partner.undone(project);
+            }
+            Command::Redo => {
+                project.redo();
+                self.partner.undone(project);
+            }
             Command::Save => project.save(),
             Command::Italic => project.act(Act::Look(Pick::Italic)),
             Command::Bold => project.act(Act::Look(Pick::Bold)),

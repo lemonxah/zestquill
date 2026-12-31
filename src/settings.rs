@@ -1,5 +1,6 @@
 use crate::look::Shade;
 use quill_book::files::write_whole;
+use quill_local::Mind;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -32,6 +33,8 @@ pub struct Settings {
     pub width: f32,
     pub height: f32,
     pub is_large: bool,
+    pub is_play: bool,
+    pub mind: Option<Mind>,
     pub list: Panel,
     pub side: Panel,
 }
@@ -49,6 +52,8 @@ impl Default for Settings {
             width: 1280.0,
             height: 800.0,
             is_large: false,
+            is_play: true,
+            mind: None,
             list: Panel {
                 width: 250.0,
                 is_open: true,

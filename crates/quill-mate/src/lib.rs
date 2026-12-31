@@ -14,7 +14,6 @@ mod start;
 mod style;
 
 pub use ask::{Form, Job, Question, Side};
-pub use play::{Play, Proposal, Slot, Trouble, Way};
+pub use play::{Change, Play, Proposal, Slot, Trouble, Way};
 pub use prompts::field as shown_field;
 pub use recall::{Chosen, Shared, choose, told};
-pub use start::QUESTIONS;

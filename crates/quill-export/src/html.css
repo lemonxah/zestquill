@@ -1,0 +1,140 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  font: 1.15rem/1.6 Georgia, "Iowan Old Style", "Times New Roman", serif;
+  margin: 0 auto;
+  max-width: 34em;
+  overflow-wrap: break-word;
+  padding: 2em 1.25em 6em;
+}
+
+p {
+  hyphens: auto;
+  margin: 0;
+  text-indent: 1.4em;
+}
+
+p.first {
+  text-indent: 0;
+}
+
+p.verse {
+  margin: 1em 0 1em 8%;
+  text-indent: 0;
+  -webkit-hyphens: none;
+  hyphens: none;
+}
+
+p.break {
+  margin: 1.6em 0;
+  text-align: center;
+  text-indent: 0;
+}
+
+h1, h2 {
+  font-weight: normal;
+  line-height: 1.3;
+  margin: 5em 0 2em;
+  text-align: center;
+}
+
+h1 {
+  font-size: 1.6em;
+}
+
+h1 .label {
+  font-size: 0.7em;
+  letter-spacing: 0.12em;
+}
+
+.small {
+  font-variant: small-caps;
+}
+
+.drop {
+  float: left;
+  font-size: 3.4em;
+  line-height: 0.9;
+  margin: 0.015em 0.06em 0 0;
+}
+
+.cover img {
+  display: block;
+  margin: 0 auto 4em;
+  max-height: 90vh;
+  max-width: 100%;
+}
+
+.title {
+  text-align: center;
+}
+
+.title h1 {
+  font-size: 2.4em;
+  margin: 2em 0 0.4em;
+}
+
+.title p, .copyright p, .dedication p, .epigraph p {
+  margin: 0;
+  text-indent: 0;
+}
+
+.title p.author {
+  font-size: 1.2em;
+  margin-top: 1.5em;
+}
+
+.copyright {
+  font-size: 0.85em;
+  margin-top: 6em;
+}
+
+.copyright p {
+  margin-bottom: 1em;
+}
+
+.dedication {
+  font-style: italic;
+  margin-top: 6em;
+  text-align: center;
+}
+
+.dedication em {
+  font-style: normal;
+}
+
+.epigraph {
+  margin: 6em 10% 0;
+}
+
+.epigraph p {
+  margin-bottom: 0.5em;
+}
+
+nav ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+nav a {
+  color: inherit;
+  display: block;
+  padding: 0.25em 0;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+@media print {
+  body {
+    font-size: 11pt;
+    max-width: none;
+    padding: 0;
+  }
+
+  section {
+    break-before: page;
+  }
+}

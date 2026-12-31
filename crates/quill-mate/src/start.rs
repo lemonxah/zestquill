@@ -11,16 +11,11 @@ use serde_json::Value;
 
 const MOST_OTHERS: usize = 8;
 
-pub const QUESTIONS: [(&str, &str); 3] = [
-    ("Who do you play?", "For example: Jem, a thief"),
-    ("Who do I play?", "For example: Mara, the innkeeper"),
-    ("Where are we?", "For example: an old inn, in the rain"),
-];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
     writer: String,
     own: String,
+    others: String,
     place: String,
     name: String,
     rub: String,
@@ -46,7 +41,7 @@ fn parts(text: &str) -> Vec<&str> {
 }
 
 impl Start {
-    pub fn new([writer, own, place]: [&str; 3], chance: &mut Chance) -> Self {
+    pub fn new([writer, own, others, place]: [&str; 4], chance: &mut Chance) -> Self {
         let clean = |text: &str| short(text, 400);
         let is_yours = |part: &&str| part.to_lowercase().starts_with("you ");
         let all = parts(writer);
@@ -61,6 +56,7 @@ impl Start {
         Self {
             writer: clean(&writers.join("; ")),
             own: clean(&own),
+            others: others.trim().to_owned(),
             place: clean(place),
             name: name.to_owned(),
             rub: RUBS[draw(chance, RUBS.len(), &[])].to_owned(),
@@ -80,10 +76,19 @@ impl Start {
     pub fn settle(&self, book: &mut Book) {
         let writer = Self::card(&self.writer, Owner::Writer);
         let own = Self::card(&self.own, Owner::Mate);
-        for card in writer.into_iter().chain(own) {
-            book.stage.add(card);
+        let others = self.others.split([';', '\n']).take(MOST_OTHERS);
+        let others = others.filter_map(|other| Self::card(other, Owner::Shared));
+        let cards: Vec<Card> = writer.into_iter().chain(own).chain(others).collect();
+        for card in cards {
+            let known = book.stage.card(&card.name).map(|known| known.name.clone());
+            match known {
+                Some(known) => book.stage.give(&known, card.owner),
+                None => book.stage.add(card),
+            }
         }
-        book.stage.place = short(&self.place, 90);
+        if !self.place.is_empty() {
+            book.stage.place = short(&self.place, 90);
+        }
     }
 
     fn rub(&self, book: &Book) -> String {
@@ -94,13 +99,16 @@ impl Start {
 
     pub fn asked(&self) -> (String, String, Form) {
         let rub = self.rub.replace("{w}", "the character of the first writer");
-        prompts::start(&self.writer, &self.own, &self.place, &self.name, &rub)
+        let answers = [&self.writer, &self.own, &self.others, &self.place];
+        prompts::start(answers.map(String::as_str), &self.name, &rub)
     }
 
     pub fn finish(self, value: &Value, book: &mut Book) {
         let text = |name: &str| field(value, name);
         let title = text("title");
-        book.title = capital(short(&title, 60).trim_matches(['"', '.']));
+        if book.title.is_empty() {
+            book.title = capital(short(&title, 60).trim_matches(['"', '.']));
+        }
         let world = Note::new(Kind::World, "", &text("world"));
         if !world.is_empty() {
             let id = book.note(world);
@@ -149,7 +157,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn begun(answers: [&str; 3], value: &Value) -> Book {
+    fn begun(answers: [&str; 4], value: &Value) -> Book {
         let mut book = Book::new("a");
         let start = Start::new(answers, &mut Chance::from(5));
         start.settle(&mut book);
@@ -164,7 +172,12 @@ mod tests {
 
     #[test]
     fn the_answers_fill_the_cast() {
-        let answers = ["Jem, a thief, 24", "Mara, the innkeeper", "an old inn"];
+        let answers = [
+            "Jem, a thief, 24",
+            "Mara, the innkeeper",
+            "Odile, a widow; the dog",
+            "an old inn",
+        ];
         let value = json!({
             "title": "\"The Cellar\"", "world": "A rainy land.", "place": "a castle",
             "name": "Seraphina", "who": "a queen", "stands": "Mara does not trust Jem at all.",
@@ -176,6 +189,7 @@ mod tests {
             [
                 ("Jem", Owner::Writer),
                 ("Mara", Owner::Mate),
+                ("Odile", Owner::Shared),
                 ("Tobin", Owner::Shared)
             ]
         );
@@ -193,24 +207,42 @@ mod tests {
     }
 
     #[test]
+    fn a_book_keeps_its_title_and_its_cards() {
+        let mut book = Book::new("a");
+        book.title = "The Ford".into();
+        let own = Card {
+            age: Some(51),
+            ..Card::new("Mara", Owner::Shared)
+        };
+        book.stage.add(own);
+        let start = Start::new(["Jem", "Mara", "", ""], &mut Chance::from(5));
+        start.settle(&mut book);
+        start.finish(&json!({"title": "The Cellar"}), &mut book);
+        assert_eq!(book.title, "The Ford");
+        let mara = book.stage.own().unwrap();
+        assert_eq!((mara.name.as_str(), mara.age), ("Mara", Some(51)));
+        assert_eq!(book.stage.cast.len(), 2);
+    }
+
+    #[test]
     fn one_free_text_is_enough() {
         for text in [
             "I play Jem, a thief; you play the crew of the ship",
             "I play Jem, a thief and you play the crew of the ship",
             "I play Jem, a thief. You play the crew of the ship",
         ] {
-            let start = Start::new([text, "", ""], &mut Chance::from(1));
+            let start = Start::new([text, "", "", ""], &mut Chance::from(1));
             assert_eq!(start.writer, "I play Jem, a thief", "{text}");
             assert_eq!(start.own.to_lowercase(), "you play the crew of the ship");
             assert!(start.asked().1.contains("crew of the ship"));
-            let book = begun([text, "", ""], &Value::Null);
+            let book = begun([text, "", "", ""], &Value::Null);
             assert_eq!(book.stage.cast[0].who, "a thief");
         }
     }
 
     #[test]
     fn everything_can_be_skipped_also_without_a_model() {
-        let book = begun(["", "", ""], &Value::Null);
+        let book = begun([""; 4], &Value::Null);
         let own = book.stage.own().unwrap();
         assert!(NAMES.contains(&own.name.as_str()) && !own.stands.contains('{'));
         assert!(!book.stage.place.is_empty());

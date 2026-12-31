@@ -1,0 +1,300 @@
+use super::seat::Seat;
+use super::{EDITED, Message};
+use crate::app::project::Project;
+use crate::app::{self, App};
+use crate::kit::{
+    Element, Look, Style, calm, clipped, fade, label, muted, sized_button, small, text_button,
+};
+use crate::look::shade;
+use crate::view::side::field_style;
+use iced::font::{Family, Style as Slant, Weight};
+use iced::keyboard::key::{Key, Named};
+use iced::widget::text_editor::{Binding, KeyPress};
+use iced::widget::{column, container, rich_text, row, space, span, text, text_editor, tooltip};
+use iced::{Center, Color, Fill, Font, Right};
+use quill_book::book::{By, Piece};
+use quill_book::mark::{Look as Marks, Shown, is_break};
+use quill_book::{Book, Card, Owner};
+
+const SERIF: &str = "Libertinus Serif";
+const LEADING: f32 = 1.4;
+const LONG: usize = 3000;
+const END: usize = 1500;
+const MOST_NAMES: usize = 3;
+const TOOL: f32 = 15.0;
+
+fn font(look: Marks) -> Font {
+    Font {
+        family: Family::Name(SERIF),
+        weight: if look.is_bold {
+            Weight::Bold
+        } else {
+            Weight::Normal
+        },
+        style: if look.is_italic {
+            Slant::Italic
+        } else {
+            Slant::Normal
+        },
+        ..Font::DEFAULT
+    }
+}
+
+fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
+    let size = (style.size * 1.15).round();
+    let paragraphs = source.split("\n\n").filter(|own| !own.trim().is_empty());
+    let parts = paragraphs.map(|own| -> Element<'a> {
+        if is_break(own) {
+            return container(muted(style, "*   *   *")).center_x(Fill).into();
+        }
+        let runs = Shown::of(own).pieces().into_iter();
+        let spans = runs.map(|run| span(run.text).font(font(run.look)));
+        let spans: Vec<text::Span<'a, (), Font>> = spans.collect();
+        rich_text(spans)
+            .size(size)
+            .line_height(LEADING)
+            .color(colour)
+            .width(Fill)
+            .into()
+    });
+    column(parts).spacing(size * 0.5).width(Fill).into()
+}
+
+fn end_of(source: &str) -> (bool, &str) {
+    if source.len() <= LONG {
+        return (false, source);
+    }
+    let mut from = source.len() - END;
+    while !source.is_char_boundary(from) {
+        from -= 1;
+    }
+    let after = source[from..].find("\n\n").map(|at| from + at + 2);
+    let after = after.filter(|at| at + END / 3 < source.len());
+    let word = || source[from..].find(' ').map_or(from, |at| from + at + 1);
+    (true, &source[after.unwrap_or_else(word)..])
+}
+
+pub fn versions(piece: &Piece) -> (usize, usize) {
+    match piece.takes.len() {
+        0 => (0, 1),
+        many if piece.is_by_hand() => (many, many + 1),
+        many => (piece.take, many),
+    }
+}
+
+fn cards<'a>(book: &'a Book, by: By, speakers: &[String]) -> Vec<&'a Card> {
+    let is_own = |card: &&Card| (card.owner == Owner::Writer) == (by == By::Writer);
+    let mut found: Vec<&Card> = Vec::new();
+    for name in speakers {
+        let card = book.stage.cast.iter().find(|card| card.name == *name);
+        let is_new = |card: &&Card| !found.iter().any(|known| known.name == card.name);
+        found.extend(card.filter(is_own).filter(is_new));
+    }
+    if found.is_empty() {
+        let owner = match by {
+            By::Writer => Owner::Writer,
+            By::Mate => Owner::Mate,
+        };
+        found.extend(book.stage.of(owner).next());
+    }
+    found.truncate(MOST_NAMES);
+    found
+}
+
+fn name<'a>(style: Style, book: &Book, by: By, speakers: &[String]) -> Element<'a> {
+    let cards = cards(book, by, speakers);
+    let names: Vec<&str> = cards.iter().map(|card| card.name.as_str()).collect();
+    let names = match (names.is_empty(), by) {
+        (false, _) => names.join(", "),
+        (true, By::Writer) => "You".into(),
+        (true, By::Mate) => "Partner".into(),
+    };
+    let colour = cards.first().map_or(style.muted, |card| {
+        crate::look::mix(shade(card.shade, style.is_dark), style.text, 0.15)
+    });
+    let name = small(style, names).font(style.strong).color(colour);
+    clipped(name).into()
+}
+
+fn line_height(style: Style) -> f32 {
+    TOOL + 14.0_f32.max(style.size)
+}
+
+fn bound(press: KeyPress) -> Option<Binding<app::Message>> {
+    let has_focus = matches!(press.status, text_editor::Status::Focused { .. });
+    let own = |message| Some(Binding::Custom(app::Message::Play(message)));
+    match press.key {
+        Key::Named(Named::Enter) if has_focus && press.modifiers.command() => own(Message::Keep),
+        Key::Named(Named::Escape) if has_focus => own(Message::Leave),
+        _ => Binding::from_key_press(press),
+    }
+}
+
+impl App {
+    fn turn_tools<'a>(&self, piece: &Piece, is_busy: bool, has_mind: bool) -> Element<'a> {
+        let style = Style {
+            text: self.style.muted,
+            ..self.style
+        };
+        let id = piece.id;
+        let tool = |symbol: &str, hint: &'static str, message: Message, is_possible: bool| {
+            let message = is_possible.then_some(app::Message::Play(message));
+            let side = tooltip::Position::Bottom;
+            sized_button(style, symbol, TOOL, hint, false, message, side)
+        };
+        let mut tools = row![tool("pencil", "Correct", Message::Edit(id), true)];
+        if piece.by == By::Mate {
+            let is_possible = has_mind && !is_busy;
+            let again = "Write this again. Every version stays";
+            tools = tools
+                .push(tool("rotate-cw", again, Message::Again(id), is_possible))
+                .push(tool("copy", "Copy", Message::Copy(id), true));
+        }
+        let out = "Take this out of the text";
+        tools = tools.push(tool("trash-2", out, Message::TakeOut(id), !is_busy));
+        if piece.by == By::Mate {
+            let several = "Write several answers again";
+            let message = Message::Several(id);
+            tools = tools.push(tool("ellipsis", several, message, !is_busy));
+        }
+        tools.spacing(2).into()
+    }
+
+    fn turn_versions<'a>(&self, piece: &Piece, is_busy: bool) -> Element<'a> {
+        let style = self.style;
+        let (now, all) = versions(piece);
+        if all < 2 {
+            return space().height(line_height(style)).into();
+        }
+        let id = piece.id;
+        let step = |symbol: &str, hint: &'static str, to: Option<usize>| {
+            let to = to.filter(|to| *to < all && !is_busy);
+            let message = to.map(|to| app::Message::Play(Message::Choose(id, to)));
+            let side = tooltip::Position::Bottom;
+            sized_button(style, symbol, TOOL, hint, false, message, side)
+        };
+        let count = small(style, format!("{} / {all}", now + 1));
+        row![
+            step("chevron-left", "The version before", now.checked_sub(1)),
+            container(count).center_x(style.size * 3.0),
+            step("chevron-right", "The next version", Some(now + 1)),
+        ]
+        .align_y(Center)
+        .into()
+    }
+
+    fn turn_box<'a>(&self, by: By, content: Element<'a>) -> Element<'a> {
+        let style = self.style;
+        let is_mine = by == By::Writer;
+        container(content)
+            .width(Fill)
+            .padding([4, 10])
+            .style(move |_| container::Style {
+                background: is_mine.then_some(style.surface.into()),
+                border: iced::Border {
+                    radius: style.radius.into(),
+                    ..iced::Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    pub(super) fn turn<'a>(
+        &'a self,
+        project: &'a Project,
+        seat: &'a Seat,
+        piece: &'a Piece,
+        has_mind: bool,
+    ) -> Element<'a> {
+        let style = self.style;
+        let height = line_height(style);
+        let is_busy = seat.is_busy();
+        let is_new = seat.again().is_some_and(|(id, ..)| id == piece.id);
+        let names = name(style, &project.book, piece.by, &piece.speakers);
+        let versions = self.turn_versions(piece, is_busy);
+        let head = row![names, container(versions).align_x(Right)]
+            .align_y(Center)
+            .height(height);
+        let mut parts = column![head];
+        if piece.by == By::Mate && !piece.wishes.is_empty() {
+            let wishes = small(style, format!("({})", piece.wishes.join("; ")));
+            parts = parts.push(wishes.wrapping(text::Wrapping::WordOrGlyph));
+        }
+        if let Some((_, field)) = seat.edited.as_ref().filter(|(id, _)| *id == piece.id) {
+            let editor = text_editor(field.content())
+                .id(EDITED)
+                .size((style.size * 1.15).round())
+                .font(font(Marks::default()))
+                .padding([6, 8])
+                .on_action(|action| app::Message::Play(Message::Edited(action)))
+                .key_binding(bound)
+                .style(move |_, status| field_style(style, status, false));
+            let button = |name: &'static str, look: Look, message: Message| {
+                text_button(style, name, look, Some(app::Message::Play(message)))
+            };
+            let buttons = row![
+                button("Keep", Look::Primary, Message::Keep),
+                button("Cancel", Look::Outlined, Message::Leave),
+            ];
+            parts = parts.push(calm(editor)).push(buttons.spacing(6));
+            return self.turn_box(piece.by, parts.spacing(6).padding([0, 0]).into());
+        }
+        let (is_cut, end) = end_of(&piece.text);
+        if is_cut {
+            parts = parts.push(small(style, "The whole text is on the page \u{2026}"));
+        }
+        let shown = match (is_new, seat.shown.is_empty()) {
+            (true, false) => prose(style, &seat.shown, style.text),
+            (true, true) => prose(style, end, fade(style.text, 0.45)),
+            _ => prose(style, end, style.text),
+        };
+        let tools = container(self.turn_tools(piece, is_busy, has_mind)).height(height);
+        self.turn_box(piece.by, parts.push(shown).push(tools).into())
+    }
+
+    pub(super) fn coming_turn<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
+        let style = self.style;
+        let height = line_height(style);
+        let head = container(name(style, &project.book, By::Mate, &[])).center_y(height);
+        let shown = if seat.shown.is_empty() {
+            label(style, "\u{2026}").color(style.muted).into()
+        } else {
+            prose(style, &seat.shown, style.text)
+        };
+        let parts = column![head, shown, space().height(height)];
+        self.turn_box(By::Mate, parts.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_a_long_text_the_end_is_shown() {
+        assert_eq!(end_of("One.\n\nTwo."), (false, "One.\n\nTwo."));
+        let long = "Words \u{e4}nd more. ".repeat(300);
+        let whole = format!("{long}\n\n{}", "The last ones. ".repeat(60));
+        let (is_cut, end) = end_of(&whole);
+        assert!(is_cut && end.starts_with("The last") && whole.ends_with(end));
+        let (is_cut, end) = end_of(&long);
+        assert!(is_cut && end.len() <= END && long.ends_with(end));
+    }
+
+    #[test]
+    fn the_corrected_text_counts_as_a_version() {
+        let mut piece = Piece {
+            by: By::Mate,
+            text: "One.".into(),
+            ..Piece::default()
+        };
+        assert_eq!(versions(&piece), (0, 1));
+        piece.add_take("Two.");
+        assert_eq!(versions(&piece), (1, 2));
+        piece.change("Three.".into());
+        assert_eq!(versions(&piece), (2, 3));
+        piece.pick(0);
+        assert_eq!(versions(&piece), (0, 3));
+    }
+}

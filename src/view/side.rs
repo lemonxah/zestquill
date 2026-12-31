@@ -39,7 +39,7 @@ impl<T> std::fmt::Display for Shown<T> {
     }
 }
 
-fn field_style(style: Style, status: text_editor::Status, is_bare: bool) -> text_editor::Style {
+pub fn field_style(style: Style, status: text_editor::Status, is_bare: bool) -> text_editor::Style {
     let has_focus = matches!(status, text_editor::Status::Focused { .. });
     let is_over = matches!(status, text_editor::Status::Hovered);
     let edge = match (has_focus, is_bare, is_over) {

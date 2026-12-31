@@ -16,7 +16,6 @@ use super::start::Start;
 use again::Again;
 use quill_book::book::{Book, By, Card, Field, Owner, Piece};
 use quill_book::chance::Chance;
-use quill_book::steps::Steps;
 use quill_book::words::{cut, is_english, short};
 use std::sync::Arc;
 use talk::Talk;
@@ -24,10 +23,19 @@ pub use talk::{Proposal, Slot};
 
 const ROOM: usize = 350;
 const LARGE: usize = 2500;
+const WISH: usize = 600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Way {
     pub is_large: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Change {
+    #[default]
+    None,
+    Quiet,
+    Step,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,7 +86,6 @@ pub struct Play {
     pub is_typing: bool,
     pub used: Vec<Chosen>,
     pub proposals: Vec<Proposal>,
-    steps: Steps,
     chance: Chance,
     start: Option<Start>,
     round: Option<Round>,
@@ -91,7 +98,7 @@ pub struct Play {
     older: Vec<String>,
     fresh: Option<u32>,
     returned: Option<String>,
-    is_changed: bool,
+    change: Change,
     is_resting: bool,
 }
 
@@ -105,7 +112,6 @@ impl Play {
             is_typing: false,
             used: Vec::new(),
             proposals: Vec::new(),
-            steps: Steps::default(),
             chance,
             start: None,
             round: None,
@@ -118,16 +124,26 @@ impl Play {
             older: Vec::new(),
             fresh: None,
             returned: None,
-            is_changed: false,
+            change: Change::None,
             is_resting: false,
         }
     }
 
-    pub fn begin(&mut self, answers: [&str; 3]) {
+    pub fn begin(&mut self, answers: [&str; 4]) {
         let start = Start::new(answers, &mut self.chance);
         start.settle(&mut self.book);
         self.start = Some(start);
-        self.is_changed = true;
+        self.touch(Change::Quiet);
+    }
+
+    pub fn shown(&self, text: &str) -> String {
+        if let Some(play) = self.again.as_ref().and_then(|again| again.play()) {
+            return play.shown(text);
+        }
+        let Some(round) = &self.round else {
+            return text.trim().to_owned();
+        };
+        checks::shown(text, &self.wanted(&round.turn.lent, false))
     }
 
     pub fn is_writing(&self) -> bool {
@@ -146,6 +162,10 @@ impl Play {
         self.now.as_ref().map(|_| self.number)
     }
 
+    pub(crate) fn touch(&mut self, change: Change) {
+        self.change = self.change.max(change);
+    }
+
     pub fn take_fresh(&mut self) -> Option<u32> {
         self.fresh.take()
     }
@@ -154,8 +174,8 @@ impl Play {
         self.returned.take()
     }
 
-    pub fn take_change(&mut self) -> bool {
-        std::mem::take(&mut self.is_changed)
+    pub fn take_change(&mut self) -> Change {
+        std::mem::take(&mut self.change)
     }
 
     pub fn stop(&mut self) {
@@ -213,7 +233,6 @@ impl Play {
         }
         self.stop();
         self.older.clear();
-        self.steps.note(&self.book);
         self.obey(&heard.wishes);
         if heard.text.is_empty() {
             let is_order = |wish: &String| {
@@ -223,6 +242,7 @@ impl Play {
                 return true;
             }
         } else {
+            self.touch(Change::Step);
             self.add_writers(&heard.text, heard.wishes.clone());
         }
         self.begin_round(heard.wishes);
@@ -245,7 +265,6 @@ impl Play {
         if self.book.title.is_empty() {
             self.book.title = short(text, 40);
         }
-        self.is_changed = true;
     }
 
     fn mark(&mut self, place: usize) {
@@ -288,12 +307,13 @@ impl Play {
             if let Some(piece) = self.book.piece_mut(place) {
                 piece.is_checked = true;
             }
+            self.mark(place);
+            self.touch(Change::Quiet);
         }
         None
     }
 
     fn begin_round(&mut self, wishes: Vec<String>) {
-        self.is_changed = true;
         if let Some(trouble) = self.unchecked() {
             self.trouble = Some(trouble);
             return;
@@ -308,33 +328,20 @@ impl Play {
         });
     }
 
-    pub fn go_on(&mut self) {
+    pub fn go_on(&mut self, wish: &str) {
         let last = self.book.pieces.last();
         let is_open = last.is_some_and(|piece| piece.by == By::Writer);
         let wishes = last.filter(|_| is_open).map(|piece| piece.wishes.clone());
+        let wishes = wishes.unwrap_or_default().into_iter();
+        let wish = Some(short(wish, WISH)).filter(|wish| !wish.is_empty());
         self.stop();
         self.older.clear();
-        self.begin_round(wishes.unwrap_or_default());
+        self.begin_round(wishes.chain(wish).collect());
     }
 
     pub fn can_do_again(&self) -> bool {
         let last = self.book.pieces.last();
         last.is_some_and(|piece| piece.by == By::Mate) && !self.is_busy()
-    }
-
-    pub fn undo(&mut self) -> Option<String> {
-        let was_busy = self.is_busy();
-        self.stop();
-        self.older.clear();
-        let last = self.book.pieces.last();
-        let is_hers = last.is_some_and(|piece| piece.by == By::Mate);
-        if was_busy && is_hers {
-            return None;
-        }
-        (self.is_changed, self.fresh) = (true, None);
-        self.steps.note(&self.book);
-        let piece = self.book.take_back()?;
-        (piece.by == By::Writer).then(|| piece.text.clone())
     }
 
     pub fn change(&mut self, name: &str, field: Field, text: &str) {
@@ -347,7 +354,7 @@ impl Play {
         if field == Field::Name && !new.is_empty() {
             self.book.rename(name, &new);
         }
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn tune(&mut self, name: &str, change: impl Fn(&mut Card)) {
@@ -356,12 +363,12 @@ impl Play {
                 change(card);
             }
         });
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn give(&mut self, name: &str, owner: Owner) {
         self.book.change_cast(|stage| stage.give(name, owner));
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn add_card(&mut self, name: &str) {
@@ -371,24 +378,24 @@ impl Play {
         };
         self.book.change_cast(|stage| stage.add(card.clone()));
         self.is_resting = false;
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn join(&mut self, name: &str, other: &str) {
         self.book.change_cast(|stage| stage.join(name, other));
         self.book.rename(other, name);
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn remove_card(&mut self, name: &str) {
         self.book
             .change_cast(|stage| stage.cast.retain(|card| card.name != name));
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn change_story(&mut self, change: impl FnOnce(&mut Book)) {
         change(&mut self.book);
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub fn ask(&mut self) -> Option<Question> {
@@ -409,7 +416,7 @@ impl Play {
         self.now = None;
         if let Some(start) = self.start.take() {
             start.finish(&serde_json::Value::Null, &mut self.book);
-            self.is_changed = true;
+            self.touch(Change::Quiet);
         }
         if self.is_busy() {
             self.stop();

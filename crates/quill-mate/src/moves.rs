@@ -293,7 +293,7 @@ fn telling(sentence: &str, form: Form) -> String {
     }
 }
 
-fn is_speech(sentence: &str) -> bool {
+pub fn is_speech(sentence: &str) -> bool {
     let is_ended = told(sentence)
         .chars()
         .all(|letter| !letter.is_alphanumeric());

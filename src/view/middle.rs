@@ -4,7 +4,7 @@ use crate::app::popup::line_id;
 use crate::app::project::{Project, Section};
 use crate::app::{App, Line, Message, PAGE, Told};
 use crate::kit::{
-    Element, Look, clipped, filled, input, line, muted, raised, small, symbol_button, text_button,
+    Element, Look, clipped, filled, input, line, raised, small, symbol_button, text_button,
     upright, wrapped,
 };
 use crate::page::page;
@@ -63,7 +63,7 @@ impl App {
         let is_bold = is_book && project.page.is_picked(Pick::Bold);
         let is_plain = self.settings.is_manuscript;
         let divider = || container(upright(style)).padding([10, 4]);
-        let title = clipped(muted(style, project.book.title.as_str())).align_x(Center);
+        let title = self.way_button(project);
         let size = small(style, format!("{:.0} %", self.settings.page_size * 100.0));
         let list = self.settings.list.is_open;
         let look = "Look of a manuscript or of a book";
@@ -111,7 +111,7 @@ impl App {
             self.tool(
                 "panel-right",
                 "Card (F10)",
-                self.is_side_open(),
+                self.is_card_open(),
                 Command::SidePanel,
                 has_card
             ),

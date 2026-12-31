@@ -2,14 +2,15 @@ mod bar;
 pub mod idea;
 pub mod list;
 mod middle;
-mod popups;
-mod side;
+pub mod popups;
+pub mod side;
 mod start;
 
 pub use popups::found_row;
 
 use crate::app::{App, Message};
 use crate::kit::{Element, filled, grip};
+use crate::play;
 use iced::widget::{column, container, opaque, row, space, stack};
 use iced::{Fill, Length};
 
@@ -49,8 +50,15 @@ impl App {
         if !self.is_side_open() {
             return self.framed(parts.push(middle).into());
         }
-        let width = self.settings.side.width;
-        let side = container(self.side(project))
+        let is_card = self.is_card_open();
+        let least = if is_card { 0.0 } else { play::LEAST };
+        let width = self.settings.side.width.max(least);
+        let side = if is_card {
+            self.side(project)
+        } else {
+            self.play_panel(project)
+        };
+        let side = container(side)
             .id(SIDE)
             .width(width)
             .height(Fill)

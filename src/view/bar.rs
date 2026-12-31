@@ -2,6 +2,7 @@ use crate::app::command::Command;
 use crate::app::project::{Project, Section};
 use crate::app::{App, Message};
 use crate::kit::{Element, filled, sized_button};
+use crate::play;
 use iced::widget::{column, container, space, tooltip};
 use iced::{Center, Fill};
 
@@ -19,6 +20,11 @@ impl App {
         let mut parts = column![].spacing(4).align_x(Center);
         for own in Section::SHOWN {
             parts = parts.push(section(own));
+            if own == Section::Chapters {
+                let is_on = self.is_play_shown();
+                let play = Message::Play(play::Message::Panel);
+                parts = parts.push(button("message", "Role play (F8)", is_on, play));
+            }
         }
         let seek = Message::Do(Command::Seek);
         let settings = Message::Do(Command::Settings);

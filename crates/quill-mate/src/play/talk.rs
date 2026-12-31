@@ -1,4 +1,4 @@
-use super::{Play, Trouble, Work};
+use super::{Change, Play, Trouble, Work};
 use crate::ask::{self, Form, Job, Question, Side};
 use crate::{checks, prompts, recall};
 use quill_book::book::{By, Card, Field, Owner, Piece};
@@ -78,12 +78,12 @@ impl Play {
             return false;
         }
         self.stop();
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         if self.book.say(chat, By::Writer, words).is_none() {
             return false;
         }
         self.talk = Some(Talk { chat });
-        self.is_changed = true;
+        self.touch(Change::Quiet);
         true
     }
 
@@ -102,7 +102,7 @@ impl Play {
             self.trouble = Some(trouble);
             return false;
         }
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         let piece = self.book.leaf_mut(Desk::Chat(chat), id);
         let Some(piece) = piece.filter(|_| !text.is_empty()) else {
             return false;
@@ -110,7 +110,7 @@ impl Play {
         if piece.text != text {
             piece.change(text);
         }
-        self.is_changed = true;
+        self.touch(Change::Quiet);
         true
     }
 
@@ -178,7 +178,7 @@ impl Play {
         };
         match self.fine_talk(text) {
             Ok(text) => {
-                self.steps.note(&self.book);
+                self.touch(Change::Step);
                 self.fresh = self.book.say(talk.chat, By::Mate, &text);
                 (self.is_resting, self.trouble) = (false, None);
             }
@@ -246,7 +246,7 @@ impl Play {
             return;
         }
         let own = self.proposals.remove(place);
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         match own.slot {
             Slot::Person => self.accept_person(&own),
             Slot::Note(kind) => {
@@ -257,7 +257,7 @@ impl Play {
                 });
             }
         }
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     fn accept_person(&mut self, own: &Proposal) {
@@ -288,7 +288,7 @@ impl Play {
             self.trouble = self.bar(&text);
             return false;
         }
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         let old = self.book.text(chapter);
         let place = at.filter(|at| old.is_char_boundary(*at) && *at < old.trim_end().len());
         match place {
@@ -304,7 +304,7 @@ impl Play {
                 self.book.rewrite(chapter, &new);
             }
         }
-        self.is_changed = true;
+        self.touch(Change::Quiet);
         true
     }
 

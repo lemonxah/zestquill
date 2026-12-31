@@ -2,7 +2,7 @@ pkgname=zestquill
 pkgver=0.1.0
 _tag=v0.1.0
 pkgrel=1
-pkgdesc="Book editor with chapters, characters and world notes"
+pkgdesc="Book editor with role play, chapters, characters and world notes"
 arch=('x86_64')
 url="https://github.com/lemonxah/zestquill"
 license=('MIT' 'OFL-1.1' 'ISC')
@@ -21,6 +21,7 @@ depends=(
   'wayland'
 )
 optdepends=(
+  'ollama: role play and co-writer'
   'xdg-desktop-portal: file dialogs'
   'xdg-utils: open links'
 )

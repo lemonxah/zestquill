@@ -10,6 +10,7 @@ mod tests;
 use crate::keeper::News;
 use crate::look::{Shade, Style};
 use crate::page::Act;
+use crate::play::{self, Partner};
 use crate::settings::{Dirs, Settings};
 use crate::shelf::Shelf;
 use command::Command;
@@ -83,6 +84,7 @@ pub enum Message {
     State(quill_book::State),
     Shift(u32, Shift),
     PointAct(u32, text_editor::Action),
+    Play(play::Message),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,6 +101,7 @@ pub struct App {
     pub shelf: Shelf,
     pub project: Option<Project>,
     pub popup: Option<Popup>,
+    pub(crate) partner: Partner,
     pub told: Option<Told>,
     pub size: Size,
     large_tries: u8,
@@ -120,6 +123,7 @@ impl App {
     pub fn new(dirs: Dirs, settings: Settings, news: UnboundedSender<Message>) -> Self {
         let home = settings.home(&dirs);
         let mut app = Self {
+            partner: Partner::new(&dirs, news.clone()),
             shelf: Shelf::read(&dirs, &home),
             style: Style::new(true, settings.text_size),
             size: Size::new(settings.width, settings.height),
@@ -174,6 +178,10 @@ impl App {
     }
 
     pub fn is_side_open(&self) -> bool {
+        self.is_card_open() || self.is_play_open()
+    }
+
+    pub fn is_card_open(&self) -> bool {
         let project = self.project.as_ref();
         self.settings.side.is_open
             && project.is_some_and(|project| project.chosen != Chosen::Nothing)
@@ -211,6 +219,7 @@ impl App {
     }
 
     pub fn end(&mut self) {
+        self.partner.end();
         if let Some(project) = &mut self.project {
             project.close();
         }
@@ -354,6 +363,7 @@ impl App {
                 self.settings.page_size = size;
                 self.dress();
             }
+            Message::Play(message) => return self.play(message),
             message => self.change_book(message),
         }
         Task::none()
@@ -468,6 +478,9 @@ impl App {
     fn escape(&mut self) -> Task<Message> {
         if self.popup.take().is_some() {
             return focus(PAGE);
+        }
+        if self.partner.leave() {
+            return focus(play::DRAFT);
         }
         if let Some(project) = &mut self.project
             && project.finding.is_open

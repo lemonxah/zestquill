@@ -1,4 +1,4 @@
-use super::{Play, Trouble, Work};
+use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
 use crate::pick::Plan;
@@ -28,6 +28,19 @@ impl Play {
             return;
         };
         let value = ask::read(text).unwrap_or_default();
+        let is_kept = matches!(
+            work,
+            Work::Start
+                | Work::Card(_)
+                | Work::Read(..)
+                | Work::Lines(_)
+                | Work::Shorten(..)
+                | Work::Title(_)
+                | Work::NameChat(_)
+        );
+        if is_kept {
+            self.touch(Change::Quiet);
+        }
         match work {
             Work::Start => {
                 if let Some(start) = self.start.take() {
@@ -71,7 +84,6 @@ impl Play {
             Work::NameChat(chat) => self.name_chat(chat, &value),
             Work::Again(_) => self.hear_again(text),
         }
-        self.is_changed = true;
     }
 
     fn fill_card(&mut self, name: &str, value: &Value) {
@@ -124,7 +136,7 @@ impl Play {
         }
     }
 
-    fn wanted<'a>(&'a self, lent: &'a [String], is_cut: bool) -> Wanted<'a> {
+    pub(super) fn wanted<'a>(&'a self, lent: &'a [String], is_cut: bool) -> Wanted<'a> {
         Wanted {
             book: &self.book,
             style: self.style(),
@@ -177,7 +189,10 @@ impl Play {
             return;
         }
         if round.tries + 1 < TRIES {
-            self.try_again(faults, text);
+            match checks::rescued(&text, &wanted) {
+                Some(text) => self.accept(text),
+                None => self.try_again(faults, text),
+            }
             return;
         }
         let mut found = [text, round.first.clone()].into_iter();
@@ -185,6 +200,27 @@ impl Play {
         match found {
             Some(text) => self.accept(text),
             None => self.give_up(),
+        }
+    }
+
+    pub fn end_here(&mut self, text: &str) {
+        let is_telling = matches!(self.now, Some(Work::Tell));
+        let Some(round) = self.round.as_ref().filter(|_| is_telling) else {
+            self.stop();
+            return;
+        };
+        let wanted = self.wanted(&round.turn.lent, true);
+        let text = checks::whole(&checks::cleaned(text, &wanted));
+        let is_fine = checks::faults(&text, &wanted).is_empty();
+        let text = if is_fine {
+            Some(text)
+        } else {
+            checks::rescued(&text, &wanted)
+        };
+        self.now = None;
+        match text {
+            Some(text) => self.accept(text),
+            None => self.stop(),
         }
     }
 
@@ -220,7 +256,7 @@ impl Play {
         let Some(round) = self.round.take() else {
             return;
         };
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         let place = self.add_piece(By::Mate, text, round.turn.wishes);
         self.fresh = Some(self.book.pieces[place].id);
         (self.is_resting, self.trouble) = (false, None);

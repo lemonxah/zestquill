@@ -1,5 +1,5 @@
 use super::guard::{self, Bar};
-use super::moves::{Moved, Mover};
+use super::moves::{Moved, Mover, is_speech};
 use super::style::{Form, Style, Tense, is_first, telling, tense};
 use quill_book::book::{Book, By, Card, Owner};
 use quill_book::words::{
@@ -63,6 +63,7 @@ const VAGUE: [&str; 7] = [
     "something mysterious",
     "something else entirely",
 ];
+const OWN: [&str; 4] = ["i", "you", "your", "my"];
 const OPEN: [&str; 6] = [
     "something",
     "someone",
@@ -180,6 +181,14 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
         } else {
             break;
         }
+    }
+    joined(&lines)
+}
+
+pub fn whole(text: &str) -> String {
+    let mut lines = lines(text);
+    if let Some(last) = lines.iter_mut().rfind(|line| !line.is_empty()) {
+        last.pop_if(|sentence| !is_ended(sentence));
     }
     joined(&lines)
 }
@@ -334,6 +343,45 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let text = joined(&parts);
     let is_fine = count(&text) >= 4 && !faults(&text, wanted).iter().any(|fault| fault.is_hard());
     is_fine.then_some(text)
+}
+
+pub fn rescued(text: &str, wanted: &Wanted) -> Option<String> {
+    let left = repaired(text, wanted)?;
+    let is_most = count(&left) * 5 >= count(text) * 3;
+    (is_most && faults(&left, wanted).is_empty()).then_some(left)
+}
+
+fn is_open_about(text: &str, wanted: &Wanted) -> bool {
+    let words = plain(text);
+    let names_own = |card: &Card| card.is_named(&words);
+    let starts_own = words
+        .first()
+        .is_some_and(|word| OWN.contains(&word.as_str()));
+    let mut cards = wanted.book.stage.of(Owner::Writer);
+    starts_own || cards.any(|card| !wanted.lent.contains(&card.name) && names_own(card))
+}
+
+pub fn shown(text: &str, wanted: &Wanted) -> String {
+    let text = cleaned(text, wanted);
+    let moved = moved(&text, wanted);
+    let mut parts = lines(&text);
+    let last = parts.iter().rposition(|line| !line.is_empty());
+    let mut has_end = false;
+    for (line, sentences) in parts.iter_mut().enumerate() {
+        let many = sentences.len();
+        let mut place = 0;
+        sentences.retain(|sentence| {
+            let is_own =
+                |moved: &Moved| moved.is_sure && (moved.line, moved.place) == (line, place);
+            let is_last = Some(line) == last && place + 1 == many;
+            let is_running = !is_ended(sentence) && is_open_about(sentence, wanted);
+            let is_held = is_last && (is_running || is_speech(sentence));
+            has_end |= moved.iter().any(is_own) || is_blocked(sentence, wanted) || is_held;
+            place += 1;
+            !has_end
+        });
+    }
+    joined(&parts)
 }
 
 impl Fault {

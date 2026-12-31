@@ -1,4 +1,4 @@
-use super::{Play, Trouble, Work};
+use super::{Change, Play, Trouble, Work};
 use crate::ask::Question;
 use quill_book::book::{Book, By, Owner};
 use quill_book::chance::Chance;
@@ -15,6 +15,10 @@ pub(super) struct Again {
 }
 
 impl Again {
+    pub(super) fn play(&self) -> Option<&Play> {
+        self.play.as_deref()
+    }
+
     fn asked(&self) -> Option<u32> {
         self.play.as_ref().and_then(|play| play.number())
     }
@@ -29,7 +33,7 @@ impl Play {
             return false;
         }
         self.stop();
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         self.again = Some(Box::new(Again {
             desk,
             all: left.len(),
@@ -38,7 +42,7 @@ impl Play {
             play: None,
             question: None,
         }));
-        self.is_changed = true;
+        self.touch(Change::Quiet);
         true
     }
 
@@ -126,7 +130,7 @@ impl Play {
     fn end_again(&mut self, trouble: Option<Trouble>) {
         self.again = None;
         self.trouble = Some(trouble.unwrap_or(Trouble::Words));
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 
     pub(super) fn asked_again(&mut self) -> Option<Question> {
@@ -200,7 +204,7 @@ impl Play {
     }
 
     pub fn choose(&mut self, desk: Desk, id: u32, take: usize) {
-        self.steps.note(&self.book);
+        self.touch(Change::Step);
         let choose = |piece: &mut quill_book::book::Piece| {
             piece.is_asking = false;
             if take < piece.takes.len() {
@@ -221,6 +225,6 @@ impl Play {
                 }
             }
         }
-        self.is_changed = true;
+        self.touch(Change::Quiet);
     }
 }

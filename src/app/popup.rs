@@ -27,6 +27,7 @@ pub struct New {
     pub title: String,
     pub author: String,
     pub genre: String,
+    pub mode: quill_book::Mode,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -54,6 +55,9 @@ pub enum Popup {
     About,
     Versions(Option<Vec<quill_book::files::Version>>),
     Trash(PathBuf, String),
+    Way,
+    Minds,
+    Again(Vec<u32>, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

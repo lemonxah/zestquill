@@ -3,6 +3,7 @@ mod keeper;
 pub mod kit;
 pub mod look;
 pub mod page;
+mod play;
 mod run;
 pub mod settings;
 pub mod shelf;

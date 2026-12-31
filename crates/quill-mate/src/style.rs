@@ -1,10 +1,12 @@
 use quill_book::book::{Book, By};
+use quill_book::genre::Degree;
+use quill_book::way::Mode;
 use quill_book::words::{acted, count, is_english, plain, told};
 
 const LOOKS_AT: usize = 3;
-const FEWEST: usize = 24;
-const MOST: usize = 150;
-const FIRST: usize = 70;
+const SHORT: usize = 30;
+const MIDDLE: usize = 90;
+const LONG: usize = 180;
 const PAST: [&str; 40] = [
     "was", "were", "had", "did", "said", "went", "took", "stood", "sat", "felt", "saw", "heard",
     "knew", "thought", "came", "ran", "held", "kept", "left", "found", "got", "gave", "turned",
@@ -92,8 +94,19 @@ pub fn is_first(text: &str) -> bool {
     own > 0 && own * 25 >= words.len()
 }
 
+fn length(turns: Degree) -> usize {
+    match turns {
+        Degree::Low => SHORT,
+        Degree::Middle => MIDDLE,
+        Degree::High => LONG,
+    }
+}
+
 impl Style {
     pub fn of(book: &Book) -> Self {
+        let is_script = book.way.is_script && book.way.mode == Mode::Play;
+        let form = if is_script { Form::Script } else { Form::Prose };
+        let length = length(book.way.turns);
         let own = book.pieces.iter().rev();
         let own = own.filter(|piece| piece.by == By::Writer).take(LOOKS_AT);
         let own: Vec<&str> = own.map(|piece| piece.text.as_str()).collect();
@@ -102,19 +115,20 @@ impl Style {
         } else {
             own.join("\n")
         };
-        let Some(last) = own.first() else {
+        if own.is_empty() {
             return Self {
                 is_english: is_english(&all),
-                length: FIRST,
+                form,
+                length,
                 ..Self::default()
             };
-        };
+        }
         Self {
             tense: tense(&telling(&all)),
-            form: form(last),
+            form,
             is_first: is_first(&all),
             is_english: is_english(&all),
-            length: count(last).clamp(FEWEST, MOST),
+            length,
         }
     }
 
@@ -139,23 +153,33 @@ mod tests {
     fn the_way_of_the_writer_is_seen() {
         let own = style("Jem opens the door and she finds something inside.");
         assert_eq!((own.tense, own.form), (Tense::Present, Form::Prose));
-        assert!(!own.is_first && own.is_english && own.length == FEWEST);
+        assert!(!own.is_first && own.is_english && own.length == MIDDLE);
         let own = style("Jem opened the door. \"I am here,\" she said. \"It is cold!\"");
         assert_eq!(own.tense, Tense::Past);
         assert!(!own.is_first);
         let own = style("I push the door open and hold my breath.");
         assert!(own.is_first);
         let own = style("*opens the door* Who's there? I have a knife!");
-        assert_eq!((own.form, own.is_first), (Form::Script, false));
-        let own = style("Jem: Who's there?");
-        assert_eq!(own.form, Form::Script);
+        assert!(!own.is_first);
     }
 
     #[test]
-    fn her_pieces_are_about_as_long_as_the_last_one_of_the_writer() {
-        let own = style(&"The rain goes on and on. ".repeat(12));
-        assert_eq!(own.length, 72);
-        assert_eq!(style(&"rain ".repeat(900)).length, MOST);
+    fn form_and_length_are_those_that_were_chosen() {
+        let mut book = book();
+        for (turns, length) in [
+            (Degree::Low, SHORT),
+            (Degree::Middle, MIDDLE),
+            (Degree::High, LONG),
+        ] {
+            book.way.turns = turns;
+            assert_eq!(Style::of(&book).length, length);
+        }
+        book.add(By::Writer, "Jem: Who's there?", Vec::new());
+        assert_eq!(Style::of(&book).form, Form::Prose);
+        book.way.is_script = true;
+        assert_eq!(Style::of(&book).form, Form::Script);
+        book.way.mode = Mode::Help;
+        assert_eq!(Style::of(&book).form, Form::Prose);
         assert!(!style("Die deur gaan oop en sy sien iets wat daar binne sit.").is_english);
     }
 
@@ -164,7 +188,7 @@ mod tests {
         let own = Style::of(&Book::new("a"));
         assert_eq!(
             (own.length, own.form, own.tense),
-            (FIRST, Form::Prose, Tense::Unknown)
+            (MIDDLE, Form::Prose, Tense::Unknown)
         );
         assert!(own.is_english);
     }

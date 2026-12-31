@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/quill-book", "crates/quill-mate"]
+members = [
+    "crates/quill-book",
+    "crates/quill-export",
+    "crates/quill-files",
+    "crates/quill-local",
+    "crates/quill-mate",
+]
 resolver = "3"
 
 [workspace.package]
@@ -19,9 +25,13 @@ unimplemented = "deny"
 
 [workspace.dependencies]
 quill-book = { path = "crates/quill-book" }
+quill-files = { path = "crates/quill-files" }
+quill-local = { path = "crates/quill-local" }
+quill-mate = { path = "crates/quill-mate" }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
 tempfile = "3"
 toml = "1"
 
@@ -40,6 +50,8 @@ workspace = true
 iced = { version = "0.14.0", features = ["advanced", "svg", "tokio", "selector"] }
 jiff = "1"
 quill-book.workspace = true
+quill-local.workspace = true
+quill-mate.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rustix.workspace = true
 serde.workspace = true
@@ -59,6 +71,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
+
+[profile.dev.package.typst-layout]
+opt-level = 3
+debug = false
+debug-assertions = false
 
 [profile.release]
 lto = "thin"

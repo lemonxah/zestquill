@@ -53,7 +53,8 @@ fn a_piece_of_hers_follows_each_piece_of_the_writer() {
     assert!(play.is_writing());
     let jobs = run(&mut play, &[GOOSE]);
     assert_eq!(jobs, [Job::Read, Job::Plan, Job::Tell, Job::Read]);
-    assert!(!play.is_writing() && play.take_change());
+    assert!(!play.is_writing());
+    assert_eq!(play.take_change(), Change::Step);
     assert_eq!(play.take_fresh(), Some(play.book.pieces[1].id));
     assert_eq!(play.book.pieces[1].text, GOOSE);
     assert_eq!(play.book.pieces[1].mood, "tense");
@@ -96,7 +97,7 @@ fn a_faulty_piece_is_written_once_more_and_then_repaired() {
 }
 
 #[test]
-fn again_makes_another_version_and_undo_takes_back() {
+fn again_makes_another_version() {
     let mut play = play(true);
     play.write("Jem opens the door. (more scary please)");
     run(&mut play, &[GOOSE]);
@@ -109,24 +110,126 @@ fn again_makes_another_version_and_undo_takes_back() {
     assert_eq!(play.book.pieces.len(), 2);
     assert_eq!(play.book.pieces[1].text, RAIN);
     assert_eq!(play.book.pieces[1].takes, [GOOSE, RAIN]);
-    assert_eq!(play.undo(), None);
-    assert_eq!(play.undo().as_deref(), Some("Jem opens the door."));
-    assert!(play.book.pieces.is_empty() && play.undo().is_none());
 }
 
 #[test]
-fn undo_while_she_writes_only_stops_her() {
+fn a_stopped_answer_leaves_the_story_as_it_is() {
     let mut play = play(true);
     play.write("Jem opens the door.");
     run(&mut play, &[GOOSE]);
-    play.go_on();
+    play.go_on("");
     let question = play.ask().unwrap();
-    assert_eq!(play.undo(), None);
+    play.stop();
     play.answer(question.number, RAIN);
     assert_eq!(play.book.pieces.len(), 2);
-    play.go_on();
+    play.go_on("");
     run(&mut play, &[RAIN]);
     assert_eq!(play.book.pieces.len(), 3);
+}
+
+#[test]
+fn what_was_written_until_the_stop_is_kept() {
+    let mut play = play(true);
+    play.write("Jem opens the door.");
+    play.ask().unwrap();
+    play.end_here("A goose looks out. It does not move. Behind it a lam");
+    assert!(!play.is_busy() && play.trouble.is_none());
+    assert_eq!(play.take_change(), Change::Step);
+    assert_eq!(
+        play.book.pieces[1].text,
+        "A goose looks out. It does not move."
+    );
+    play.go_on("");
+    play.ask().unwrap();
+    play.end_here("");
+    assert!(!play.is_busy() && play.book.pieces.len() == 2);
+}
+
+#[test]
+fn a_turn_is_taken_out_and_the_others_stay() {
+    let mut play = told();
+    let ids: Vec<u32> = play.book.pieces.iter().map(|piece| piece.id).collect();
+    assert!(play.take_out(ids[1]) && !play.take_out(ids[1]));
+    assert_eq!(play.take_change(), Change::Step);
+    let text = play.book.text(play.book.now);
+    assert_eq!(text, format!("Jem opens the door.\n\nJem waits.\n\n{RAIN}"));
+    assert!(play.take_out(ids[0]) && play.take_out(ids[3]));
+    assert_eq!(play.book.text(play.book.now), "Jem waits.");
+    assert_eq!(play.book.pieces[0].id, ids[2]);
+}
+
+#[test]
+fn what_comes_in_is_shown_until_it_moves_the_writers_character() {
+    let mut play = play(true);
+    play.write("Jem opens the door.");
+    play.ask().unwrap();
+    for (text, shown) in [
+        ("A goo", "A goo"),
+        ("A goose sits there. Je", "A goose sits there. Je"),
+        ("A goose sits there. Jem st", "A goose sits there."),
+        (
+            "A goose sits there. Jem steps back. It",
+            "A goose sits there.",
+        ),
+        (
+            "A goose sits there. It looks at Jem. \"Well?\"",
+            "A goose sits there. It looks at Jem.",
+        ),
+        (
+            "It looks at Jem. \"Well?\" Mara laughs",
+            "It looks at Jem. \"Well?\" Mara laughs",
+        ),
+        ("\"Well?\" Jem asks. \"What", ""),
+        ("It rains. A naked man sits there. It rains.", "It rains."),
+    ] {
+        assert_eq!(play.shown(text), shown, "{text}");
+    }
+}
+
+#[test]
+fn a_good_answer_with_one_wrong_sentence_is_used_at_once() {
+    let mut play = play(true);
+    play.write("Jem opens the door.");
+    let question = play.ask().unwrap();
+    let text = format!("{GOOSE} The lamp swings over the bar. Jem runs away.");
+    play.answer(question.number, &text);
+    let wanted = format!("{GOOSE} The lamp swings over the bar.");
+    assert_eq!(play.book.pieces[1].text, wanted);
+}
+
+#[test]
+fn what_was_changed_by_hand_is_looked_at_before_the_next_answer() {
+    let mut play = play(true);
+    play.write("Jem opens the door.");
+    run(&mut play, &[GOOSE]);
+    let now = play.book.now;
+    let text = play.book.text(now).replace("a goose", "a naked child");
+    play.book.rewrite(now, &text);
+    play.go_on("");
+    assert_eq!(play.trouble, Some(Trouble::Young));
+    assert!(!play.is_writing() && play.ask().is_none_or(|asked| asked.job != Job::Tell));
+    let text = play.book.text(now).replace("naked child", "swan");
+    play.book.rewrite(now, &text);
+    play.go_on("");
+    assert_eq!(play.ask().unwrap().job, Job::Tell);
+}
+
+#[test]
+fn a_co_writer_goes_on_with_the_text_and_may_move_everybody() {
+    let mut play = play(false);
+    play.book.way.mode = quill_book::Mode::Help;
+    play.book.genre.main = "horror".into();
+    play.write("Jem opens the door.");
+    let question = play.ask().unwrap();
+    play.answer(question.number, &read());
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Tell);
+    assert!(question.system.contains("co-writer") && question.system.contains("Genre: horror."));
+    assert!(!question.system.contains("other writer"));
+    let text = "Jem steps back. The lamp goes out, and she holds her breath.";
+    assert_eq!(play.shown(text), text);
+    play.answer(question.number, text);
+    assert_eq!(play.book.pieces[1].text, text);
 }
 
 #[test]
@@ -201,14 +304,14 @@ fn a_model_that_is_silent_or_declines_leaves_the_story_as_it_is() {
     assert_eq!(play.trouble, Some(Trouble::Silent));
     assert!(play.ask().is_none() && play.book.pieces.len() == 1);
     play.way.is_large = true;
-    play.go_on();
+    play.go_on("");
     let question = play.ask().unwrap();
     play.answer(
         question.number,
         "I'm sorry, but I can't continue this content.",
     );
     assert_eq!(play.trouble, Some(Trouble::Declined));
-    play.go_on();
+    play.go_on("");
     run(&mut play, &[GOOSE]);
     assert!(play.trouble.is_none() && play.book.pieces.len() == 2);
 }
@@ -233,7 +336,8 @@ fn nobody_young_or_of_unknown_age_is_part_of_such_a_scene() {
     let mut play = play(true);
     play.book.is_adult = true;
     assert!(play.write(words));
-    play.undo();
+    play.stop();
+    play.book.take_back();
     play.tune("Mara", |card| card.age = None);
     assert!(!play.write(words));
     assert_eq!(play.trouble, Some(Trouble::Ages(vec!["Mara".into()])));
@@ -272,14 +376,14 @@ fn a_second_look_of_the_model_can_stop_such_a_scene() {
 
 #[test]
 fn a_new_story_makes_its_cards_by_itself() {
-    let answers = ["Jem, a thief", "", ""];
+    let answers = ["Jem, a thief", "", "", ""];
     let mut play = Play::new(Book::new("a"), Way::default(), Chance::from(1));
     play.begin(answers);
     assert!(play.is_starting());
     let jobs = run(&mut play, &[]);
     assert_eq!(jobs, [Job::Start]);
     assert_eq!(play.book.stage.cast.len(), 2);
-    play.go_on();
+    play.go_on("");
     let jobs = run(
         &mut play,
         &["The rain comes in through the roof, and nobody minds it."],
@@ -384,8 +488,7 @@ fn one_answer_in_the_middle_can_be_written_again() {
     assert!(play.book.text(play.book.now).contains(LAMP));
     play.choose(Desk::Story, id, 0);
     assert_eq!(play.book.pieces[1].text, GOOSE);
-    assert!(play.step(false));
-    assert_eq!(play.book.pieces[1].text, LAMP);
+    assert_eq!(play.take_change(), Change::Step);
 }
 
 #[test]
@@ -418,7 +521,8 @@ fn words_changed_by_hand_are_never_replaced_without_asking() {
         .book
         .text(play.book.now)
         .replace("a goose", "a grey goose");
-    play.rewrite(play.book.now, &text, std::time::Instant::now());
+    let now = play.book.now;
+    play.book.rewrite(now, &text);
     play.run_again(Desk::Story, &[id], "");
     let question = play.ask().unwrap();
     play.answer(question.number, LAMP);
@@ -428,7 +532,7 @@ fn words_changed_by_hand_are_never_replaced_without_asking() {
     play.choose(Desk::Story, id, 1);
     let piece = &play.book.pieces[1];
     assert!(!piece.is_asking && piece.text == LAMP && piece.takes.len() == 3);
-    play.step(false);
+    play.choose(Desk::Story, id, 2);
     play.choose(Desk::Story, id, usize::MAX);
     let piece = &play.book.pieces[1];
     assert!(!piece.is_asking && piece.text.contains("a grey goose") && !piece.is_by_hand());
@@ -459,10 +563,6 @@ fn a_side_chat_answers_like_a_colleague_and_changes_no_text() {
     let piece = &play.book.chat(chat).unwrap().pieces[1];
     assert_eq!((piece.text.as_str(), piece.takes.len()), ("The oven.", 2));
     assert_eq!(play.book.text(play.book.now), before);
-    play.step(false);
-    play.step(false);
-    let piece = &play.book.chat(chat).unwrap().pieces[1];
-    assert_eq!(piece.text, "It could carry a letter.");
 }
 
 #[test]

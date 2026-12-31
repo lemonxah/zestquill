@@ -38,14 +38,14 @@ fn do_it(command: Command) -> Option<Message> {
     Some(Message::Do(command))
 }
 
-fn title<'a>(style: Style, text: &'a str) -> Element<'a> {
+pub fn title<'a>(style: Style, text: &'a str) -> Element<'a> {
     let close = symbol_button(style, "x", "Close (Escape)", false, Some(Message::Close));
     row![heading(style, text), space().width(Fill), close]
         .align_y(Center)
         .into()
 }
 
-fn sheet<'a>(style: Style, width: f32, parts: Column<'a, Message>) -> Element<'a> {
+pub fn sheet<'a>(style: Style, width: f32, parts: Column<'a, Message>) -> Element<'a> {
     let width = width * style.size / 14.0;
     container(parts.spacing(12))
         .padding(18)
@@ -54,7 +54,7 @@ fn sheet<'a>(style: Style, width: f32, parts: Column<'a, Message>) -> Element<'a
         .into()
 }
 
-fn line_of<'a>(style: Style, name: &'a str, content: impl Into<Element<'a>>) -> Element<'a> {
+pub fn line_of<'a>(style: Style, name: &'a str, content: impl Into<Element<'a>>) -> Element<'a> {
     let name = container(label(style, name)).width(style.size * 11.0);
     row![name, container(content).width(Fill)]
         .align_y(Center)
@@ -85,6 +85,9 @@ impl App {
             Popup::Name(named, text) => (self.name_sheet(named, text), Some(120.0)),
             Popup::Settings(size) => (self.settings_sheet(*size), None),
             Popup::About => (self.about_sheet(), None),
+            Popup::Way => (self.way_sheet(), None),
+            Popup::Minds => (self.minds_sheet(), None),
+            Popup::Again(ids, wish) => (self.again_sheet(ids, wish), None),
             Popup::Versions(versions) => (self.versions_sheet(versions.as_deref()), None),
             Popup::Trash(folder, title) => (
                 self.trash_sheet(title, Command::Trash(folder.clone())),
@@ -168,6 +171,7 @@ impl App {
             line_of(style, "Title", own.on_submit(make())),
             line_of(style, "Author", author.on_submit(make())),
             line_of(style, "Genre", genre),
+            line_of(style, "Written as", self.mode_row(new.mode)),
             clipped(place),
             container(buttons.spacing(8)).align_right(Fill),
         ];

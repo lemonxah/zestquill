@@ -123,6 +123,7 @@ impl App {
         project.dress(self.settings.is_manuscript, self.settings.page_size);
         project.go_to_end();
         self.popup = None;
+        self.partner.sit(&project);
         self.project.insert(project)
     }
 
@@ -181,6 +182,7 @@ impl App {
         if new.genre != super::popup::NO_GENRE {
             new.genre.trim().clone_into(&mut book.genre.main);
         }
+        book.way.mode = new.mode;
         let id = book.new_chapter("");
         match Store::create(&folder, &book) {
             Ok(store) => {

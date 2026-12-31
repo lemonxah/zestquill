@@ -1,10 +1,11 @@
-use super::{Play, Work};
+use super::{Change, Play, Work};
 use crate::asides::{self, Order};
 use crate::ask::{self, Form, Job, Question};
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::Style;
 use crate::{pick, prompts, recall};
 use quill_book::book::{By, Card, Chapter, Owner, Piece, prose};
+use quill_book::way::Mode;
 use quill_book::words::{count, plain};
 use std::sync::Arc;
 
@@ -130,11 +131,13 @@ impl Play {
                 let card = self.book.stage.card(name);
                 card.is_some_and(|card| !card.is_filled)
             };
-            if let Some(name) = round.turn.speakers.iter().find(is_empty) {
+            if let Some(name) = round.turn.speakers.iter().find(is_empty)
+                && !self.is_help()
+            {
                 return Some(Work::Card(name.clone()));
             }
         }
-        let is_planned = self.way.is_large || round.is_planned;
+        let is_planned = self.way.is_large || self.is_help() || round.is_planned;
         Some(if is_planned { Work::Tell } else { Work::Plan })
     }
 
@@ -214,8 +217,20 @@ impl Play {
             Order::Lend(name) => Some(name),
             _ => None,
         });
-        let lent = lent.collect();
-        let nudge = pick::nudge(&mut self.book, &speakers, &mut self.chance);
+        let mut lent: Vec<String> = lent.collect();
+        if self.is_help() {
+            let own = self.book.stage.of(Owner::Writer);
+            lent.extend(own.map(|card| card.name.clone()));
+        }
+        let nudge = if self.is_help() {
+            String::new()
+        } else {
+            let nudge = pick::nudge(&mut self.book, &speakers, &mut self.chance);
+            if !nudge.is_empty() {
+                self.touch(Change::Quiet);
+            }
+            nudge
+        };
         if let Some(round) = &mut self.round {
             round.turn.speakers = speakers;
             round.turn.lent = lent;
@@ -307,6 +322,10 @@ impl Play {
         style
     }
 
+    fn is_help(&self) -> bool {
+        self.book.way.mode == Mode::Help
+    }
+
     fn telling(&mut self) -> Option<Question> {
         self.used = self.memory();
         let round = self.round.as_ref()?;
@@ -321,7 +340,11 @@ impl Play {
         Some(Question {
             number: self.number,
             job: Job::Tell,
-            system: prompts::tell(book, &round.turn, style, book.is_adult, &memory),
+            system: if self.is_help() {
+                prompts::passage(book, style, &memory)
+            } else {
+                prompts::tell(book, &round.turn, style, book.is_adult, &memory)
+            },
             turns,
             words,
             form: None,

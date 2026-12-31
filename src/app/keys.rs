@@ -40,6 +40,7 @@ pub fn command(event: &keyboard::Event) -> Option<Message> {
         Key::Named(Named::Tab) if !keys.command() => return Some(Message::Next(keys.shift())),
         Key::Named(Named::ArrowUp) => return Some(Message::Arrow(true)),
         Key::Named(Named::ArrowDown) => return Some(Message::Arrow(false)),
+        Key::Named(Named::F8) => return Some(Message::Play(crate::play::Message::Panel)),
         Key::Named(Named::F9) => return Some(Message::Do(Command::ListPanel)),
         Key::Named(Named::F10) => return Some(Message::Do(Command::SidePanel)),
         Key::Named(Named::F11) => return Some(Message::Do(Command::OnlyPage)),

@@ -1,3 +1,5 @@
+mod play;
+
 use super::*;
 use crate::page::Motion;
 use crate::view::{BAR, LIST_PANEL, MIDDLE, SIDE, STATUS, TOOLS};

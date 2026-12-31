@@ -246,6 +246,25 @@ impl Page {
         flow.show(&self.pages, &self.tints, self.at);
     }
 
+    pub fn show(&mut self, place: Place) {
+        let place = self.pages.clamp(place);
+        let flow = self.flow.get_mut();
+        flow.show(&self.pages, &self.tints, place);
+    }
+
+    pub fn is_in_sight(&self, place: Place) -> bool {
+        let spot = self.pages.spot(place);
+        let mut flow = self.flow.borrow_mut();
+        let height = flow.frame.size.height;
+        let seen = flow.seen(&self.pages, &self.tints);
+        let mut seen = seen.iter();
+        let own = seen.find(|own| (own.sheet, own.para) == (spot.sheet, spot.para));
+        own.is_some_and(|own| {
+            let (_, row) = own.laid.caret(spot.shown);
+            (0.0..height).contains(&(own.top + row.top))
+        })
+    }
+
     pub fn has_selection(&self) -> bool {
         self.from != self.at
     }

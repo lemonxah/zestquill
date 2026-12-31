@@ -1,0 +1,177 @@
+@title The Lamp at Punta Ñandú
+@subtitle A Story of the Salt Coast
+@author Renée Marlowe-Quist
+@language en-GB
+@series The Salt Coast
+@publisher Example House
+@year 2026
+@copyright
+Text © 2026 Renée Marlowe-Quist. This book is an invented sample.
+All places, boats and people in it are made up.
+
+First edition
+
+Example House, 1 Example Street
+
+@dedication
+For everyone who leaves a light on
+
+@epigraph
+The sea keeps no diary, *but it remembers the hours.*
+
+— Saying of the coast
+
+@plain Before the Fog
+Long before the road came to Punta Ñandú, there was a lamp. Nobody could say who had lit it first. The fishermen said it was the nuns, the nuns said it was the fishermen, and the goats, who had been there longest, said nothing and ate the thatch.
+
+What everybody agreed on was this: the lamp had never gone out. Not in the winter of the red snow, not in the year of the two eclipses, not even on the night when old Señor Ibáñez fell asleep on the stairs with the oil can in his arms and dreamed, so he said, that he was a lighthouse himself.
+
+Then came the ninth of October, and at a quarter past three in the morning the lamp went out.
+
+@plain Part One: The Dark Week
+
+@chapter A Quarter Past Three
+Inés Calloway was awake when it happened, because the baby gulls on her roof had opinions about sleep. She was standing at the kitchen window with a cup of cold tea, looking at nothing, when the nothing became larger.
+
+It took her a moment to understand. The beam had come round every eleven seconds for as long as she had lived, and for thirty-four years she had stopped seeing it, as one stops hearing a clock. Now the wall across the lane was dark, and stayed dark, and she counted eleven, and twenty-two, and thirty-three.
+
+“That’s not right,” she told the tea.
+
+She found her boots, and one of them was the correct one. The other belonged to her brother Tomás, who had left it behind in April together with a guitar, a debt and a recipe for quince paste. She put it on all the same. There are nights on which a boot is a boot.
+
+The lane was full of doors opening. Madame Desrosiers stood on her step in a coat and a hat and, as far as anybody could see, nothing else that had been planned. The Okafor twins had brought a torch each and were shining them at one another. From the harbour came the slow, offended sound of a bell buoy that nobody had needed to hear for years.
+
+“Is it the bulb?” asked the first twin.
+
+“It hasn’t got a bulb,” said the second. “It’s got a *flame*. It’s historical.”
+
+“Then somebody has *historically* forgotten to fill it.”
+
+Inés did not answer. She was looking up at the headland, where the tower stood against the stars like a tooth, and she was thinking that in all her life she had never seen the stars above it. The light had always been in the way.
+
+***
+
+They climbed the path in single file, seven of them and a dog. The dog was called Ampersand, because he had always been there between two other things, and he was the only one who enjoyed himself.
+
+At the top the door was open. This was not in itself remarkable; the door had been open since the lock was stolen in 1987. But the lamp room was tidy. The brass had been polished. The oil can stood in its place, full to the brim, with its little cap screwed on, and the wick had been trimmed as neatly as a schoolboy’s hair.
+
+Nothing was broken. Nothing was missing. The lamp had simply been put out, by someone who knew how, and who had taken the trouble to wipe the glass afterwards.
+
+On the keeper’s table lay a sheet of paper, folded once.
+
+***
+
+It was a letter, and it was written in the kind of hand that is taught with a ruler.
+
+*Dear neighbours,*
+
+*You will be cross with me, and you will be right. I have kept this light for forty-one years, and before me my aunt kept it, and before her a man we do not talk about. In all that time not one of you has been up here after dark. I do not say it to scold. A thing that always works is very easy to forget.*
+
+*So I have put it out for a week. Nobody will come to harm: I have written to the harbour master, to the coastguard, and to the captain of the ferry, who can find his way home by the smell of his wife’s cooking.*
+
+*Please look at the sky while you can. It has been waiting behind the lamp for a very long time.*
+
+*With respect,
+Evaristo Ibáñez
+Keeper*
+
+Nobody spoke for a while. The dog sat down on Tomás’s boot.
+
+“Well,” said Madame Desrosiers at last, and buttoned her coat up to the chin. “I call that a *cheek*.” But she went to the window, and she stayed there longer than any of them.
+
+@chapter What the Stars Were Doing
+By the second night half the village was on the headland with blankets. By the third there was soup.
+
+It turned out that nobody knew any of the names. They knew the Plough, because it was on a biscuit tin, and Father Anselm knew Orion, but he had only ever learned the belt. So they made up their own. The long crooked line above the bay became the *Fishing Rod That Wasn’t Returned*. Two bright ones, close together and a little apart from the rest, were named after the Okafor twins, who argued about which was which until it rained.
+
+Inés brought a notebook. She was a bookkeeper by trade and liked a column. On the left she wrote the hour, in the middle the name, and on the right what the thing looked like to the person who had found it.
+
+“What do I put for this one?” she asked.
+
+Old Pilar from the net loft squinted at the sky. She was ninety-three, and she had walked up by herself, with a stick in each hand like a skier.
+
+“Put *my husband*,” she said.
+
+“What does it look like?”
+
+“Late,” said Pilar.
+
+Inés wrote it down.
+
+***
+
+On the fourth night somebody asked Pilar for a song, and she said that she had forgotten all of them; and then, after a time, she sang this one, in a voice like a gate:
+
+*Leave the lantern, leave the oil,
+leave the rope in its slow coil.
+What the dark has kept for you
+is the only thing that’s new.*
+
+*Come up, neighbour, come and see
+how the night looks after me:
+ten thousand windows, every one
+left alight by someone gone.*
+
+Nobody clapped. It was not that sort of song. But when they went down the hill they went slowly, and they held the gate for one another, and for the first time that anyone could remember, no one locked a door.
+
+***
+
+It was on the fifth night that the message came. The younger Okafor (there were four minutes in it, and he had never been allowed to forget them) had a cousin at the weather office, and the cousin had sent the forecast as she always did, in one long line without mercy:
+
+wind_NW > 45 kn & rising; vis < 0.5 nm #fog @ 03:15 — cost of delay: $$$, 100% sure ~ “sorry!”
+
+“What does that mean?” asked Father Anselm.
+
+“It means,” said Inés, and she was already pulling on the wrong boot, “that we need to find Evaristo.”
+
+@plain Part Two: The Light Again
+
+@chapter The Keeper’s Aunt
+He was not at home. He was not at the harbour, or in the chapel, or in the back room of the Café Zéphyr, where he owed eleven coffees. Madame Desrosiers looked in the ice house. The twins looked in the places where they themselves would have hidden, and found, to their great satisfaction, a kite.
+
+It was Ampersand who knew. He trotted past the last house, past the end of the wall, to the small square field where the village kept its dead and its best blackberries, and there he sat down and waited for the others to be as clever as he was.
+
+Evaristo Ibáñez was sitting on a folding chair beside a stone. He had a flask, a rug, and a second folding chair with nobody on it.
+
+“This is my aunt,” he said, without turning round. “She kept the lamp from the year of the flood until the year of the wedding. She used to tell me that she had never once seen the Milky Way. She had *heard* of it.” He poured something into the lid of the flask. “I thought that she might like it. And then I thought that it would be rude to show it only to her.”
+
+Inés sat down on the second chair. Behind the headland the stars were going out, not one by one but in handfuls, as though someone were pulling a blanket up over them from the west.
+
+“There’s fog coming,” she said. “And wind. And the ferry is still outside.”
+
+The old man looked at the sky for the length of a breath. Then he screwed the lid back on the flask, stood up, and folded his chair. He was seventy-eight years old, and he was the first of them through the gate.
+
+@chapter Eleven Seconds
+There are one hundred and sixty-two steps in the tower of Punta Ñandú. Evaristo took them two at a time as far as the fortieth, and one at a time as far as the ninetieth, and after that it was the twins who carried him, one on either side, while he gave them instructions about the third window, which sticks.
+
+The fog had reached the harbour wall. From the top it looked solid, as if one could have stepped out on to it and walked to the horizon. Somewhere inside it a ship’s horn sounded, twice, and then once more, and it was not where it ought to have been.
+
+“Matches,” said Evaristo.
+
+There were no matches. There had been matches for a hundred and nineteen years, on the hook, in the tin with the picture of the Alhambra; and in the great tidiness of the ninth of October he had put them in his pocket, and had then lent the jacket to a scarecrow.
+
+It is hard to describe the silence that followed. Father Anselm did not smoke. Madame Desrosiers had given it up. The twins looked at each other, and then, with the slowness of people who know that they will never hear the end of it, both of them reached into their coats and brought out a lighter.
+
+“We’ll talk about that tomorrow,” said their mother from the stairs.
+
+***
+
+The flame was very small at first. It stood on the wick like something that was not sure whether it had been invited. Evaristo cupped his hands round it, and spoke to it, in a low voice, words that Inés could not catch and never asked about. Then he let down the glass, and set his shoulder to the wheel, and the great lens began to turn.
+
+The light went out over the fog like an arm over a bedcover. One, counted Inés. Two. Three.
+
+At eleven it came back.
+
+She counted it round nine times. At the tenth, the horn sounded again, and it was nearer, and it was in the right place; and a little after that, under the wall, there was the slap of a rope on stone, and a man’s voice, cheerful and entirely unaware, asking who had moved the soup.
+
+@plain After the Fog
+Nothing in Punta Ñandú was very different afterwards. The gulls went on having opinions. Tomás came back for his boot, and stayed for the quince. The Café Zéphyr forgave eleven coffees and began at once to count again.
+
+But on the ninth of October, every year, at a quarter past three in the morning, the harbour master writes a letter, and the coastguard writes a letter, and a bookkeeper in odd boots climbs one hundred and sixty-two steps and puts out the lamp for a single hour.
+
+Then they lie on their backs on the headland, all of them, under blankets, with soup. They are still not certain about the names. There is one low in the south that nobody ever looks for on purpose, and everybody finds.
+
+It looks late, they say. It looks as if it were on its way.
+
+@about
+Renée Marlowe-Quist is an invented author. She lives nowhere in particular, with a dog called Ampersand and a collection of 47 single boots.
