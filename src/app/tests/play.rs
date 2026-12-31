@@ -69,6 +69,7 @@ impl Rig {
             let answer = usual(&question, "");
             self.app.play_heard(question.number, Heard::End(answer));
         }
+        self.app.seat().fresh = None;
     }
 
     fn fill_start(&mut self) {

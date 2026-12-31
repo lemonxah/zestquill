@@ -28,9 +28,8 @@ impl Slate {
         }
     }
 
-    pub fn scrolled(&mut self, offset: f32, is_near: bool) {
-        self.is_at_end = is_near || self.is_at_end && offset >= self.offset;
-        self.offset = offset;
+    pub fn scrolled(&mut self, offset: f32, is_at_end: bool) {
+        (self.offset, self.is_at_end) = (offset, is_at_end);
     }
 
     pub fn offset(&self) -> Option<AbsoluteOffset> {

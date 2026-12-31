@@ -124,6 +124,7 @@ impl Seat {
         };
         self.lend(project, |play| play.end_talk(chat, &shown));
         self.play.take_fresh();
+        self.still();
     }
 
     pub fn remove_chat(&mut self, project: &mut Project) -> bool {

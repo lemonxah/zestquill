@@ -76,6 +76,9 @@ fn answer(mut stream: TcpStream, asked: &Mutex<Vec<Value>>) -> Option<()> {
         let mut end = [0];
         return stream.read(&mut end).ok().map(drop);
     }
+    if last.contains("quick") {
+        (0..300).try_for_each(|_| say("and "))?;
+    }
     say("burned.")?;
     let end = json!({"message": {"content": ""}, "done": true});
     writeln!(stream, "{end}").ok()
@@ -250,6 +253,23 @@ fn a_local_model_answers_piece_by_piece() {
     let own = home.mind();
     let wanted = format!("serve\n1\n{}\n{}\n\n", models.display(), own.display());
     assert_eq!(start, wanted);
+}
+
+#[test]
+fn words_that_come_quickly_are_told_together_and_none_is_lost() {
+    let home = Home::new();
+    home.ask(&own(), 1, "A quick one.");
+    let (mut told, mut pieces, start) = (String::new(), 0, Instant::now());
+    let end = loop {
+        match home.news().1 {
+            News::Piece(words) => (pieces, _) = (pieces + 1, told.push_str(&words)),
+            other => break other,
+        }
+    };
+    let whole = format!("The lamp {}burned.", "and ".repeat(300));
+    assert_eq!((told, end), (whole.clone(), News::End(whole)));
+    let most = start.elapsed().as_millis() / PAUSE.as_millis() + 3;
+    assert!((2..=most).contains(&pieces), "{pieces} of {most}");
 }
 
 #[test]

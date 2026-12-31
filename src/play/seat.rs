@@ -1,6 +1,7 @@
 use super::field::Field;
 use super::line::Line;
 use super::notes::Entry;
+use super::pace::Pace;
 use super::slate::Slate;
 use crate::app::project::Project;
 use iced::widget::text_editor::Content;
@@ -9,8 +10,9 @@ use quill_book::chance::Chance;
 use quill_book::{Book, Desk, Mode, Owner};
 use quill_local::{Mind, News};
 use quill_mate::{Change, Job, Lengths, Play, Trouble, Way};
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const CHANGED: &str =
     "The text before the answer was changed meanwhile, so the answer was put aside.";
@@ -54,6 +56,8 @@ pub struct Seat {
     pub as_of: AsOf,
     pub start: [Field; 4],
     pub shown: String,
+    pub pace: Cell<Pace>,
+    pub fresh: Option<u32>,
     pub entries: Vec<Entry>,
     pub(super) answers: HashMap<u32, Answer>,
     pub(super) places: HashMap<u32, String>,
@@ -105,6 +109,8 @@ impl Seat {
             as_of: AsOf::Here,
             start: Default::default(),
             shown: String::new(),
+            pace: Cell::default(),
+            fresh: None,
             entries: Vec::new(),
             answers: HashMap::new(),
             places: HashMap::new(),
@@ -290,6 +296,32 @@ impl Seat {
         self.waits = None;
     }
 
+    fn is_silent(&self) -> bool {
+        self.text.is_empty() && self.shown.is_empty()
+    }
+
+    pub(super) fn still(&mut self) {
+        self.fresh = None;
+        self.pace.take();
+    }
+
+    pub(super) fn flows_out(&mut self, fresh: Option<u32>) {
+        if fresh.is_some() {
+            self.fresh = fresh;
+            self.pace.get_mut().end(Instant::now());
+        }
+    }
+
+    pub fn is_flowing(&self) -> bool {
+        self.pace.get().is_running()
+    }
+
+    pub fn arrived(&mut self) {
+        if self.pace.get().is_over() {
+            self.still();
+        }
+    }
+
     pub(super) fn worry(&mut self, desk: Desk, text: impl Into<String>) {
         match desk {
             Desk::Story => self.story.trouble = Some(text.into()),
@@ -373,8 +405,7 @@ impl Seat {
             News::Piece(words) => {
                 self.waits = None;
                 if matches!(asked.job, Job::Tell | Job::Talk) {
-                    self.text.push_str(&words);
-                    self.shown = self.play.shown(&self.text);
+                    self.listen(&words);
                 }
                 return false;
             }
@@ -390,8 +421,26 @@ impl Seat {
         true
     }
 
+    fn listen(&mut self, words: &str) {
+        if self.is_silent() {
+            self.still();
+        }
+        self.text.push_str(words);
+        let shown = self.play.shown(&self.text);
+        let is_held = shown.len() <= self.shown.len();
+        self.shown = shown;
+        let pace = self.pace.get_mut();
+        pace.hear(Instant::now(), words.chars().count(), is_held);
+    }
+
     fn ended(&mut self, project: &mut Project, number: u32, whole: &str) {
-        let desk = self.asked.take().and_then(|asked| asked.desk);
+        let asked = self.asked.take();
+        let is_told = asked.as_ref();
+        let is_told = is_told.is_some_and(|own| matches!(own.job, Job::Tell | Job::Talk));
+        if is_told && self.is_silent() {
+            self.still();
+        }
+        let desk = asked.and_then(|asked| asked.desk);
         let is_story = desk == Some(Desk::Story);
         if is_story && self.is_answering(Desk::Story) && !self.is_unchanged(project) {
             self.play.stop_at(Desk::Story);
@@ -403,7 +452,8 @@ impl Seat {
             self.hear_story(project, number, whole);
         } else {
             self.lend_now(project, |play| play.answer(number, whole));
-            self.play.take_fresh();
+            let fresh = self.play.take_fresh();
+            self.flows_out(fresh);
             self.take_entries();
         }
         self.clear();

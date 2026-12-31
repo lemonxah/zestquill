@@ -27,6 +27,7 @@ impl Rig {
     fn hear_all(&mut self, question: &Question, text: &str) {
         self.app
             .play_heard(question.number, Heard::End(text.into()));
+        self.app.seat().fresh = None;
         self.tell(Message::Nothing);
     }
 
@@ -454,4 +455,59 @@ fn the_switch_for_adult_stories_holds_for_the_next_answer() {
     let last = rig.until(Job::Tell);
     let rules = |question: &Question| question.system.lines().take(12).collect::<String>();
     assert_eq!(rules(&last), rules(&before));
+}
+
+#[test]
+#[ignore = "needs a model and the graphics card"]
+fn a_real_side_chat_knows_the_book_up_to_the_place() {
+    let lender = std::path::PathBuf::from(std::env::var("QUILL_LENDER").unwrap());
+    let mind = std::env::var("QUILL_MIND").unwrap();
+    let mind = quill_local::Mind::ALL
+        .into_iter()
+        .find(|own| own.entry().key == mind);
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let mut book = long();
+    book.key = rig.book().key.clone();
+    rig.project().replace_book(book);
+    rig.app.play_real(lender);
+    rig.app.settings.mind = mind;
+    rig.talk();
+    for (chapter, asks) in [
+        (Some(4), "How is Tobin doing?"),
+        (Some(4), "Why does Tobin hide his hand?"),
+        (Some(15), "How is Tobin doing?"),
+        (Some(9), "How do people get across the river now?"),
+        (None, "What do the numbers in the letter mean?"),
+        (None, "Give me three ideas for the next chapter."),
+        (None, "What is the name of Mara's sister?"),
+        (None, "What colour is Jem's hair?"),
+        (Some(15), "Is Tobin alive?"),
+        (Some(15), "Where is Mara and how does she feel?"),
+        (None, "Who is Tobin?"),
+        (None, "Does the ending fit to what happened before?"),
+    ] {
+        let place = chapter.map_or(AsOf::Whole, |own: usize| {
+            AsOf::Chapter(rig.book().chapters[own].id)
+        });
+        rig.tell(own(Own::AsOf(place)));
+        rig.draft(asks);
+        rig.tell(own(Own::Press));
+        let (start, mut first) = (Instant::now(), None);
+        while rig.app.seat().is_talking() {
+            assert!(start.elapsed() < Duration::from_mins(2));
+            std::thread::sleep(Duration::from_millis(20));
+            while let Ok(message) = rig.news.try_recv() {
+                rig.tell(message);
+            }
+            let desk = rig.app.seat().talk_desk();
+            if first.is_none() && !rig.app.seat().shown_at(desk).is_empty() {
+                first = Some(start.elapsed().as_millis());
+            }
+        }
+        let place = chapter.map_or("whole".into(), |own| format!("chapter {}", own + 1));
+        let answer = rig.chat().pop().unwrap().1;
+        let all = start.elapsed().as_millis();
+        println!("[{place}] {asks}\nfirst {first:?} ms, all {all} ms\n{answer}\n");
+    }
 }

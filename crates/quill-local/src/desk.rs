@@ -26,6 +26,7 @@ const REST: &str = "5m";
 const PATIENCE: Duration = Duration::from_mins(3);
 const UNUSED: Duration = Duration::from_mins(10);
 const LOOKS: Duration = Duration::from_secs(2);
+const PAUSE: Duration = Duration::from_millis(90);
 const MOST_TEXT: usize = 400_000;
 const SILENT: &str = "no answer";
 
@@ -73,6 +74,8 @@ struct Asked {
     id: u32,
     text: String,
     until: Instant,
+    untold: String,
+    told: Option<Instant>,
 }
 
 struct Ways {
@@ -161,6 +164,11 @@ impl Asked {
     fn waits(&self) -> bool {
         matches!(self.link, Link::Waits)
     }
+
+    fn tells(&self) -> Option<Instant> {
+        let next = self.told.map_or_else(Instant::now, |told| told + PAUSE);
+        (!self.untold.is_empty()).then_some(next)
+    }
 }
 
 impl Worker {
@@ -192,7 +200,8 @@ impl Worker {
         let look = self.is_own_in_use().then(|| self.looked + self.ways.looks);
         let rests = self.server.is_some() && !self.is_own_asked();
         let rest = rests.then(|| self.used + self.ways.unused);
-        ends.chain(look).chain(rest).min()
+        let tells = self.asked.iter().filter_map(Asked::tells);
+        ends.chain(look).chain(rest).chain(tells).min()
     }
 
     fn see(&mut self, order: Order) {
@@ -216,6 +225,11 @@ impl Worker {
 
     fn tick(&mut self) {
         let now = Instant::now();
+        let is_due = |asked: &&Asked| asked.tells().is_some_and(|next| next <= now);
+        let due = self.asked.iter().filter(is_due);
+        for number in due.map(|asked| asked.number).collect::<Vec<_>>() {
+            self.tell_words(number);
+        }
         let is_late = |asked: &Asked| !asked.waits() && asked.until <= now;
         let late = self.asked.iter().filter(|asked| is_late(asked));
         for number in late.map(|asked| asked.number).collect::<Vec<_>>() {
@@ -232,6 +246,16 @@ impl Worker {
     fn tell(&self, number: u32, news: News) {
         let _ = self.news.send((number, news));
         (self.ways.ring)();
+    }
+
+    fn tell_words(&mut self, number: u32) {
+        let asked = self.asked.iter_mut().find(|asked| asked.number == number);
+        let Some(asked) = asked.filter(|asked| !asked.untold.is_empty()) else {
+            return;
+        };
+        asked.told = Some(Instant::now());
+        let words = std::mem::take(&mut asked.untold);
+        self.tell(number, News::Piece(words));
     }
 
     fn game(&mut self) -> Option<String> {
@@ -253,6 +277,7 @@ impl Worker {
             if asked.task.is_own() && !asked.waits() {
                 asked.link = Link::Waits;
                 asked.text.clear();
+                asked.untold.clear();
                 paused.push(asked.number);
             }
         }
@@ -271,6 +296,8 @@ impl Worker {
             id: 0,
             text: String::new(),
             until: Instant::now(),
+            untold: String::new(),
+            told: None,
         });
         match is_own.then(|| self.game()).flatten() {
             Some(game) => {
@@ -355,8 +382,11 @@ impl Worker {
         match asked.task.hear(line) {
             Heard::Words(words) => {
                 asked.text.push_str(&words);
+                asked.untold.push_str(&words);
                 let is_enough = asked.text.len() > MOST_TEXT;
-                self.tell(number, News::Piece(words));
+                if asked.tells().is_some_and(|next| next <= Instant::now()) {
+                    self.tell_words(number);
+                }
                 if is_enough {
                     self.finish(number);
                 }
@@ -397,6 +427,7 @@ impl Worker {
     }
 
     fn finish(&mut self, number: u32) {
+        self.tell_words(number);
         let Some(asked) = self.take(number) else {
             return;
         };

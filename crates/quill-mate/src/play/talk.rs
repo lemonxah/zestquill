@@ -4,11 +4,30 @@ use crate::{checks, fellow, prompts};
 use quill_book::book::{By, Card, Field, Owner};
 use quill_book::chats::Desk;
 use quill_book::notes::{Kind, Note};
-use quill_book::words::{count, short};
+use quill_book::words::{count, plain, short};
 use serde_json::Value;
 
 const LENGTH: u32 = 900;
-const HEAT: f32 = 0.6;
+const HEAT: f32 = 0.2;
+const WARM: f32 = 0.7;
+const BESIDE: &str = "How the author gets an answer: look for the lines above that answer the \
+question, the older and the newer ones, and tell in your own words what they say, with the number \
+of each line behind it, like [1.1]. Of two lines the newer one counts: who has died is dead. If \
+the question asks for something that no line names, such as the colour of a coat or the reason for \
+a habit, say that the book does not say it, and name the line that comes closest.";
+const FRESH: &str = "The newest lines count: who has died is dead. The ideas are told in a \
+sentence or two each, not written as a scene, and they have no number.";
+const INVENTS: [&str; 9] = [
+    "idea",
+    "ideas",
+    "suggest",
+    "suggestion",
+    "suggestions",
+    "invent",
+    "brainstorm",
+    "imagine",
+    "what if",
+];
 const MOST: usize = 8;
 const REFUSAL: usize = 60;
 const NAMES_AT: usize = 4;
@@ -70,6 +89,13 @@ fn proposal(line: &str, keep: &Keep) -> Option<Proposal> {
         chat: keep.chat,
         chapter: keep.chapter,
     })
+}
+
+fn wants_ideas(asked: &str) -> bool {
+    let words = format!(" {} ", plain(asked).join(" "));
+    INVENTS
+        .iter()
+        .any(|own| words.contains(&format!(" {own} ")))
 }
 
 impl Play {
@@ -154,10 +180,16 @@ impl Play {
         let mut turns = prompts::turns(&talk);
         let last = turns.pop_if(|(side, _)| *side == Side::Asks);
         let asked = last.map_or_else(|| "Go on.".to_owned(), |(_, text)| text);
+        let is_open = wants_ideas(&asked);
+        let (note, heat) = if is_open {
+            (FRESH, WARM)
+        } else {
+            (BESIDE, HEAT)
+        };
         let mut words = if told.words.is_empty() {
             asked
         } else {
-            format!("{}\nThe author asks: {asked}", told.words)
+            format!("{}\n{note}\n\nThe author asks: {asked}", told.words)
         };
         if !wish.is_empty() {
             words.push_str(&format!("\n\n(For this answer: {wish})"));
@@ -171,7 +203,7 @@ impl Play {
             words,
             form: None,
             length: LENGTH,
-            heat: HEAT,
+            heat,
         })
     }
 

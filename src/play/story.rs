@@ -121,6 +121,7 @@ impl Seat {
             self.sent = None;
         }
         let fresh = self.play.take_fresh();
+        self.flows_out(fresh);
         if is_seen && fresh.is_some() {
             for place in [place_of(project, None), place_of(project, fresh)] {
                 place.into_iter().for_each(|place| project.page.show(place));
@@ -134,6 +135,7 @@ impl Seat {
             let shown = std::mem::take(&mut self.shown);
             self.lend_here(project, |play| play.end_here(&shown));
             self.play.take_fresh();
+            self.still();
         } else {
             self.lend(project, |play| {
                 play.end_start();

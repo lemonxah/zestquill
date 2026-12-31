@@ -1,11 +1,14 @@
 mod chats;
 mod field;
+mod flow;
+mod follow;
 mod foot;
 mod head;
 mod lengths;
 mod line;
 mod minds;
 mod notes;
+mod pace;
 mod panel;
 mod place;
 mod seat;
@@ -75,6 +78,7 @@ pub enum Message {
     Copy(u32),
     Earlier,
     At(f32, bool),
+    Arrived,
     Chat(Option<u32>),
     NameChat,
     RemoveChat,
@@ -428,7 +432,13 @@ impl App {
                     field.act(action);
                 }
             }
-            Message::At(offset, is_near) => slate.scrolled(offset, is_near),
+            Message::At(offset, is_at_end) => {
+                slate.scrolled(offset, is_at_end);
+                if is_at_end && seat.is_flowing() {
+                    return to_end();
+                }
+            }
+            Message::Arrived => seat.arrived(),
             Message::Earlier => slate.many += slate::TURNS,
             Message::Edit(id) => {
                 seat.edit(project, id);

@@ -18,6 +18,9 @@ const NOTES: usize = 450;
 const PASSAGES: usize = 900;
 const MOST_PASSAGES: usize = 14;
 const LAST: usize = 300;
+const NEWEST: usize = 3;
+const MOST_NAMED: usize = 3;
+const LINE: usize = 60;
 const TURNS: usize = 900;
 const MOST_TURNS: usize = 16;
 const PLAN: usize = 260;
@@ -218,6 +221,29 @@ fn quoted(book: &Book, talk: &[Arc<Piece>]) -> String {
     let last: String = last.map(line).collect();
     if !last.is_empty() {
         text.push_str(&format!("The last lines that are written:\n{last}"));
+    }
+    text.push_str(&newest(book, talk, &all));
+    text
+}
+
+fn newest(book: &Book, talk: &[Arc<Piece>], all: &[Passage]) -> String {
+    let hers = talk.iter().rev().find(|piece| piece.by == By::Writer);
+    let words = hers.map_or(Vec::new(), |piece| plain(&piece.text));
+    let named = book.stage.cast.iter().filter(|card| card.is_named(&words));
+    let mut text = String::new();
+    for card in named.take(MOST_NAMED) {
+        let is_about = |place: &usize| card.is_named(&plain(&all[*place].text));
+        let mut places: Vec<usize> = (0..all.len()).rev().filter(is_about).take(NEWEST).collect();
+        places.reverse();
+        let lines = places.into_iter().map(|place| {
+            let passage = &all[place];
+            let line = brief(&passage.text, LINE);
+            format!("{} {line}\n", code(book, passage))
+        });
+        let lines: String = lines.collect();
+        if !lines.is_empty() {
+            text.push_str(&format!("The newest lines with {}:\n{lines}", card.name));
+        }
     }
     text
 }

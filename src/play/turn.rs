@@ -1,3 +1,4 @@
+use super::flow::{Kind, flow};
 use super::seat::Seat;
 use super::slate::Slate;
 use super::{EDITED, Message};
@@ -19,12 +20,18 @@ use quill_book::{Book, Card, Desk, Owner};
 
 const SERIF: &str = "Libertinus Serif";
 pub(super) const LEADING: f32 = 1.4;
+pub(super) const GAP: f32 = 0.5;
+pub(super) const STARS: &str = "*   *   *";
 const LONG: usize = 3000;
 const END: usize = 1500;
 const MOST_NAMES: usize = 3;
 const TOOL: f32 = 15.0;
 
-fn font(look: Marks) -> Font {
+pub(super) fn size(style: Style) -> f32 {
+    (style.size * 1.15).round()
+}
+
+pub(super) fn font(look: Marks) -> Font {
     Font {
         family: Family::Name(SERIF),
         weight: if look.is_bold {
@@ -46,11 +53,11 @@ pub(super) fn serif() -> Font {
 }
 
 pub(super) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
-    let size = (style.size * 1.15).round();
+    let size = size(style);
     let paragraphs = source.split("\n\n").filter(|own| !own.trim().is_empty());
     let parts = paragraphs.map(|own| -> Element<'a> {
         if is_break(own) {
-            return container(muted(style, "*   *   *")).center_x(Fill).into();
+            return container(muted(style, STARS)).center_x(Fill).into();
         }
         let runs = Shown::of(own).pieces().into_iter();
         let spans = runs.map(|run| span(run.text).font(font(run.look)));
@@ -62,7 +69,7 @@ pub(super) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a
             .width(Fill)
             .into()
     });
-    column(parts).spacing(size * 0.5).width(Fill).into()
+    column(parts).spacing(size * GAP).width(Fill).into()
 }
 
 pub(super) fn end_of(source: &str) -> (bool, &str) {
@@ -208,7 +215,7 @@ impl App {
         let (_, field) = slate.edited.as_ref().filter(|(own, _)| *own == id)?;
         let editor = text_editor(field.content())
             .id(EDITED)
-            .size((style.size * 1.15).round())
+            .size(size(style))
             .font(serif())
             .padding([6, 8])
             .on_action(|action| app::Message::Play(Message::Edited(action)))
@@ -271,13 +278,19 @@ impl App {
         if let Some(edit) = self.turn_edit(&seat.story, piece.id) {
             return self.turn_box(ground, parts.push(edit).into());
         }
-        let (is_cut, end) = end_of(&piece.text);
+        let is_fresh = seat.fresh == Some(piece.id);
+        let (is_cut, end) = if is_fresh {
+            (false, piece.text.as_str())
+        } else {
+            end_of(&piece.text)
+        };
         if is_cut {
             parts = parts.push(small(style, "The whole text is on the page \u{2026}"));
         }
         let shown = match (is_new, new.is_empty()) {
-            (true, false) => prose(style, new, style.text),
+            (true, false) => flow(style, new, Kind::Prose, &seat.pace),
             (true, true) => prose(style, end, fade(style.text, 0.45)),
+            _ if is_fresh => flow(style, end, Kind::Prose, &seat.pace),
             _ => prose(style, end, style.text),
         };
         let tools = container(self.turn_tools(piece, is_busy, has_mind, false)).height(height);
@@ -290,9 +303,10 @@ impl App {
         let head = container(name(style, &project.book, By::Mate, &[])).center_y(height);
         let shown = seat.shown_at(Desk::Story);
         let shown = if shown.is_empty() {
-            label(style, "\u{2026}").color(style.muted).into()
+            let dots = label(style, "\u{2026}").color(style.muted);
+            container(dots).height(size(style) * LEADING).into()
         } else {
-            prose(style, shown, style.text)
+            flow(style, shown, Kind::Prose, &seat.pace)
         };
         let parts = column![head, shown, space().height(height)];
         self.turn_box(Color::TRANSPARENT, parts.into())

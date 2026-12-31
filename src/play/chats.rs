@@ -1,7 +1,8 @@
 use super::Message;
+use super::flow::{Kind, flow};
 use super::foot::talk_ground;
 use super::seat::Seat;
-use super::turn::{LEADING, line_height, serif};
+use super::turn::{LEADING, line_height, serif, size};
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
@@ -13,6 +14,7 @@ use iced::widget::{button, column, container, row, space, text};
 use iced::{Border, Center, Color, Fill, Right};
 use quill_book::Book;
 use quill_book::book::{By, Piece};
+use quill_book::mark::unmarked;
 use quill_mate::sources;
 
 const EMPTY: &str = "Ask about the story: who knows what, what happened where, what could come \
@@ -46,13 +48,12 @@ fn as_of(book: &Book, piece: &Piece) -> String {
 impl App {
     fn talk_text<'a>(&self, seat: &'a Seat, piece: &'a Piece, colour: Color) -> Element<'a> {
         let style = self.style;
-        let size = (style.size * 1.15).round();
         let id = piece.id;
         let Some(answer) = seat.answers.get(&id) else {
-            return self.plain(quill_book::mark::unmarked(&piece.text), colour);
+            return self.plain(unmarked(&piece.text), colour);
         };
         let editor = iced::widget::text_editor(&answer.content)
-            .size(size)
+            .size(size(style))
             .line_height(LEADING)
             .font(serif())
             .padding(0)
@@ -71,7 +72,7 @@ impl App {
 
     fn plain<'a>(&self, words: impl text::IntoFragment<'a>, colour: Color) -> Element<'a> {
         wrapped(self.style, words)
-            .size((self.style.size * 1.15).round())
+            .size(size(self.style))
             .line_height(LEADING)
             .font(serif())
             .color(colour)
@@ -167,8 +168,11 @@ impl App {
         let is_new = seat.again(desk).is_some_and(|(id, ..)| id == piece.id);
         let shown = seat.shown_at(desk);
         parts = parts.push(match (is_new, shown.is_empty()) {
-            (true, false) => self.plain(shown, style.text),
+            (true, false) => flow(style, unmarked(shown), Kind::Plain, &seat.pace),
             (true, true) => self.talk_text(seat, piece, fade(style.text, 0.45)),
+            _ if seat.fresh == Some(piece.id) => {
+                flow(style, unmarked(&piece.text), Kind::Plain, &seat.pace)
+            }
             _ => self.talk_text(seat, piece, style.text),
         });
         if let Some(sources) = self.talk_sources(&project.book, piece) {
@@ -189,7 +193,7 @@ impl App {
         let shown = if shown.is_empty() {
             self.plain("\u{2026}", style.muted)
         } else {
-            self.plain(shown, style.text)
+            flow(style, unmarked(shown), Kind::Plain, &seat.pace)
         };
         let parts = column![
             container(name).center_y(height),
@@ -224,6 +228,6 @@ impl App {
         if rows.is_empty() {
             rows.push(self.nothing_yet(EMPTY));
         }
-        self.turn_list(rows)
+        self.turn_list(rows, seat.talk.is_at_end)
     }
 }

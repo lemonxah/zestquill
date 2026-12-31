@@ -831,3 +831,42 @@ fn a_short_or_medium_turn_is_written_at_once() {
         assert_eq!(run(&mut play, &[RAIN]), [Job::Tell, Job::Read]);
     }
 }
+
+#[test]
+fn a_question_gets_the_newest_lines_and_the_note_that_fits() {
+    let mut play = Play::new(quill_book::samples::long(), Way::default(), Chance::from(2));
+    let chat = play.book.new_chat("Tobin");
+    let mut ask = |words: &str, chapter: usize| {
+        let at = play.book.chapters[chapter].id;
+        assert!(play.talk(chat, words, at));
+        let question = play.ask().unwrap();
+        assert_eq!(question.job, Job::Talk);
+        assert!(
+            question
+                .words
+                .ends_with(&format!("The author asks: {words}"))
+        );
+        play.answer(question.number, "The book does not say.");
+        question
+    };
+    let dead = ask("How is Tobin doing?", 15);
+    let (_, newest) = dead
+        .words
+        .split_once("The newest lines with Tobin:")
+        .unwrap();
+    assert!(newest.contains("[15.1] In the evening Tobin is dead."));
+    assert!(newest.contains("who has died is dead"));
+    let early = ask("How is Tobin doing?", 4);
+    assert!(!early.words.contains("Tobin is dead"));
+    assert!(early.words.contains("say that the book does not say it"));
+    let ideas = ask("Give me three ideas for Tobin.", 15);
+    assert!(
+        ideas
+            .words
+            .contains("The ideas are told in a sentence or two")
+    );
+    assert!(ideas.heat > dead.heat);
+    let none = ask("What is the ideal day for a feast?", 15);
+    assert!((none.heat - dead.heat).abs() < f32::EPSILON);
+    assert!(!none.words.contains("The newest lines with"));
+}

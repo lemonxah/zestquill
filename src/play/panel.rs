@@ -1,3 +1,4 @@
+use super::follow::follow;
 use super::foot::bound;
 use super::seat::{Seat, Tab};
 use super::{MEASURE, Message, NEAR, TURNS};
@@ -90,20 +91,24 @@ impl App {
         (0, container(earlier).center_x(Fill).into())
     }
 
-    pub(super) fn turn_list<'a>(&self, rows: Vec<(u32, Element<'a>)>) -> Element<'a> {
+    pub(super) fn turn_list<'a>(
+        &self,
+        rows: Vec<(u32, Element<'a>)>,
+        is_at_end: bool,
+    ) -> Element<'a> {
         let style = self.style;
         let rows = rows.into_iter().map(|(id, row)| (id, column![row].into()));
         let turns = keyed_column(rows).spacing(10).padding([6, 10]);
         let turns = turns.max_width(style.size * MEASURE);
-        scroll(style, container(turns).center_x(Fill))
+        let turns = scroll(style, container(turns).center_x(Fill))
             .id(TURNS)
             .on_scroll(|seen: scrollable::Viewport| {
                 let (offset, view) = (seen.absolute_offset().y, seen.bounds().height);
                 let is_near = offset + view + NEAR >= seen.content_bounds().height;
                 app::Message::Play(Message::At(offset, is_near))
             })
-            .height(Fill)
-            .into()
+            .height(Fill);
+        follow(turns, is_at_end)
     }
 
     pub(super) fn nothing_yet<'a>(&self, text: &'a str) -> (u32, Element<'a>) {
@@ -143,6 +148,6 @@ impl App {
         if book.is_inside() {
             rows.push((NEXT, self.what_follows(&here.next)));
         }
-        self.turn_list(rows)
+        self.turn_list(rows, seat.story.is_at_end)
     }
 }
