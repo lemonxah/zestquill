@@ -299,7 +299,8 @@ impl App {
             let to = move |chapter| Command::NoteChapter(id, chapter);
             parts = parts
                 .push(self.field(project, Key::When, "When", hint))
-                .push(self.chapter_choice(project, "Comes up in", own.chapter, to));
+                .push(self.chapter_choice(project, "Comes up in", own.chapter, to))
+                .push(self.lines_touched(project, own));
         }
         if is_event(own) || own.kind == Kind::Promise {
             let to = move |name, is_in| Command::Knows(id, name, is_in);

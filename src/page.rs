@@ -1,9 +1,11 @@
+mod flags;
 mod flow;
 mod lay;
 #[cfg(test)]
 mod tests;
 mod widget;
 
+pub use flags::Flag;
 use flow::{Flow, Room, Tints};
 use iced::Point;
 use iced::advanced::graphics::text::cosmic_text::Color;
@@ -42,11 +44,13 @@ pub enum Motion {
 pub enum Act {
     Put(String),
     Paste(String),
+    Insert(String),
     Enter,
     Line,
     Erase(Step),
     Go(Motion, bool),
     Press(Point, u8, bool),
+    Aim(Point),
     Drag(Point),
     Wheel(f32),
     Bar(f32),
@@ -87,6 +91,9 @@ pub struct Page {
     pub zoom: f32,
     pub dress: Dress,
     pub has_tint: bool,
+    pub flags: Vec<Flag>,
+    pub is_aiming: bool,
+    pub is_tall: bool,
     goal: Option<f32>,
     look: Option<Look>,
     grain: Option<(u8, Place, Place)>,
@@ -165,6 +172,9 @@ impl Page {
             zoom: 1.0,
             dress: Dress::Book,
             has_tint: true,
+            flags: Vec::new(),
+            is_aiming: false,
+            is_tall: false,
             goal: None,
             look: None,
             grain: None,
@@ -243,6 +253,11 @@ impl Page {
     pub fn go(&mut self, place: Place) {
         let place = self.pages.clamp(place);
         (self.from, self.at, self.goal, self.look) = (place, place, None, None);
+        self.look_at(place);
+    }
+
+    pub fn look_at(&mut self, place: Place) {
+        let place = self.pages.clamp(place);
         let top = self.flow.borrow().frame.size.height * 0.2;
         let flow = self.flow.get_mut();
         flow.go(&self.pages, &self.tints, place, top);
@@ -330,7 +345,10 @@ impl Page {
 
     pub fn act(&mut self, act: Act) -> Option<Wish> {
         let is_blank = matches!(&act, Act::Put(text) if text.trim().is_empty());
-        let is_move = matches!(act, Act::Go(..) | Act::Press(..) | Act::Drag(_));
+        let is_move = matches!(
+            act,
+            Act::Go(..) | Act::Press(..) | Act::Aim(_) | Act::Drag(_)
+        );
         if !matches!(
             act,
             Act::Go(
@@ -347,6 +365,7 @@ impl Page {
                 let text = known.map_or_else(|| pasted(&text), |(_, source)| source.clone());
                 self.put(&text, Kind::Other)
             }
+            Act::Insert(text) => self.put(&text, Kind::Other),
             Act::Enter => self.put(GAP, Kind::Typed),
             Act::Line => self.put("\n", Kind::Typed),
             Act::Erase(_) if self.has_selection() => self.put("", Kind::Other),
@@ -385,6 +404,14 @@ impl Page {
                 self.press(point, clicks, is_selecting);
                 None
             }
+            Act::Aim(point) => {
+                let place = self.place_under(point);
+                let selected = self.from.min(self.at)..self.from.max(self.at);
+                if !selected.contains(&place) {
+                    (self.from, self.at) = (place, place);
+                }
+                None
+            }
             Act::Drag(point) => {
                 self.drag(point);
                 None
@@ -404,8 +431,7 @@ impl Page {
                 None
             }
             Act::Copied => {
-                let source = self.pages.copied_marks(self.from, self.at);
-                self.copied = Some((self.selected(), source));
+                self.copied = Some(self.copy(self.from, self.at));
                 return None;
             }
             Act::Undo | Act::Redo => return None,
@@ -427,9 +453,40 @@ impl Page {
         };
     }
 
-    fn press(&mut self, point: Point, clicks: u8, is_selecting: bool) {
+    fn copy(&self, from: Place, at: Place) -> (String, String) {
+        let source = self.pages.copied_marks(from, at);
+        (self.pages.copied(from, at), source)
+    }
+
+    pub fn copy_body(&mut self, sheet: usize) -> String {
+        let end = self
+            .pages
+            .sheets
+            .get(sheet)
+            .map(|own| (own.body(), own.end()));
+        let (from, until) = end.unwrap_or_default();
+        let place = |at: usize| Place { sheet, at };
+        let copied = self.copy(place(from), place(until));
+        let shown = copied.0.clone();
+        self.copied = Some(copied);
+        shown
+    }
+
+    pub fn copied(&self) -> Option<(String, String)> {
+        self.copied.clone()
+    }
+
+    pub fn know_copied(&mut self, copied: Option<(String, String)>) {
+        self.copied = copied;
+    }
+
+    fn place_under(&mut self, point: Point) -> Place {
         let flow = self.flow.get_mut();
-        let place = flow.hit(&self.pages, &self.tints, point.x, point.y);
+        flow.hit(&self.pages, &self.tints, point.x, point.y)
+    }
+
+    fn press(&mut self, point: Point, clicks: u8, is_selecting: bool) {
+        let place = self.place_under(point);
         if is_selecting && clicks == 1 {
             self.at = place;
             self.grain = Some((1, self.from, self.from));

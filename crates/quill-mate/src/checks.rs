@@ -243,7 +243,7 @@ fn is_again(text: &str, wanted: &Wanted) -> bool {
     })
 }
 
-fn asks(text: &str) -> bool {
+pub fn asks(text: &str) -> bool {
     told(text).trim_end().ends_with('?')
 }
 

@@ -215,6 +215,7 @@ impl Book {
         if place >= self.chapters.len() {
             return false;
         }
+        self.leave_chapter(id);
         let range = self.range(id);
         let gone = self.pieces.drain(range).map(|piece| piece.id).collect();
         self.chapters.remove(place);

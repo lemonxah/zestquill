@@ -1,4 +1,5 @@
 use super::seat::Seat;
+use super::slate::Slate;
 use super::{EDITED, Message};
 use crate::app::project::Project;
 use crate::app::{self, App};
@@ -14,10 +15,10 @@ use iced::widget::{column, container, rich_text, row, space, span, text, text_ed
 use iced::{Center, Color, Fill, Font, Right};
 use quill_book::book::{By, Piece};
 use quill_book::mark::{Look as Marks, Shown, is_break};
-use quill_book::{Book, Card, Owner};
+use quill_book::{Book, Card, Desk, Owner};
 
 const SERIF: &str = "Libertinus Serif";
-const LEADING: f32 = 1.4;
+pub(super) const LEADING: f32 = 1.4;
 const LONG: usize = 3000;
 const END: usize = 1500;
 const MOST_NAMES: usize = 3;
@@ -38,6 +39,10 @@ fn font(look: Marks) -> Font {
         },
         ..Font::DEFAULT
     }
+}
+
+pub(super) fn serif() -> Font {
+    font(Marks::default())
 }
 
 fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
@@ -116,7 +121,7 @@ fn name<'a>(style: Style, book: &Book, by: By, speakers: &[String]) -> Element<'
     clipped(name).into()
 }
 
-fn line_height(style: Style) -> f32 {
+pub(super) fn line_height(style: Style) -> f32 {
     TOOL + 14.0_f32.max(style.size)
 }
 
@@ -131,7 +136,13 @@ fn bound(press: KeyPress) -> Option<Binding<app::Message>> {
 }
 
 impl App {
-    fn turn_tools<'a>(&self, piece: &Piece, is_busy: bool, has_mind: bool) -> Element<'a> {
+    pub(super) fn turn_tools<'a>(
+        &self,
+        piece: &Piece,
+        is_busy: bool,
+        has_mind: bool,
+        is_talk: bool,
+    ) -> Element<'a> {
         let style = Style {
             text: self.style.muted,
             ..self.style
@@ -142,7 +153,12 @@ impl App {
             let side = tooltip::Position::Bottom;
             sized_button(style, symbol, TOOL, hint, false, message, side)
         };
-        let mut tools = row![tool("pencil", "Correct", Message::Edit(id), true)];
+        let mut tools = row![tool(
+            "pencil",
+            "Correct",
+            Message::Edit(id),
+            !is_busy || !is_talk
+        )];
         if piece.by == By::Mate {
             let is_possible = has_mind && !is_busy;
             let again = "Write this again. Every version stays";
@@ -150,9 +166,13 @@ impl App {
                 .push(tool("rotate-cw", again, Message::Again(id), is_possible))
                 .push(tool("copy", "Copy", Message::Copy(id), true));
         }
-        let out = "Take this out of the text";
+        let out = if is_talk {
+            "Take this out of the side chat"
+        } else {
+            "Take this out of the text"
+        };
         tools = tools.push(tool("trash-2", out, Message::TakeOut(id), !is_busy));
-        if piece.by == By::Mate {
+        if piece.by == By::Mate && !is_talk {
             let several = "Write several answers again";
             let message = Message::Several(id);
             tools = tools.push(tool("ellipsis", several, message, !is_busy));
@@ -160,7 +180,7 @@ impl App {
         tools.spacing(2).into()
     }
 
-    fn turn_versions<'a>(&self, piece: &Piece, is_busy: bool) -> Element<'a> {
+    pub(super) fn turn_versions<'a>(&self, piece: &Piece, is_busy: bool) -> Element<'a> {
         let style = self.style;
         let (now, all) = versions(piece);
         if all < 2 {
@@ -183,14 +203,35 @@ impl App {
         .into()
     }
 
-    fn turn_box<'a>(&self, by: By, content: Element<'a>) -> Element<'a> {
+    pub(super) fn turn_edit<'a>(&self, slate: &'a Slate, id: u32) -> Option<Element<'a>> {
         let style = self.style;
-        let is_mine = by == By::Writer;
+        let (_, field) = slate.edited.as_ref().filter(|(own, _)| *own == id)?;
+        let editor = text_editor(field.content())
+            .id(EDITED)
+            .size((style.size * 1.15).round())
+            .font(serif())
+            .padding([6, 8])
+            .on_action(|action| app::Message::Play(Message::Edited(action)))
+            .key_binding(bound)
+            .style(move |_, status| field_style(style, status, false));
+        let button = |name: &'static str, look: Look, message: Message| {
+            text_button(style, name, look, Some(app::Message::Play(message)))
+        };
+        let buttons = row![
+            button("Keep", Look::Primary, Message::Keep),
+            button("Cancel", Look::Outlined, Message::Leave),
+        ];
+        let parts = column![calm(editor), buttons.spacing(6)];
+        Some(parts.spacing(6).padding([0, 4]).into())
+    }
+
+    pub(super) fn turn_box<'a>(&self, ground: Color, content: Element<'a>) -> Element<'a> {
+        let style = self.style;
         container(content)
             .width(Fill)
             .padding([4, 10])
             .style(move |_| container::Style {
-                background: is_mine.then_some(style.surface.into()),
+                background: Some(ground.into()),
                 border: iced::Border {
                     radius: style.radius.into(),
                     ..iced::Border::default()
@@ -209,8 +250,14 @@ impl App {
     ) -> Element<'a> {
         let style = self.style;
         let height = line_height(style);
-        let is_busy = seat.is_busy();
-        let is_new = seat.again().is_some_and(|(id, ..)| id == piece.id);
+        let ground = match piece.by {
+            By::Writer => style.surface,
+            By::Mate => Color::TRANSPARENT,
+        };
+        let is_busy = seat.is_busy_at(Desk::Story);
+        let is_new = seat.again(Desk::Story);
+        let is_new = is_new.is_some_and(|(id, ..)| id == piece.id);
+        let new = seat.shown_at(Desk::Story);
         let names = name(style, &project.book, piece.by, &piece.speakers);
         let versions = self.turn_versions(piece, is_busy);
         let head = row![names, container(versions).align_x(Right)]
@@ -221,49 +268,34 @@ impl App {
             let wishes = small(style, format!("({})", piece.wishes.join("; ")));
             parts = parts.push(wishes.wrapping(text::Wrapping::WordOrGlyph));
         }
-        if let Some((_, field)) = seat.edited.as_ref().filter(|(id, _)| *id == piece.id) {
-            let editor = text_editor(field.content())
-                .id(EDITED)
-                .size((style.size * 1.15).round())
-                .font(font(Marks::default()))
-                .padding([6, 8])
-                .on_action(|action| app::Message::Play(Message::Edited(action)))
-                .key_binding(bound)
-                .style(move |_, status| field_style(style, status, false));
-            let button = |name: &'static str, look: Look, message: Message| {
-                text_button(style, name, look, Some(app::Message::Play(message)))
-            };
-            let buttons = row![
-                button("Keep", Look::Primary, Message::Keep),
-                button("Cancel", Look::Outlined, Message::Leave),
-            ];
-            parts = parts.push(calm(editor)).push(buttons.spacing(6));
-            return self.turn_box(piece.by, parts.spacing(6).padding([0, 0]).into());
+        if let Some(edit) = self.turn_edit(&seat.story, piece.id) {
+            return self.turn_box(ground, parts.push(edit).into());
         }
         let (is_cut, end) = end_of(&piece.text);
         if is_cut {
             parts = parts.push(small(style, "The whole text is on the page \u{2026}"));
         }
-        let shown = match (is_new, seat.shown.is_empty()) {
-            (true, false) => prose(style, &seat.shown, style.text),
+        let shown = match (is_new, new.is_empty()) {
+            (true, false) => prose(style, new, style.text),
             (true, true) => prose(style, end, fade(style.text, 0.45)),
             _ => prose(style, end, style.text),
         };
-        let tools = container(self.turn_tools(piece, is_busy, has_mind)).height(height);
-        self.turn_box(piece.by, parts.push(shown).push(tools).into())
+        let tools = container(self.turn_tools(piece, is_busy, has_mind, false)).height(height);
+        self.turn_box(ground, parts.push(shown).push(tools).into())
     }
 
     pub(super) fn coming_turn<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
         let style = self.style;
         let height = line_height(style);
         let head = container(name(style, &project.book, By::Mate, &[])).center_y(height);
-        let shown = if seat.shown.is_empty() {
+        let shown = seat.shown_at(Desk::Story);
+        let shown = if shown.is_empty() {
             label(style, "\u{2026}").color(style.muted).into()
         } else {
-            prose(style, &seat.shown, style.text)
+            prose(style, shown, style.text)
         };
         let parts = column![head, shown, space().height(height)];
-        self.turn_box(By::Mate, parts.into())
+        self.turn_box(Color::TRANSPARENT, parts.into())
     }
 }
 

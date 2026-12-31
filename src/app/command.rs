@@ -1,8 +1,9 @@
 use super::fields::{Chosen, Key};
 use super::popup::{Named, New, Popup, SHOWN, Seek, line_id};
-use super::project::{Project, Section};
+use super::project::{Finding, Project, Section};
 use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
 use crate::page::Act;
+use crate::settings::Split;
 use iced::Task;
 use iced::widget::operation;
 use quill_book::find::What;
@@ -14,6 +15,8 @@ use std::path::PathBuf;
 pub enum Command {
     Undo,
     Redo,
+    Back,
+    Ahead,
     Save,
     Quit,
     Italic,
@@ -93,6 +96,22 @@ pub enum Command {
     ThoughtToCard(u32),
     ThoughtToNote(u32, Kind),
     RemoveThought(u32),
+    Pads,
+    NewPad,
+    PadHere(bool),
+    OpenPad(u32),
+    ClosePad(u32),
+    NamePad(u32),
+    PutPad(u32),
+    CopyPad(u32),
+    EmptyPad(u32),
+    UndoPad(u32),
+    RemovePad(u32),
+    ShowPin(u32),
+    MovePin(u32),
+    PinToEnd(u32),
+    SplitPads(Split),
+    CopyText,
 }
 
 const STEP: f32 = 1.1;
@@ -182,7 +201,7 @@ impl App {
                 project.show(Section::Idea);
                 return focus(Key::Thought(id).id());
             }
-            What::Chat(..) => {}
+            What::Chat(chat, piece) => return self.show_chat(chat, piece),
         }
         focus(PAGE)
     }
@@ -198,6 +217,8 @@ impl App {
                     | Command::Restore(_)
                     | Command::Undo
                     | Command::Redo
+                    | Command::Back
+                    | Command::Ahead
                     | Command::Save
             );
             if !is_kept {
@@ -277,48 +298,55 @@ impl App {
     }
 
     fn follow_book(&mut self, command: Command) -> Task<Message> {
+        let paper = self.paper_in_use();
         let Some(project) = &mut self.project else {
             return Task::none();
         };
         match command {
+            Command::Back => {
+                project.act_on(paper, Act::Undo);
+                self.partner.undone(project, &self.settings);
+            }
+            Command::Ahead => {
+                project.act_on(paper, Act::Redo);
+                self.partner.undone(project, &self.settings);
+            }
             Command::Undo => {
                 project.undo();
-                self.partner.undone(project);
+                self.partner.undone(project, &self.settings);
             }
             Command::Redo => {
                 project.redo();
-                self.partner.undone(project);
+                self.partner.undone(project, &self.settings);
             }
             Command::Save => project.save(),
-            Command::Italic => project.act(Act::Look(Pick::Italic)),
-            Command::Bold => project.act(Act::Look(Pick::Bold)),
-            Command::Scene => project.act(Act::Scene),
+            Command::Italic => project.act_on(paper, Act::Look(Pick::Italic)),
+            Command::Bold => project.act_on(paper, Act::Look(Pick::Bold)),
+            Command::Scene => project.act_on(paper, Act::Scene),
             Command::Find => {
-                project.finding.is_open = true;
-                let selected = project.page.selected();
-                if !selected.is_empty() && !selected.contains('\n') {
-                    project.finding.words = selected;
-                }
-                project.seek();
-                let id = line_id(Line::Find);
+                let (finding, page) = project.sought(paper);
+                finding.open(page);
+                let id = paper.line(Line::Find);
                 return Task::batch([focus(id.clone()), operation::select_all(id)]);
             }
             Command::NextHit(is_back) => {
-                project.next_hit(is_back);
+                Finding::next(project.sought(paper).1, is_back);
                 return Task::none();
             }
             Command::Replace(is_all) => {
-                project.replace(is_all);
+                project.replace_on(paper, is_all);
                 return Task::none();
             }
             Command::Exact => {
-                project.finding.how.is_exact = !project.finding.how.is_exact;
-                project.seek();
+                let (finding, page) = project.sought(paper);
+                finding.how.is_exact = !finding.how.is_exact;
+                finding.seek(page);
                 return Task::none();
             }
             Command::Whole => {
-                project.finding.how.is_whole = !project.finding.how.is_whole;
-                project.seek();
+                let (finding, page) = project.sought(paper);
+                finding.how.is_whole = !finding.how.is_whole;
+                finding.seek(page);
                 return Task::none();
             }
             Command::KeepThought => return self.keep_thought(),
@@ -342,7 +370,7 @@ impl App {
             }
             command => return self.follow_things(command),
         }
-        focus(PAGE)
+        focus(self.paper_in_use().id())
     }
 
     fn keep_thought(&mut self) -> Task<Message> {
@@ -513,6 +541,9 @@ impl App {
         let Some(project) = &mut self.project else {
             return Task::none();
         };
+        if is_of_pads(&command) {
+            return self.follow_pads(command);
+        }
         if let Command::ChapterOf(id) = command {
             let new = chapter_of(project, id);
             project.show_book();
@@ -530,6 +561,28 @@ impl App {
             _ => Task::none(),
         }
     }
+}
+
+fn is_of_pads(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Pads
+            | Command::NewPad
+            | Command::PadHere(_)
+            | Command::OpenPad(_)
+            | Command::ClosePad(_)
+            | Command::NamePad(_)
+            | Command::PutPad(_)
+            | Command::CopyPad(_)
+            | Command::EmptyPad(_)
+            | Command::UndoPad(_)
+            | Command::RemovePad(_)
+            | Command::ShowPin(_)
+            | Command::MovePin(_)
+            | Command::PinToEnd(_)
+            | Command::SplitPads(_)
+            | Command::CopyText
+    )
 }
 
 fn chapter_of(project: &mut Project, id: u32) -> u32 {

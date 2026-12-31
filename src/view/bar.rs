@@ -15,7 +15,11 @@ impl App {
         };
         let section = |own: Section| {
             let is_on = project.section == own && self.settings.list.is_open;
-            let button = button(own.symbol(), own.name(), is_on, Message::Section(own));
+            let hint = match own {
+                Section::Pads => "Scratch pads (F7)",
+                _ => own.name(),
+            };
+            let button = button(own.symbol(), hint, is_on, Message::Section(own));
             if self.lifted.is_some() && !is_on {
                 mouse_area(button).on_enter(Message::Section(own)).into()
             } else {

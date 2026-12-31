@@ -1,12 +1,11 @@
+use super::lengths::Lengths;
 use quill_book::book::{Book, By};
-use quill_book::genre::Degree;
 use quill_book::way::Mode;
 use quill_book::words::{acted, count, is_english, plain, told};
 
 const LOOKS_AT: usize = 3;
-const SHORT: usize = 30;
-const MIDDLE: usize = 60;
-const LONG: usize = 140;
+const BRIEF: usize = 35;
+pub const LONGER: usize = 80;
 const PAST: [&str; 40] = [
     "was", "were", "had", "did", "said", "went", "took", "stood", "sat", "felt", "saw", "heard",
     "knew", "thought", "came", "ran", "held", "kept", "left", "found", "got", "gave", "turned",
@@ -89,6 +88,10 @@ pub fn form(text: &str) -> Form {
     if is_script { Form::Script } else { Form::Prose }
 }
 
+pub fn is_script(text: &str) -> bool {
+    form(text) == Form::Script
+}
+
 pub fn telling(text: &str) -> String {
     match form(text) {
         Form::Prose => told(text),
@@ -102,19 +105,11 @@ pub fn is_first(text: &str) -> bool {
     own > 0 && own * 25 >= words.len()
 }
 
-fn length(turns: Degree) -> usize {
-    match turns {
-        Degree::Low => SHORT,
-        Degree::Middle => MIDDLE,
-        Degree::High => LONG,
-    }
-}
-
 impl Style {
     pub fn of(book: &Book) -> Self {
         let is_script = book.way.is_script && book.way.mode == Mode::Play;
         let form = if is_script { Form::Script } else { Form::Prose };
-        let length = length(book.way.turns);
+        let length = Lengths::default().of(book.way.turns);
         let own = book.pieces.iter().rev();
         let own = own.filter(|piece| piece.by == By::Writer).take(LOOKS_AT);
         let own: Vec<&str> = own.map(|piece| piece.text.as_str()).collect();
@@ -143,11 +138,26 @@ impl Style {
     pub fn most(self) -> usize {
         self.length + self.length / 3 + 10
     }
+
+    pub fn is_long(self) -> bool {
+        self.length >= LONGER
+    }
+
+    pub fn wish(self) -> String {
+        let length = self.length;
+        match length {
+            0..BRIEF => format!("one to three sentences, about {length} words"),
+            BRIEF..LONGER => format!("about {length} words"),
+            LONGER..220 => format!("about {length} words in two or three paragraphs"),
+            _ => format!("about {length} words in several paragraphs"),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quill_book::genre::Degree;
     use quill_book::samples::book;
 
     fn style(text: &str) -> Style {
@@ -181,7 +191,7 @@ mod tests {
     fn the_way_of_the_writer_is_seen() {
         let own = style("Jem opens the door and she finds something inside.");
         assert_eq!((own.tense, own.form), (Tense::Present, Form::Prose));
-        assert!(!own.is_first && own.is_english && own.length == MIDDLE);
+        assert!(!own.is_first && own.is_english && own.length == 60);
         let own = style("Jem opened the door. \"I am here,\" she said. \"It is cold!\"");
         assert_eq!(own.tense, Tense::Past);
         assert!(!own.is_first);
@@ -194,11 +204,7 @@ mod tests {
     #[test]
     fn form_and_length_are_those_that_were_chosen() {
         let mut book = book();
-        for (turns, length) in [
-            (Degree::Low, SHORT),
-            (Degree::Middle, MIDDLE),
-            (Degree::High, LONG),
-        ] {
+        for (turns, length) in [(Degree::Low, 30), (Degree::Middle, 60), (Degree::High, 140)] {
             book.way.turns = turns;
             assert_eq!(Style::of(&book).length, length);
         }
@@ -216,7 +222,7 @@ mod tests {
         let own = Style::of(&Book::new("a"));
         assert_eq!(
             (own.length, own.form, own.tense),
-            (MIDDLE, Form::Prose, Tense::Unknown)
+            (60, Form::Prose, Tense::Unknown)
         );
         assert!(own.is_english);
     }

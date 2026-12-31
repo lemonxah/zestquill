@@ -18,7 +18,7 @@ Book editor for Linux. All chapters of a book stand in one long page. Characters
 
 ## The window
 
-- The bar on the left has the sections: Chapters, Idea and storyline, Characters, World, Events, Story lines, Notes. Below are the search, the export, the books and the settings.
+- The bar on the left has the sections: Chapters, Scratch pads, Idea and storyline, Characters, World, Events, Story lines, Notes. Below are the search, the export, the books and the settings.
 - The list beside it shows the entries of the section. A right click or the button with three dots opens the menu of an entry.
 - The page in the middle is the whole book. Clicking a chapter goes to it.
 - The card of a character or of a page of the world opens on the right. "In the text" lists the chapters in which the name stands.
@@ -34,11 +34,30 @@ Three lists have a second view, chosen above the list:
 - "Relationships" (Characters) shows who stands to whom and how, as a list and as a picture with lines.
 - "Timeline" (Events) shows what happened when, with the chapter that tells it and who knows it, in the order of the events or of the telling.
 
+The timeline is a drawing or a list. The drawing has a column for each chapter or date and a lane for each storyline:
+
+- Large marks are main events, small ones minor events, diamonds are points of the storyline and entries of the history. Filled marks are written, hollow ones planned.
+- A storyline can leave another one at an event and join one at an event. A bar ends a closed storyline, a dashed line is only an idea.
+- A click opens the details, a double click the passage or the chapter. A mark can be dragged to another chapter, place or storyline.
+- A right click on a mark has the branches, the storylines it touches and its kind. On a free place it makes a new event there.
+- The wheel scrolls, Ctrl and the wheel zoom, "Fit" shows the whole book. An empty place or the middle button drags the view.
+
 `@Name` in a card, a page, a point or an idea is a link to the entry with this name. Entries that name each other are listed under "Links". A name that is changed is changed in the links too.
+
+## Scratch pads
+
+A scratch pad is a page to write and correct on before the text belongs to the book. It does not count as part of the book and is not exported. A book can have several.
+
+- The section "Scratch pads" lists them and makes a new one. F7 changes between the page and the last pad. A right click on a paragraph of the page has "Scratch pad before this" and "Scratch pad after this".
+- A pad opens in the middle: alone, below the page or beside it. The border can be dragged. "Own window" puts it into a window of its own. The last choice is used for the next pad. The line above the text is its name.
+- Every pad has a place in the book. It stands at the top of the pad and as a mark at the edge of the page, and a click on the mark opens the pad. "Show" goes to the place, "Move" waits for a click on the new place, "To the end of the book" puts it behind the last chapter.
+- The place stays with its paragraph when other text changes. If the paragraph is deleted, the place goes to the paragraph before it, and the pad says so. The text of the pad stays.
+- "Put into the book" writes the text at the place. The pad keeps its text, is marked as used, and its place moves behind the new text. Ctrl+Z takes it out of the book again.
+- Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
 ## Role play
 
-The panel "Role play" on the right (F8) writes a book in turns. You write your character, an AI model answers as the other characters, and every turn is text of the chapter.
+The panel on the right (F8) writes a book in turns. You write your character, an AI model answers as the other characters, and every turn is text of the chapter. The tab "Side chat" beside "Story" is for questions, see below.
 
 - The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up.
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
@@ -46,11 +65,25 @@ The panel "Role play" on the right (F8) writes a book in turns. You write your c
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
 - Characters who come in get a card under Characters.
 - The buttons at the top of the panel put it on the other side of the page or into a window of its own. The button in that window, or closing it, brings the panel back. On the left side, it stands beside an open card if the window is wide enough. The choice and the size of the window are kept for each book.
-- "How this book is written" (gear) sets role play, co-writer or writing alone, prose or chat style, the length of the answers, adult stories, and who writes.
+- The model knows the genre, the idea, the storyline, the cards, the relationships, the world and the story lines of the book, as far as they matter for the scene. It is told nothing that stands in later chapters.
+- "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it, and what is already in the book does not change.
+- "Answers" is the length that is asked for: short, medium or long. What each of them means is set in "How this book is written" (gear), 10 to 2000 words, for all books; at first 30, 60 and 140. From 80 words on, the AI goes on with its turn until about that length is reached or it has nothing new to tell. An answer can be shorter or longer.
+- "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, adult stories, and who writes.
 
 The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
+
+## Side chat
+
+The tab "Side chat" of the panel answers questions about the story: who knows what, what happened where, what could come next. Nothing of it gets into the book or into the role play. Ctrl+Shift+Space changes between the two tabs. In a book that is written alone, the panel has only the side chat.
+
+- A book can have several side chats. The first question makes one. The buttons beside the list make a new one, rename it and delete it. A deleted chat comes back with undo.
+- "As of" sets how far the answers know the book: up to the end of the chapter where you are, of another chapter, or the whole book. With a chapter, nothing that comes later is given to the model.
+- An answer names the chapter or scene where something stands. The buttons below it go there.
+- Questions and answers can be corrected and taken out, and an answer can be written again. Every version stays.
+- "Keep in the notes" reads an answer, or the part of it that is selected, and proposes entries for the characters, the world, the events and the story lines. What is ticked is kept. "Put on the page" writes it at the cursor in the text.
+- While the role play waits for an answer, a question waits until it is written, and the other way round.
 
 ## Export
 
@@ -91,7 +124,9 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | Ctrl+S | Save now |
 | Ctrl+P | Export |
 | Ctrl++, Ctrl+-, Ctrl+0 | Size of the page |
-| F8 | Role play. If it has a window of its own: the other window |
+| F7 | Scratch pad, and back to the page |
+| F8 | Role play and side chat. If the panel has a window of its own: the other window |
+| Ctrl+Shift+Space | Change between story and side chat |
 | F9, F10, F11 | List, card, only the page |
 | Escape | Close what is open |
 | Ctrl+W | Close this window |
@@ -113,6 +148,8 @@ Folder of a book:
 | `chapters/` | One Markdown file for each chapter |
 | `characters/`, `world/` | One file for each character and each page |
 | `events/`, `lines/`, `notes/`, `chats/` | Further pages and the history of the text |
+| `pads/` | One file for each scratch pad |
+| `timeline.json` | Branches of the storylines, written when there are some |
 | `export.json` | Settings of the export |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
@@ -138,6 +175,8 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 ## Limits
 
 - On Wayland, a program cannot place its windows or bring them to the front. Windows come back with their size and not with their place, and F8 only marks the other window in the task bar if the desktop does that.
+- What you write on a card holds for the whole book. A question as of an early chapter gets the whole card, even if a part of it happens later. Events and points of the storyline are only given from their chapter on. If they have no chapter, they are only given at the end of the book.
+- The answers of the model can be wrong. The place that an answer names shows what stands in the book.
 - No spell check, no pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.

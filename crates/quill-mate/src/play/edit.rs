@@ -1,5 +1,6 @@
 use super::{Change, Play, piece};
 use quill_book::book::Piece;
+use quill_book::chats::Desk;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -47,7 +48,7 @@ impl Play {
         let Some(place) = self.book.place_of(id) else {
             return false;
         };
-        self.stop();
+        self.stop_at(Desk::Story);
         self.touch(Change::Step);
         let chapter = self.book.pieces[place].chapter;
         if place + 1 == self.book.pieces.len() && chapter == self.book.now {

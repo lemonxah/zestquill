@@ -3,6 +3,7 @@ pub mod carry;
 pub mod command;
 pub mod fields;
 pub mod files;
+pub mod finding;
 pub mod keys;
 pub mod popup;
 pub mod project;
@@ -13,7 +14,9 @@ pub mod windows;
 use crate::export::{self, Press};
 use crate::keeper::News;
 pub use crate::kit::focus;
+use crate::lanes;
 use crate::look::{Shade, Style};
+use crate::pads::Paper;
 use crate::page::Act;
 use crate::play::{self, Partner};
 use crate::settings::{Dirs, Settings};
@@ -59,6 +62,8 @@ pub enum Message {
     Nothing,
     In(window::Id, Box<Message>),
     Heard(window::Id, Box<Message>),
+    On(Paper, Box<Message>),
+    PadPart(f32),
     Beside(What, bool),
     Shut,
     Do(Command),
@@ -103,6 +108,7 @@ pub enum Message {
     PointAct(u32, text_editor::Action),
     Board(bool),
     AsTold(bool),
+    Lanes(lanes::Act),
     Lift(Option<Thing>),
     Drop(Goal, Side),
     Play(play::Message),
@@ -210,6 +216,10 @@ impl App {
         self.size.width < LEAST_FOR_BOTH * self.style.size / 14.0
     }
 
+    pub fn is_side_open(&self) -> bool {
+        self.is_card_open() || self.is_play_shown() && !self.desk().is_play_left
+    }
+
     pub fn is_card_open(&self) -> bool {
         let project = self.project.as_ref();
         self.settings.side.is_open
@@ -267,9 +277,13 @@ impl App {
             News::Saved(number) => project.was_saved(number),
             News::Failed(error) => project.failed(error),
             News::Outside(mut outside) => project.outside.append(&mut outside),
-            News::Taken(book) => project.replace_book(*book),
+            News::Taken(book) => {
+                project.replace_book(*book);
+                self.partner.undone(project, &self.settings);
+            }
             News::Restored(book) => {
                 project.replace_book(*book);
+                self.partner.undone(project, &self.settings);
                 let text = "The old version is back. The newer one was kept in the list.";
                 self.tell(text, None);
             }
@@ -289,14 +303,17 @@ impl App {
     fn type_line(&mut self, line: Line, text: String) -> Task<Message> {
         match line {
             Line::Find => {
+                let paper = self.paper_in_use();
                 if let Some(project) = &mut self.project {
-                    project.finding.words = text;
-                    project.seek();
+                    let (finding, page) = project.sought(paper);
+                    finding.words = text;
+                    finding.seek(page);
                 }
             }
             Line::New => {
+                let paper = self.paper_in_use();
                 if let Some(project) = &mut self.project {
-                    project.finding.new = text;
+                    project.sought(paper).0.new = text;
                 }
             }
             Line::Filter => {
@@ -322,6 +339,9 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.take(message);
+        let has_entries = self.popup == Some(Popup::Entries);
+        let project = self.project.as_mut();
+        self.partner.settle(project, &self.settings, has_entries);
         match self.arrange() {
             Some(windows) => Task::batch([task, windows]),
             None => task,
@@ -333,18 +353,15 @@ impl App {
             Message::Nothing => {}
             Message::In(window, message) => return self.update_in(window, *message),
             Message::Heard(window, message) => return self.hear(window, *message),
+            Message::On(paper, message) => {
+                self.turn_to(paper);
+                return self.take(*message);
+            }
+            Message::PadPart(part) => self.split_at(part),
             Message::Shut => return self.shut(),
             Message::Beside(what, is_own) => return self.beside(what, is_own),
             Message::Do(command) => return self.follow(command),
-            Message::Act(act) => {
-                if let Some(project) = &mut self.project {
-                    let before = project.chapter_here();
-                    project.act(act);
-                    if project.chapter_here() != before {
-                        return self.follow_chapter();
-                    }
-                }
-            }
+            Message::Act(act) => return self.act(act),
             Message::Field(key, action) => {
                 if let Some(project) = &mut self.project {
                     project.type_into(&key, action);
@@ -365,9 +382,10 @@ impl App {
             }
             Message::AsTold(is_as_told) => {
                 if let Some(project) = &mut self.project {
-                    project.is_as_told = is_as_told;
+                    project.show_as_told(is_as_told, self.style.size);
                 }
             }
+            Message::Lanes(act) => return self.lanes(act),
             Message::Lift(thing) => self.lifted = thing,
             Message::Drop(goal, side) => self.dropped(&goal, side),
             Message::Menu(target, at) => return self.open_popup(Popup::Menu(target, at)),
@@ -439,6 +457,22 @@ impl App {
             message => self.change_book(message),
         }
         Task::none()
+    }
+
+    fn act(&mut self, act: Act) -> Task<Message> {
+        let paper = self.paper_in_use();
+        let Some(project) = &mut self.project else {
+            return Task::none();
+        };
+        let (before, moving) = (project.chapter_here(), project.moving);
+        project.act_on(paper, act);
+        if let (Some(pad), None) = (moving, project.moving) {
+            return focus(Paper::Pad(pad).id());
+        }
+        if project.chapter_here() == before {
+            return Task::none();
+        }
+        self.follow_chapter()
     }
 
     fn change_book(&mut self, message: Message) {
@@ -548,17 +582,21 @@ impl App {
             return first;
         }
         if self.partner.leave() {
-            return focus(play::DRAFT);
+            return self.to_draft();
+        }
+        let paper = self.paper_in_use();
+        if let Some(project) = &mut self.project {
+            if project.moving.take().is_some() {
+                return first;
+            }
+            let (finding, page) = project.sought(paper);
+            if finding.is_open {
+                finding.close(page);
+                return focus(paper.id());
+            }
         }
         if self.here != self.home {
             return first;
-        }
-        if let Some(project) = &mut self.project
-            && project.finding.is_open
-        {
-            project.finding.is_open = false;
-            project.page.hits.clear();
-            return focus(PAGE);
         }
         self.is_bare = false;
         Task::none()

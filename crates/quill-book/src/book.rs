@@ -1,3 +1,4 @@
+use crate::branches::Branches;
 pub use crate::cast::{Card, Field, Owner, Pronoun, Stage, Tone};
 pub use crate::chapters::Chapter;
 pub use crate::chats::Chat;
@@ -6,6 +7,7 @@ use crate::front::Matter;
 use crate::genre::Genre;
 use crate::idea::{Idea, Thought};
 use crate::notes::Note;
+use crate::pads::Pad;
 use crate::points::Point;
 use crate::remarks::Remark;
 use crate::way::Way;
@@ -120,6 +122,8 @@ pub struct Book {
     #[serde(skip)]
     pub export: Loose,
     #[serde(skip)]
+    pub branches: Branches,
+    #[serde(skip)]
     pub idea: Idea,
     #[serde(skip)]
     pub thoughts: Vec<Thought>,
@@ -127,6 +131,8 @@ pub struct Book {
     pub points: Vec<Point>,
     #[serde(skip)]
     pub remarks: Vec<Remark>,
+    #[serde(skip)]
+    pub pads: Vec<Pad>,
     #[serde(skip)]
     pub chats: Vec<Chat>,
     #[serde(skip)]
@@ -251,6 +257,8 @@ impl Book {
         self.check_notes();
         self.check_points();
         self.find_remarks();
+        self.branches = std::mem::take(&mut self.branches).checked();
+        self.check_pads();
         self.genre = self.genre.checked();
         self.is_adult &= self.genre.is_for_adults();
         self.sections.truncate(MOST_SECTIONS);

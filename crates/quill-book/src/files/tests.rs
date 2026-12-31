@@ -75,6 +75,18 @@ fn full() -> Book {
     book.checked()
 }
 
+fn padded() -> Book {
+    let mut book = full();
+    let first = book.chapters[0].id;
+    let pin = book.pin(first, 0, false);
+    let pad = book.new_pad(pin, 7).unwrap();
+    let pad = book.pad_mut(pad).unwrap();
+    (pad.name, pad.is_used) = ("The: road \"north\"".into(), true);
+    pad.text = "\n\nIt *snows*.\n\n+++\n\nNobody comes.\n".into();
+    book.new_pad(None, 8).unwrap();
+    book.checked()
+}
+
 fn text(folder: &Path, path: &str) -> String {
     std::fs::read_to_string(folder.join(path)).unwrap()
 }
@@ -102,7 +114,7 @@ fn chapter(book: &Book, place: usize) -> String {
 
 #[test]
 fn a_book_becomes_files_and_comes_back_the_same() {
-    let book = full();
+    let book = padded();
     let files = render(&book, "The Cellar.quill");
     for path in [
         "chapters/01-the-inn-a-beginning.md",
@@ -118,6 +130,8 @@ fn a_book_becomes_files_and_comes_back_the_same() {
         "outline.md",
         "idea.md",
         "genres/horror.md",
+        "pads/the-road-north.md",
+        "pads/pad-1.md",
     ] {
         assert!(files.contains_key(path), "{path} {:?}", files.keys());
     }
@@ -521,10 +535,24 @@ fn a_role_play_of_the_first_version_opens() {
 }
 
 #[test]
+fn scratch_pads_of_the_first_version_with_them_open() {
+    let (_home, opened) = stored("format-1-pads", "The Road");
+    let [first, second] = opened.book.pads.as_slice() else {
+        panic!("{:?}", opened.book.pads);
+    };
+    let own = (first.name.as_str(), first.text.as_str(), first.is_used);
+    assert_eq!(own, ("The dog", "A *dog* barks.\n\nTwice.", true));
+    let pin = first.pin.as_ref().unwrap();
+    assert_eq!((pin.words.as_str(), pin.is_after), ("Jem walks.", false));
+    assert_eq!(opened.book.spot(pin), Some(11));
+    assert!(second.pin.is_none() && second.is_empty() && !first.is_moved);
+}
+
+#[test]
 fn what_a_later_version_wrote_stays() {
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("a");
-    drop(Store::create(&folder, &full()).unwrap());
+    drop(Store::create(&folder, &padded()).unwrap());
     let changes = [
         (
             "a.quill",
@@ -599,6 +627,16 @@ fn what_a_later_version_wrote_stays() {
             "id = 18",
             "id = 18\nmark = \"later 19\"",
         ),
+        (
+            "pads/the-road-north.md",
+            "changed = 7",
+            "changed = 7\nplan = \"later 20\"",
+        ),
+        (
+            "pads/the-road-north.md",
+            "is_after = false",
+            "is_after = false\nside = \"later 21\"",
+        ),
     ];
     for (path, old, new) in changes {
         let own = text(&folder, path);
@@ -632,7 +670,7 @@ fn what_a_later_version_wrote_stays() {
         .values()
         .map(|bytes| String::from_utf8_lossy(bytes))
         .collect();
-    for count in 1..=19 {
+    for count in 1..=21 {
         let marks = [format!("\"later {count}\""), format!(" later:{count}")];
         assert!(
             marks.iter().any(|mark| all.contains(mark)),

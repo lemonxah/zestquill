@@ -1,6 +1,8 @@
 use super::command::Command;
-use super::{App, Message, PAGE};
+use super::project::Project;
+use super::{App, Message};
 use crate::kit::{Element, focus};
+use crate::pads::Paper;
 use crate::play::DRAFT;
 use crate::settings::Desk;
 use iced::advanced::widget::operate;
@@ -8,15 +10,19 @@ use iced::advanced::widget::operation::{focusable, scope};
 use iced::widget::{Id, container, space};
 use iced::window::settings::PlatformSpecific;
 use iced::{Fill, Size, Task, window};
+use quill_book::Mode;
 
 const FIRST_PLAY: Size = Size::new(560.0, 820.0);
 const LEAST_PLAY: Size = Size::new(400.0, 480.0);
+const FIRST_PAD: Size = Size::new(800.0, 860.0);
+const LEAST_PAD: Size = Size::new(480.0, 420.0);
 const LEAST_MIDDLE: f32 = 460.0;
 const BAR_WIDTH: f32 = 48.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Play,
+    Pad(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,7 +49,7 @@ pub fn shape(size: Size, least: Size) -> window::Settings {
     }
 }
 
-fn raise(window: window::Id) -> Task<Message> {
+pub fn raise(window: window::Id) -> Task<Message> {
     let kind = window::UserAttention::Informational;
     Task::batch([
         window::gain_focus(window),
@@ -51,17 +57,44 @@ fn raise(window: window::Id) -> Task<Message> {
     ])
 }
 
+fn desk_key(project: &Project) -> String {
+    let key = &project.book.key;
+    if key.is_empty() {
+        project.folder.to_string_lossy().into_owned()
+    } else {
+        key.clone()
+    }
+}
+
+fn is_for_pads(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Back
+            | Command::Ahead
+            | Command::Save
+            | Command::Quit
+            | Command::Find
+            | Command::NextHit(_)
+            | Command::Zoom(_)
+            | Command::Pads
+    )
+}
+
 impl App {
     fn pane(&self, window: window::Id) -> Option<&Pane> {
         self.panes.iter().find(|pane| pane.id == window)
     }
 
-    fn what(&self, window: window::Id) -> Option<What> {
+    pub(crate) fn what(&self, window: window::Id) -> Option<What> {
         self.pane(window).map(|pane| pane.what)
     }
 
     fn pane_of(&self, what: What) -> Option<&Pane> {
         self.panes.iter().find(|pane| pane.what == what)
+    }
+
+    pub(crate) fn window_of(&self, what: What) -> Option<window::Id> {
+        self.pane_of(what).map(|pane| pane.id)
     }
 
     pub fn view_in(&self, window: window::Id) -> Element<'_> {
@@ -81,16 +114,27 @@ impl App {
         };
         let content = match pane.what {
             What::Play => self.play_panel(project, pane.size, self.play_tools(true)),
+            What::Pad(id) => self.pad_panel(project, id, pane.size, true),
         };
         self.framed(pane.id, content)
     }
 
     pub fn title_in(&self, window: window::Id) -> String {
         let title = self.title();
-        let mode = self.project.as_ref().map(|own| own.book.way.mode.name());
-        match (self.what(window), mode) {
-            (Some(What::Play), Some(mode)) => format!("{mode} \u{2013} {title}"),
-            _ => title,
+        let Some(project) = &self.project else {
+            return title;
+        };
+        let own = match self.what(window) {
+            Some(What::Play) => Some(match project.book.way.mode {
+                Mode::Alone => "Side chat",
+                mode => mode.name(),
+            }),
+            Some(What::Pad(id)) => project.book.pad(id).map(|pad| pad.name.as_str()),
+            None => None,
+        };
+        match own.filter(|own| !own.trim().is_empty()) {
+            Some(own) => format!("{own} \u{2013} {title}"),
+            None => title,
         }
     }
 
@@ -98,24 +142,18 @@ impl App {
         self.pane(window).map_or(self.size, |pane| pane.size)
     }
 
-    fn desk_key(&self) -> Option<String> {
-        let project = self.project.as_ref()?;
-        let key = &project.book.key;
-        Some(if key.is_empty() {
-            project.folder.to_string_lossy().into_owned()
-        } else {
-            key.clone()
-        })
-    }
-
-    pub fn desk(&self) -> Desk {
-        let key = self.desk_key();
-        let desk = key.and_then(|key| self.settings.desks.get(&key));
+    pub(super) fn desk_of(&self, project: &Project) -> Desk {
+        let desk = self.settings.desks.get(&desk_key(project));
         desk.cloned().unwrap_or_default()
     }
 
+    pub fn desk(&self) -> Desk {
+        let project = self.project.as_ref();
+        project.map_or_else(Desk::default, |project| self.desk_of(project))
+    }
+
     pub(crate) fn change_desk(&mut self, change: impl FnOnce(&mut Desk)) {
-        let Some(key) = self.desk_key() else {
+        let Some(key) = self.project.as_ref().map(desk_key) else {
             return;
         };
         let mut desk = self.desk();
@@ -128,11 +166,19 @@ impl App {
     }
 
     fn wanted(&self) -> Vec<What> {
-        let has_play = self.has_play() && self.desk().play.is_own;
-        has_play.then_some(What::Play).into_iter().collect()
+        let Some(project) = &self.project else {
+            return Vec::new();
+        };
+        let desk = self.desk_of(project);
+        let play = (self.has_play() && desk.play.is_own).then_some(What::Play);
+        let pads = desk.slips.iter().filter(|slip| slip.is_open);
+        let pads = pads.filter(|slip| project.book.pad(slip.id).is_some());
+        let pads = pads.map(|slip| What::Pad(slip.id));
+        play.into_iter().chain(pads).collect()
     }
 
     pub(super) fn arrange(&mut self) -> Option<Task<Message>> {
+        self.keep_pads();
         let wanted = self.wanted();
         let mut tasks = Vec::new();
         self.panes.retain(|pane| {
@@ -164,6 +210,12 @@ impl App {
     fn open_pane(&mut self, what: What) -> Task<Message> {
         let (size, least) = match what {
             What::Play => (self.desk().play.size(FIRST_PLAY, LEAST_PLAY), LEAST_PLAY),
+            What::Pad(id) => {
+                let desk = self.desk();
+                let own = desk.slips.iter().find(|slip| slip.id == id);
+                let own = own.map(|slip| slip.place).unwrap_or_default();
+                (own.size(FIRST_PAD, LEAST_PAD), LEAST_PAD)
+            }
         };
         let (id, opened) = window::open(shape(size, least));
         self.panes.push(Pane { id, what, size });
@@ -184,8 +236,13 @@ impl App {
                     | Message::Next(_)
                     | Message::Shut
                     | Message::Play(_)
-                    | Message::Do(Command::Undo | Command::Redo | Command::Save | Command::Quit)
+                    | Message::Do(Command::Back | Command::Ahead | Command::Save | Command::Quit)
             ),
+            Some(What::Pad(_)) => match &message {
+                Message::Escape | Message::Next(_) | Message::Shut => true,
+                Message::Do(command) => is_for_pads(command),
+                _ => false,
+            },
         };
         if is_known {
             self.update_in(window, message)
@@ -196,21 +253,29 @@ impl App {
 
     pub(super) fn shut(&mut self) -> Task<Message> {
         match self.what(self.here) {
+            Some(What::Pad(id)) => self.close_pad(id),
             Some(what) => self.beside(what, false),
             None => self.take(Message::Quit),
         }
     }
 
     pub(super) fn beside(&mut self, what: What, is_own: bool) -> Task<Message> {
-        match what {
-            What::Play => self.change_desk(|desk| desk.play.is_own = is_own),
+        if !is_own {
+            self.here = self.home;
         }
-        if is_own {
-            return Task::none();
-        }
-        self.here = self.home;
         match what {
-            What::Play => self.show_play(),
+            What::Play => {
+                self.change_desk(|desk| desk.play.is_own = is_own);
+                if is_own {
+                    Task::none()
+                } else {
+                    self.show_play()
+                }
+            }
+            What::Pad(id) => {
+                self.settings.pads.is_own = is_own;
+                self.lay_pad(id, is_own)
+            }
         }
     }
 
@@ -227,17 +292,20 @@ impl App {
     }
 
     pub(crate) fn change_places(&mut self) -> Task<Message> {
-        let (window, field) = match self.pane_of(What::Play) {
-            Some(pane) if pane.id != self.here => (pane.id, DRAFT),
-            _ => (self.home, PAGE),
-        };
-        Task::batch([raise(window), focus(field)])
+        let window = self.window_of(What::Play);
+        let window = window.filter(|own| *own != self.here);
+        let window = window.unwrap_or(self.home);
+        Task::batch([raise(window), focus(self.first_field(window))])
     }
 
-    pub(super) fn first_field(&self, window: window::Id) -> &'static str {
+    pub(super) fn first_field(&self, window: window::Id) -> Id {
         match self.what(window) {
-            Some(What::Play) => DRAFT,
-            None => PAGE,
+            Some(What::Play) => Id::new(DRAFT),
+            Some(What::Pad(id)) => Paper::Pad(id).id(),
+            None => {
+                let pad = self.project.as_ref().and_then(Project::pad_in_use);
+                pad.map_or(Paper::Page, Paper::Pad).id()
+            }
         }
     }
 
@@ -271,6 +339,7 @@ impl App {
     pub(super) fn keep_size(&mut self, window: window::Id, size: Size) {
         match self.what(window) {
             Some(What::Play) => self.change_desk(|desk| desk.play.set_size(size)),
+            Some(What::Pad(id)) => self.change_slip(id, |slip| slip.place.set_size(size)),
             None => {}
         }
     }

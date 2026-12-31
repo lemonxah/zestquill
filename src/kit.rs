@@ -1,5 +1,6 @@
 mod calm;
 mod carry;
+mod fit;
 mod focus;
 mod grip;
 mod scatter;
@@ -8,8 +9,9 @@ mod wrap;
 
 pub use calm::calm;
 pub use carry::{Room, Way, carry, grab, land};
+pub use fit::fit;
 pub use focus::focus;
-pub use grip::grip;
+pub use grip::{Panel, grip};
 pub use scatter::scatter;
 pub use spot::spot;
 

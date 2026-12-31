@@ -1,4 +1,4 @@
-use super::Message;
+use super::{Message, lengths};
 use crate::app::{self, App};
 use crate::kit::{Element, Look, SMALL, check, input, muted, scroll, text_button, wrapped};
 use crate::view::popups::{line_of, sheet, title};
@@ -10,6 +10,11 @@ use quill_book::words::short;
 use quill_book::{Degree, Mode};
 
 const WISH: &str = "play wish";
+pub const STYLES: &str = "Story: Jem opens the door. \u{201c}Is anyone here?\u{201d}\n\
+                          Script: Jem: *opens the door* Is anyone here?";
+const STYLE_NOTE: &str = "In a role play, this decides how the AI writes its answers. Your own \
+                          text stays as you typed it, and what is already in the book does not \
+                          change.";
 
 fn about(mode: Mode) -> &'static str {
     match mode {
@@ -18,14 +23,17 @@ fn about(mode: Mode) -> &'static str {
              for you."
         }
         Mode::Help => "You say what happens. The next passage is written for you to correct.",
-        Mode::Alone => "Nothing is written for you, and there is no panel for it.",
+        Mode::Alone => {
+            "Nothing is written for you. The panel (F8) has only the side chat, for questions \
+             about the story."
+        }
     }
 }
 
 pub fn length(turns: Degree) -> &'static str {
     match turns {
         Degree::Low => "Short",
-        Degree::Middle => "Middle",
+        Degree::Middle => "Medium",
         Degree::High => "Long",
     }
 }
@@ -59,12 +67,16 @@ impl App {
                 .color(style.muted)
         };
         let about = container(faint(about(way.mode))).height(style.size * SMALL * 2.8);
-        let forms = row![
-            self.pick_button("Prose", !way.is_script, Message::Script(false)),
-            self.pick_button("Chat", way.is_script, Message::Script(true)),
-        ];
-        let turns = Degree::ALL
-            .map(|own| self.pick_button(length(own), own == way.turns, Message::Turns(own)));
+        let form = |name: &'static str, is_script: bool| {
+            let look = if way.is_script == is_script {
+                Look::Selected
+            } else {
+                Look::Outlined
+            };
+            let message = (way.mode == Mode::Play).then_some(Message::Script(is_script));
+            text_button(style, name, look, message.map(app::Message::Play))
+        };
+        let forms = row![form("Story", false), form("Script", true)];
         let adult_on = (is_adult || is_for_adults).then_some(Message::Adult(true));
         let adult_on = adult_on.map(app::Message::Play);
         let look = if is_adult {
@@ -80,15 +92,17 @@ impl App {
                       adults, see \u{201c}Idea and storyline\u{201d}. Two limits always hold: \
                       nobody under 18, or described as or acting like a child, is part of anything \
                       sexual, and nothing sexual is told about real people.";
-        let form = "Prose has speech in quotation marks. Chat has what happens *between stars* \
-                    and speech without marks.";
         let parts = column![
             title(style, "How this book is written"),
             line_of(style, "Written as", self.mode_row(way.mode)),
             about,
             line_of(style, "Style", forms.spacing(6)),
-            faint(form),
-            line_of(style, "Answers", row(turns).spacing(6)),
+            faint(STYLES),
+            faint(STYLE_NOTE),
+            line_of(style, "Length of answers", self.length_rows(way.turns)),
+            wrapped(style, lengths::hint())
+                .size(style.size * SMALL)
+                .color(style.muted),
             line_of(style, "Adult stories", adult.spacing(6)),
             faint(adults),
             line_of(style, "Who writes", self.mind_name()),

@@ -1,5 +1,6 @@
+use crate::known::{LASTING, entry, lasting, named, place_note};
 use quill_book::book::{Book, By, Card, Piece, Stage};
-use quill_book::notes::{Kind, Note, State, roots};
+use quill_book::notes::{Kind, Note, roots};
 use quill_book::words::{count, plain};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -13,6 +14,7 @@ const MAIN: f32 = 2.5;
 const NEW: u32 = 30;
 const BEFORE: f32 = 8.0;
 const FEW: usize = 6;
+const ENTRY: usize = 45;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shared {
@@ -24,7 +26,6 @@ pub struct Shared {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     Before,
-    Later,
     Note(Kind),
     People,
 }
@@ -46,6 +47,7 @@ struct Offer {
     part: Part,
     name: String,
     text: String,
+    whole: String,
     is_pinned: bool,
     extra: (f32, &'static str),
 }
@@ -90,25 +92,16 @@ impl Part {
     pub fn title(self) -> &'static str {
         match self {
             Self::Before => "Earlier chapters",
-            Self::Later => "Later in the book, already written",
             Self::Note(kind) => kind.name(),
             Self::People => "Others who are not there",
         }
     }
 }
 
-fn line(note: &Note) -> String {
-    let state = match (note.kind.is_line(), note.state) {
-        (true, State::Planned) => "(planned, not told yet) ",
-        (true, State::Turned) => "(has turned) ",
-        _ => "",
-    };
-    let text = format!("{state}{}", note.text);
-    if note.todo.is_empty() {
-        text
-    } else {
-        format!("{} Still has to happen: {}", text.trim_end(), note.todo)
-    }
+fn whole(note: &Note) -> String {
+    let fields = note.extra.iter().map(|(_, text)| text.as_str());
+    let parts = [note.name.as_str(), &note.text, &note.todo, &note.page].into_iter();
+    parts.chain(fields).collect::<Vec<_>>().join(" ")
 }
 
 fn person(card: &Card) -> String {
@@ -117,12 +110,13 @@ fn person(card: &Card) -> String {
     parts.collect::<Vec<_>>().join(", last seen: ")
 }
 
-fn offers(book: &Book, shared: &[Shared]) -> Vec<Offer> {
+fn offers(book: &Book, shared: &[Shared], skipped: &BTreeSet<u32>) -> Vec<Offer> {
     let mut offers = Vec::new();
     let note = |note: &Note| Offer {
         part: Part::Note(note.kind),
         name: note.name.clone(),
-        text: line(note),
+        text: entry(note, ENTRY),
+        whole: whole(note),
         is_pinned: note.is_pinned || note.kind == Kind::Style,
         extra: match (note.kind, note.from) {
             (Kind::World, _) => (2.0, "world"),
@@ -134,24 +128,19 @@ fn offers(book: &Book, shared: &[Shared]) -> Vec<Offer> {
         },
     };
     let is_open = |known: &&Note| !known.is_over() || known.is_pinned;
-    offers.extend(book.notes.iter().filter(is_open).map(note));
+    let own = book.notes.iter().filter(is_open);
+    offers.extend(own.filter(|own| !skipped.contains(&own.id)).map(note));
     let now = book.order(book.now);
     let is_young = book.range(book.now).len() < FEW;
-    for (place, chapter) in book.chapters.iter().enumerate() {
-        if place == now {
-            continue;
-        }
+    for (place, chapter) in book.chapters.iter().enumerate().take(now) {
         let text = book.summary(chapter.id);
         if text.is_empty() {
             continue;
         }
         let is_next_to = place + 1 == now;
         offers.push(Offer {
-            part: if place < now {
-                Part::Before
-            } else {
-                Part::Later
-            },
+            part: Part::Before,
+            whole: format!("{} {text}", chapter.title),
             name: book.heading(chapter.id),
             text,
             is_pinned: false,
@@ -166,6 +155,7 @@ fn offers(book: &Book, shared: &[Shared]) -> Vec<Offer> {
         part: Part::People,
         name: card.name.clone(),
         text: person(card),
+        whole: format!("{} {}", card.name, person(card)),
         is_pinned,
         extra: (0.0, ""),
     };
@@ -190,7 +180,7 @@ fn offers(book: &Book, shared: &[Shared]) -> Vec<Offer> {
 fn weights(offers: &[Offer]) -> BTreeMap<String, f32> {
     let mut found: BTreeMap<String, f32> = BTreeMap::new();
     for offer in offers {
-        for word in roots(&format!("{} {}", offer.name, offer.text)) {
+        for word in roots(&offer.whole) {
             *found.entry(word).or_default() += 1.0;
         }
     }
@@ -213,7 +203,7 @@ fn judged(offer: Offer, scene: &Scene, weights: &BTreeMap<String, f32>) -> Chose
     }
     let names: BTreeSet<String> = roots(&offer.name);
     let mut shared = Vec::new();
-    for word in roots(&format!("{} {}", offer.name, offer.text)) {
+    for word in roots(&offer.whole) {
         if let Some(known) = scene.words.get(&word) {
             let double = if names.contains(&word) { 2.0 } else { 1.0 };
             score += known * double * weights.get(&word).copied().unwrap_or(0.0);
@@ -227,11 +217,7 @@ fn judged(offer: Offer, scene: &Scene, weights: &BTreeMap<String, f32>) -> Chose
         score = f32::INFINITY;
         why.insert(0, "pinned".into());
     }
-    let text = match (offer.name.as_str(), offer.text.as_str()) {
-        ("", text) => text.to_owned(),
-        (name, "") => name.to_owned(),
-        (name, text) => format!("{name}: {text}"),
-    };
+    let text = named(&offer.name, &offer.text);
     Chosen {
         part: offer.part,
         text,
@@ -241,7 +227,9 @@ fn judged(offer: Offer, scene: &Scene, weights: &BTreeMap<String, f32>) -> Chose
 }
 
 pub fn choose(book: &Book, shared: &[Shared], room: usize) -> Vec<Chosen> {
-    choose_for(book, shared, room, book.latest())
+    let (_, mut skipped) = lasting(book, LASTING);
+    skipped.extend(place_note(book).map(|note| note.id));
+    choose_for(book, shared, room, book.latest(), &skipped)
 }
 
 pub fn choose_for(
@@ -249,9 +237,10 @@ pub fn choose_for(
     shared: &[Shared],
     room: usize,
     pieces: &[Arc<Piece>],
+    skipped: &BTreeSet<u32>,
 ) -> Vec<Chosen> {
     let scene = Scene::of(book, pieces);
-    let offers = offers(book, shared);
+    let offers = offers(book, shared, skipped);
     let weights = weights(&offers);
     let judged = offers
         .into_iter()
@@ -341,12 +330,8 @@ mod tests {
         );
         let found = choose(&book, &[], 200);
         let texts: Vec<&str> = found.iter().map(|chosen| chosen.text.as_str()).collect();
-        assert_eq!(
-            texts,
-            ["the silver key: It opens the crypt.", "Short sentences."]
-        );
+        assert_eq!(texts, ["the silver key: It opens the crypt."]);
         assert!(found[0].why.contains("names the silver key"), "{found:?}");
-        assert_eq!(found[1].why, "pinned");
         book.add(By::Writer, "She walks to the burnt ship.", Vec::new());
         let texts = self::texts(&book, 200);
         assert!(
@@ -358,15 +343,31 @@ mod tests {
     }
 
     #[test]
-    fn pinned_notes_come_first_when_there_is_little_room() {
+    fn what_is_told_anyway_is_not_told_twice() {
         let mut book = known();
         book.pin_note(book.notes[1].id, true);
         book.add(By::Writer, "Jem takes the silver key.", Vec::new());
-        assert_eq!(
-            texts(&book, 10),
-            ["the blue lamp: It never goes out.", "Short sentences."]
-        );
+        assert_eq!(texts(&book, 10), ["the silver key: It opens the crypt."]);
         assert!(texts(&book, 0).is_empty());
+        book.stage.place = "the harbour".into();
+        assert_eq!(texts(&book, 90), ["the silver key: It opens the crypt."]);
+    }
+
+    #[test]
+    fn the_fields_and_the_page_of_a_note_are_searched_and_told() {
+        let mut book = known();
+        let mut bell = Note::new(Kind::Thing, "the bell", "Made of glass.");
+        bell.extra = vec![("What it can do".into(), "It calls the drowned".into())];
+        bell.page = "A fisherman hung it up.".into();
+        book.note(bell);
+        book.add(By::Writer, "Jem looks at the drowned.", Vec::new());
+        let bell = "the bell: Made of glass. What it can do: It calls the drowned. A fisherman \
+                    hung it up.";
+        assert!(
+            texts(&book, 90).contains(&bell.to_owned()),
+            "{:?}",
+            texts(&book, 90)
+        );
     }
 
     #[test]
@@ -388,7 +389,7 @@ mod tests {
         for _ in 0..FEW {
             book.add(By::Writer, "It rains.", Vec::new());
         }
-        assert_eq!(texts(&book, 200), ["Short sentences."]);
+        assert!(texts(&book, 200).is_empty());
         book.add(
             By::Writer,
             "Odile asks Jem about the ring in the well.",

@@ -1,11 +1,14 @@
 use super::around::Around;
 use super::fields::{Chosen, Fields, Key, Leaf, card, card_mut, note, note_mut, read, write};
+pub use super::finding::Finding;
 use crate::keeper::{Keeper, Order};
-use crate::page::{Act, Dress, Kind as Hand, Page};
+use crate::lanes::{self, Lanes};
+use crate::pads::{Open, Paper};
+use crate::page::{Act, Dress, Page, Wish};
+use crate::settings::Split;
 use iced::widget::text_editor::Action;
 use quill_book::files::{Damage, Outside, Version};
-use quill_book::find::How;
-use quill_book::pages::Place;
+use quill_book::pages::{GAP, Place, Sheet, pasted};
 use quill_book::points::walk;
 use quill_book::steps::Steps;
 use quill_book::words::count;
@@ -16,12 +19,13 @@ use std::time::{Duration, Instant};
 
 const SAVE_AFTER: Duration = Duration::from_millis(900);
 const TRY_AGAIN: Duration = Duration::from_secs(5);
-const MANY_WORDS: usize = 80;
+pub(crate) const MANY_WORDS: usize = 80;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
     Chapters,
+    Pads,
     Idea,
     Characters,
     World,
@@ -37,14 +41,6 @@ pub enum Board {
     Outline,
     Ties,
     Times,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Finding {
-    pub is_open: bool,
-    pub words: String,
-    pub new: String,
-    pub how: How,
 }
 
 pub struct Project {
@@ -64,8 +60,16 @@ pub struct Project {
     pub is_waiting: bool,
     pub around: Around,
     pub is_as_told: bool,
+    pub lanes: Lanes,
+    pub opens: Vec<Open>,
+    pub pad: u32,
+    pub has_pad: bool,
+    pub is_on_pad: bool,
+    pub split: Split,
+    pub moving: Option<u32>,
+    pub(crate) put: Option<(u32, bool)>,
     first_name: String,
-    steps: Steps,
+    pub(crate) steps: Steps,
     keeper: Keeper,
     changed: Option<Instant>,
     number: u64,
@@ -85,8 +89,9 @@ impl Board {
 }
 
 impl Section {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Chapters,
+        Self::Pads,
         Self::Idea,
         Self::Characters,
         Self::World,
@@ -98,6 +103,7 @@ impl Section {
     pub fn name(self) -> &'static str {
         match self {
             Self::Chapters => "Chapters",
+            Self::Pads => "Scratch pads",
             Self::Idea => "Idea and storyline",
             Self::Characters => "Characters",
             Self::World => "World",
@@ -112,6 +118,7 @@ impl Section {
     pub fn symbol(self) -> &'static str {
         match self {
             Self::Chapters => "book-open",
+            Self::Pads => "square-pen",
             Self::Idea => "lightbulb",
             Self::Characters => "users",
             Self::World => "globe",
@@ -150,14 +157,23 @@ impl Section {
     }
 }
 
-fn step_place(place: Place) -> usize {
-    (place.sheet << 32) + place.at
+pub(crate) fn write_down(book: &mut Book, page: &mut Page, steps: &mut Steps, wish: &Wish) {
+    if wish.kind == crate::page::Kind::Typed {
+        let at = (wish.edit.at.sheet << 32) + wish.edit.at.at;
+        steps.note_typing(book, at, Instant::now());
+    } else {
+        steps.note(book);
+    }
+    book.apply(&wish.edit.changes);
+    page.take(book, wish);
 }
 
 impl Project {
     pub fn new(book: Book, folder: PathBuf, keeper: Keeper) -> Self {
         let page = Page::new(&book);
         let mut project = Self {
+            is_as_told: lanes::is_as_told(&book),
+            lanes: Lanes::default(),
             page,
             book,
             folder,
@@ -173,7 +189,13 @@ impl Project {
             trouble: None,
             is_waiting: false,
             around: Around::default(),
-            is_as_told: false,
+            opens: Vec::new(),
+            pad: 0,
+            has_pad: false,
+            is_on_pad: false,
+            split: Split::Whole,
+            moving: None,
+            put: None,
             first_name: String::new(),
             steps: Steps::default(),
             keeper,
@@ -184,6 +206,7 @@ impl Project {
             words: Vec::new(),
         };
         project.count();
+        project.match_pads();
         project
     }
 
@@ -194,6 +217,9 @@ impl Project {
             Dress::Book
         };
         self.page.dress(dress, zoom);
+        for own in &mut self.opens {
+            own.page.dress(dress, zoom);
+        }
     }
 
     fn count(&mut self) {
@@ -229,7 +255,8 @@ impl Project {
         }
     }
 
-    fn touch(&mut self) {
+    pub(crate) fn touch(&mut self) {
+        self.put = None;
         self.book.changed = crate::shelf::now();
         self.number += 1;
         self.changed.get_or_insert_with(Instant::now);
@@ -317,15 +344,16 @@ impl Project {
     }
 
     pub fn replace_book(&mut self, book: Book) {
-        self.steps.note(&self.book);
+        self.steps.note_whole(&self.book);
         self.is_waiting = false;
         self.book = book;
         self.shown_again();
         self.touch();
     }
 
-    fn shown_again(&mut self) {
+    pub(crate) fn shown_again(&mut self) {
         self.page.sync(&self.book);
+        self.match_pads();
         self.count();
         self.refresh();
         self.seek_again();
@@ -403,6 +431,7 @@ impl Project {
 
     pub fn show_book(&mut self) {
         self.has_board = false;
+        self.has_pad &= self.split != Split::Whole;
         if matches!(self.section, Section::Idea | Section::Export) {
             self.show(Section::Chapters);
         }
@@ -474,6 +503,10 @@ impl Project {
         match act {
             Act::Undo => return self.undo(),
             Act::Redo => return self.redo(),
+            Act::Press(point, 1, _) if self.moving.is_some() => {
+                return self.take_pin(point);
+            }
+            Act::Copied => return self.copied(Paper::Page),
             _ => {}
         }
         let before = self.words_selected();
@@ -487,17 +520,35 @@ impl Project {
         if before >= MANY_WORDS {
             self.keep_version("before a deletion");
         }
-        if wish.kind == Hand::Typed {
-            let at = step_place(wish.edit.at);
-            self.steps.note_typing(&self.book, at, Instant::now());
-        } else {
-            self.steps.note(&self.book);
-        }
-        self.book.apply(&wish.edit.changes);
-        self.page.take(&self.book, &wish);
+        write_down(&mut self.book, &mut self.page, &mut self.steps, &wish);
         self.count();
         self.seek_again();
         self.touch();
+    }
+
+    pub fn put_text(&mut self, text: &str) {
+        let text = pasted(text.trim());
+        if text.is_empty() {
+            return;
+        }
+        let mut at = self.page.at;
+        if self.page.pages.spot(at).para == 0 {
+            at.at = self.page.pages.sheets.get(at.sheet).map_or(0, Sheet::body);
+        }
+        let spot = self.page.pages.spot(at);
+        let para = self.page.pages.para(spot.sheet, spot.para);
+        let long = para.map_or(0, |para| para.shown.text.len());
+        let is_break = para.is_some_and(|para| para.is_break);
+        let text = match spot.shown {
+            _ if long == 0 || is_break => text,
+            0 => format!("{text}{GAP}"),
+            shown if shown == long => format!("{GAP}{text}"),
+            _ if text.contains(GAP) => format!("{GAP}{text}{GAP}"),
+            _ => text,
+        };
+        self.page.select(at, at);
+        self.act(Act::Insert(text));
+        self.page.reveal();
     }
 
     pub fn change(&mut self, change: impl FnOnce(&mut Book)) {
@@ -521,6 +572,18 @@ impl Project {
         self.touch();
     }
 
+    pub fn change_chat(&mut self, id: u32, change: impl FnOnce(&mut Book)) {
+        self.steps.note_chat(&self.book, id);
+        change(&mut self.book);
+        self.touch();
+    }
+
+    pub fn change_leaf(&mut self, chat: u32, id: u32, change: impl FnOnce(&mut Book)) {
+        self.steps.note_leaf(&self.book, chat, id);
+        change(&mut self.book);
+        self.touch();
+    }
+
     pub fn quietly(&mut self, change: impl FnOnce(&mut Book)) {
         change(&mut self.book);
         self.shown_again();
@@ -534,6 +597,10 @@ impl Project {
 
     pub fn has_back(&self) -> bool {
         self.steps.has_back()
+    }
+
+    pub fn is_talk_last(&self) -> bool {
+        self.steps.is_talk_last()
     }
 
     pub fn has_ahead(&self) -> bool {
@@ -613,6 +680,21 @@ impl Project {
         }
     }
 
+    pub fn go_to_scene(&mut self, id: u32, scene: usize) {
+        let Some(sheet) = self.page.pages.order(id) else {
+            return;
+        };
+        let own = &self.page.pages.sheets[sheet];
+        let mut breaks = own.paras.iter().enumerate().skip(1);
+        let before = breaks.by_ref().filter(|(_, para)| para.is_break);
+        let first = before
+            .map(|(place, _)| place + 1)
+            .nth(scene.wrapping_sub(2));
+        let first = first.and_then(|place| own.paras.get(place));
+        let at = first.map_or_else(|| own.body(), |para| para.from);
+        self.page.go(Place { sheet, at });
+    }
+
     pub fn go_to_end(&mut self) {
         let end = self
             .page
@@ -628,65 +710,8 @@ impl Project {
         self.page.reveal();
     }
 
-    pub fn seek(&mut self) {
-        let finding = &self.finding;
-        self.page.hits = if finding.is_open {
-            self.page.pages.find(&finding.words, finding.how)
-        } else {
-            Vec::new()
-        };
-        let at = self.page.from.min(self.page.at);
-        let next = self.page.hits.iter().position(|(from, _)| *from >= at);
-        self.page.hit = next.unwrap_or(0);
-        self.show_hit();
-    }
-
     fn seek_again(&mut self) {
-        if self.finding.is_open {
-            let hit = self.page.hit;
-            self.page.hits = self.page.pages.find(&self.finding.words, self.finding.how);
-            self.page.hit = hit.min(self.page.hits.len().saturating_sub(1));
-        }
-    }
-
-    fn show_hit(&mut self) {
-        if let Some((from, until)) = self.page.hits.get(self.page.hit).copied() {
-            self.page.select(from, until);
-        }
-    }
-
-    pub fn next_hit(&mut self, is_back: bool) {
-        let many = self.page.hits.len();
-        if many == 0 {
-            return;
-        }
-        let by = if is_back { many - 1 } else { 1 };
-        self.page.hit = (self.page.hit + by) % many;
-        self.show_hit();
-    }
-
-    pub fn replace(&mut self, is_all: bool) {
-        let hits = if is_all {
-            self.page.hits.clone()
-        } else {
-            self.page
-                .hits
-                .get(self.page.hit)
-                .copied()
-                .into_iter()
-                .collect()
-        };
-        if hits.is_empty() {
-            return;
-        }
-        if is_all {
-            self.keep_version("before replacing");
-        }
-        let edit = self.page.pages.replace(&hits, &self.finding.new);
-        self.change(|book| {
-            book.apply(&edit.changes);
-        });
-        self.show_hit();
+        self.finding.seek_again(&mut self.page);
     }
 }
 

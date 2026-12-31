@@ -1,42 +1,65 @@
 use super::field::Field;
 use super::line::Line;
+use super::notes::Entry;
+use super::slate::Slate;
 use crate::app::project::Project;
+use iced::widget::text_editor::Content;
 use quill_book::book::{By, PIECE};
 use quill_book::chance::Chance;
-use quill_book::pages::Place;
 use quill_book::{Book, Desk, Mode, Owner};
 use quill_local::{Mind, News};
-use quill_mate::{Change, Job, Play, Trouble, Way};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use quill_mate::{Change, Job, Lengths, Play, Trouble, Way};
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const TURNS: usize = 40;
-const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 const CHANGED: &str = "The end of the chapter was changed meanwhile, so the answer was put aside.";
-const TOO_LONG: &str =
+pub(super) const TOO_LONG: &str =
     "This is longer than one turn can be. Longer text goes straight on the page.";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Story,
+    Talk,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AsOf {
+    #[default]
+    Here,
+    Chapter(u32),
+    Whole,
+}
 
 struct Asked {
     number: u32,
     job: Job,
+    desk: Option<Desk>,
+}
+
+pub struct Answer {
+    pub(super) source: String,
+    pub(super) content: Content,
 }
 
 pub struct Seat {
-    play: Play,
-    pub draft: Field,
+    pub(super) play: Play,
+    pub tab: Tab,
+    pub story: Slate,
+    pub talk: Slate,
+    pub chat: Option<u32>,
+    pub as_of: AsOf,
     pub start: [Field; 4],
-    pub edited: Option<(u32, Field)>,
     pub shown: String,
-    pub trouble: Option<String>,
-    pub many: usize,
-    pub is_at_end: bool,
-    offset: f32,
+    pub entries: Vec<Entry>,
+    pub(super) answers: HashMap<u32, Answer>,
+    pub(super) places: HashMap<u32, String>,
+    pub(super) sent: Option<(u32, String)>,
+    pub(super) base: Option<(u32, Option<u32>)>,
     text: String,
     asked: Option<Asked>,
     waits: Option<String>,
-    sent: Option<(u32, String)>,
-    base: Option<(u32, Option<u32>)>,
     is_awake: bool,
-    pub since: Option<Instant>,
 }
 
 fn told(trouble: &Trouble) -> String {
@@ -59,23 +82,8 @@ fn told(trouble: &Trouble) -> String {
     }
 }
 
-fn is_too_long(text: &str) -> bool {
+pub(super) fn is_too_long(text: &str) -> bool {
     text.trim().chars().count() > PIECE
-}
-
-fn place_of(project: &Project, id: Option<u32>) -> Option<Place> {
-    let book = &project.book;
-    let sheet = project.page.pages.order(book.now)?;
-    let own = &project.page.pages.sheets[sheet];
-    let at = match id {
-        None => own.end(),
-        Some(id) => {
-            let seams = book.seams(book.now);
-            let seam = seams.into_iter().find(|(_, known, _)| *known == id)?;
-            own.body() + seam.0.start
-        }
-    };
-    Some(Place { sheet, at })
 }
 
 impl Seat {
@@ -83,205 +91,186 @@ impl Seat {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let seed = now.map_or(1, |now| now.subsec_nanos() ^ now.as_secs() as u32);
         let way = Way::default();
+        let chat = Self::last_chat(book);
+        let desk = Desk::Chat(chat.unwrap_or(0));
         Self {
             play: Play::new(book.clone(), way, Chance::from(seed)),
-            draft: Field::new(&book.draft),
+            tab: Tab::Story,
+            story: Slate::new(&book.draft),
+            talk: Slate::new(book.draft(desk)),
+            chat,
+            as_of: AsOf::Here,
             start: Default::default(),
-            edited: None,
             shown: String::new(),
-            trouble: None,
-            many: TURNS,
-            is_at_end: true,
-            offset: 0.0,
+            entries: Vec::new(),
+            answers: HashMap::new(),
+            places: HashMap::new(),
+            sent: None,
+            base: None,
             text: String::new(),
             asked: None,
             waits: None,
-            sent: None,
-            base: None,
             is_awake: false,
-            since: None,
         }
+    }
+
+    pub fn tab(&self, book: &Book) -> Tab {
+        if book.way.mode == Mode::Alone {
+            Tab::Talk
+        } else {
+            self.tab
+        }
+    }
+
+    pub fn slate(&self, book: &Book) -> &Slate {
+        match self.tab(book) {
+            Tab::Story => &self.story,
+            Tab::Talk => &self.talk,
+        }
+    }
+
+    pub fn slate_mut(&mut self, book: &Book) -> &mut Slate {
+        match self.tab(book) {
+            Tab::Story => &mut self.story,
+            Tab::Talk => &mut self.talk,
+        }
+    }
+
+    pub fn desk(&self, book: &Book) -> Desk {
+        match self.tab(book) {
+            Tab::Story => Desk::Story,
+            Tab::Talk => self.talk_desk(),
+        }
+    }
+
+    pub fn talk_desk(&self) -> Desk {
+        Desk::Chat(self.chat.unwrap_or(0))
     }
 
     pub fn is_busy(&self) -> bool {
         self.play.is_busy() || self.play.is_starting()
     }
 
+    pub fn is_busy_at(&self, desk: Desk) -> bool {
+        self.play.is_busy_at(desk)
+    }
+
+    pub fn is_talking(&self) -> bool {
+        self.play.is_talking()
+    }
+
     pub fn is_start(&self, book: &Book) -> bool {
         let has = |owner: Owner| book.stage.of(owner).next().is_some();
         let is_begun = has(Owner::Writer) && has(Owner::Mate) || book.last_by(By::Mate).is_some();
-        book.way.mode == Mode::Play && !is_begun && !self.is_busy()
+        book.way.mode == Mode::Play && !is_begun && !self.is_busy_at(Desk::Story)
     }
 
-    pub fn again(&self) -> Option<(u32, usize, usize)> {
-        let (desk, id, count, all) = self.play.again_now()?;
-        (desk == Desk::Story).then_some((id, count, all))
+    pub fn again(&self, desk: Desk) -> Option<(u32, usize, usize)> {
+        let (own, id, count, all) = self.play.again_now()?;
+        (own == desk).then_some((id, count, all))
     }
 
-    pub fn is_answering(&self) -> bool {
-        self.is_busy() && self.play.again_now().is_none()
+    pub fn is_answering(&self, desk: Desk) -> bool {
+        self.is_busy_at(desk) && self.again(desk).is_none()
     }
 
-    pub fn stand(&self) -> Option<String> {
-        if !self.is_busy() {
+    pub fn shown_at(&self, desk: Desk) -> &str {
+        let is_ours = self
+            .asked
+            .as_ref()
+            .is_some_and(|own| own.desk == Some(desk));
+        if is_ours { &self.shown } else { "" }
+    }
+
+    pub fn stand(&self, desk: Desk) -> Option<String> {
+        if !self.is_busy_at(desk) {
             return None;
+        }
+        let asked = self.asked.as_ref()?;
+        if asked.desk != Some(desk) {
+            let text = match (desk, asked.desk) {
+                (_, Some(Desk::Story)) => "Waits until the answer for the story is written",
+                (Desk::Story, _) => "Waits until the side chat is answered",
+                _ => "Waits until the other chat is answered",
+            };
+            return Some(text.into());
         }
         if let Some(game) = &self.waits {
             return Some(format!("Waits until \u{201c}{game}\u{201d} has ended"));
         }
-        let job = self.asked.as_ref().map(|asked| asked.job)?;
-        let does = match job {
+        let does = match asked.job {
             Job::Start => "Thinks about the beginning",
             Job::Card => "Thinks about a character",
             Job::Read => "Reads what happened",
             Job::Judge => "Checks the text",
+            Job::Talk => "Writes the answer",
+            Job::Keep => "Reads the text",
             _ => "Writes",
         };
-        Some(match self.again() {
+        Some(match self.again(desk) {
             Some((_, count, all)) if all > 1 => format!("{does} ({count} of {all})"),
             _ => does.into(),
         })
     }
 
-    fn lend<T>(&mut self, project: &mut Project, work: impl FnOnce(&mut Play) -> T) -> T {
+    pub(super) fn lend<T>(
+        &mut self,
+        project: &mut Project,
+        work: impl FnOnce(&mut Play) -> T,
+    ) -> T {
         self.play.book = project.book.clone();
         let told = work(&mut self.play);
-        match self.play.take_change() {
+        let change = self.play.take_change();
+        let put = |own: &mut Book| *own = self.play.book.clone();
+        match change {
             Change::None => {}
-            Change::Quiet => {
-                let book = self.play.book.clone();
-                project.quietly(|own| *own = book);
-            }
-            Change::Step => {
-                let book = self.play.book.clone();
-                project.change(|own| *own = book);
-            }
+            Change::Quiet => project.quietly(put),
+            Change::Things => project.change_things(put),
+            Change::Step => project.change(put),
         }
         told
     }
 
-    fn base(book: &Book) -> (u32, Option<u32>) {
+    pub(super) fn base_of(book: &Book) -> (u32, Option<u32>) {
         let last = book.pieces[book.range(book.now)].last();
         (book.now, last.map(|piece| piece.id))
     }
 
-    fn begun(&mut self, project: &Project) {
-        self.base = Some(Self::base(&project.book));
-        (self.is_awake, self.since) = (true, Some(Instant::now()));
-        (self.trouble, self.is_at_end) = (None, true);
-        self.clear();
+    pub(super) fn is_unchanged(&self, project: &Project) -> bool {
+        self.base == Some(Self::base_of(&project.book))
     }
 
-    fn clear(&mut self) {
+    pub(super) fn is_telling(&self, job: Job, desk: Desk) -> bool {
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|own| own.job == job && own.desk == Some(desk))
+    }
+
+    pub(super) fn wake(&mut self) {
+        self.is_awake = true;
+    }
+
+    pub(super) fn clear(&mut self) {
         self.shown.clear();
         self.text.clear();
         self.waits = None;
     }
 
-    fn note(&mut self) {
+    pub(super) fn worry(&mut self, desk: Desk, text: impl Into<String>) {
+        match desk {
+            Desk::Story => self.story.trouble = Some(text.into()),
+            own if own == self.talk_desk() => self.talk.trouble = Some(text.into()),
+            Desk::Chat(_) => {}
+        }
+    }
+
+    pub(super) fn note(&mut self, desk: Desk) {
         if let Some(trouble) = self.play.trouble.take() {
-            self.trouble = Some(told(&trouble));
+            self.worry(desk, told(&trouble));
         }
     }
 
-    pub fn set_draft(&mut self, project: &mut Project, text: &str) {
-        self.draft = Field::new(text);
-        project.set(|book| text.clone_into(&mut book.draft));
-    }
-
-    fn write(&mut self, project: &mut Project, words: &str) -> bool {
-        let last = Self::base(&project.book).1;
-        let is_taken = self.lend(project, |play| play.write(words));
-        if !is_taken {
-            self.note();
-            return false;
-        }
-        let new = Self::base(&project.book).1;
-        self.sent = new.filter(|_| new != last).map(|id| (id, words.to_owned()));
-        true
-    }
-
-    pub fn begin(&mut self, project: &mut Project) -> bool {
-        if self.start[0].is_empty() {
-            self.trouble = Some("Write in \u{201c}You play\u{201d} who you are.".into());
-            return false;
-        }
-        let words = self.draft.text();
-        if is_too_long(&words) {
-            self.trouble = Some(TOO_LONG.into());
-            return false;
-        }
-        let answers = self.start.each_ref().map(Field::text);
-        self.play.book = project.book.clone();
-        self.play.begin(answers.each_ref().map(String::as_str));
-        self.play.take_change();
-        let book = self.play.book.clone();
-        project.change_things(|own| *own = book);
-        let is_written = !words.trim().is_empty();
-        if is_written && !self.write(project, &words) {
-            self.play.stop();
-            project.undo();
-            return false;
-        }
-        if is_written {
-            self.set_draft(project, "");
-        } else {
-            self.lend(project, |play| play.go_on(""));
-        }
-        self.begun(project);
-        self.note();
-        true
-    }
-
-    pub fn send(&mut self, project: &mut Project) -> bool {
-        if self.is_busy() {
-            return false;
-        }
-        if self.is_start(&project.book) {
-            return self.begin(project);
-        }
-        let words = self.draft.text();
-        if is_too_long(&words) {
-            self.trouble = Some(TOO_LONG.into());
-            return false;
-        }
-        if project.book.way.mode == Mode::Help || words.trim().is_empty() {
-            self.lend(project, |play| play.go_on(&words));
-        } else if !self.write(project, &words) {
-            return false;
-        }
-        if !words.is_empty() {
-            self.set_draft(project, "");
-        }
-        self.begun(project);
-        self.note();
-        true
-    }
-
-    pub fn scrolled(&mut self, offset: f32, is_near: bool) {
-        self.is_at_end = is_near || self.is_at_end && offset >= self.offset;
-        self.offset = offset;
-    }
-
-    pub fn is_double(&self) -> bool {
-        let since = self.since.map(|since| since.elapsed());
-        since.is_some_and(|since| since < DOUBLE_CLICK)
-    }
-
-    pub fn stop(&mut self, project: &mut Project) {
-        let shown = std::mem::take(&mut self.shown);
-        let is_telling = self.asked.as_ref().is_some_and(|own| own.job == Job::Tell);
-        if is_telling && self.is_answering() && self.is_unchanged(project) {
-            self.lend(project, |play| play.end_here(&shown));
-            self.play.take_fresh();
-        } else {
-            self.play.stop();
-        }
-        self.clear();
-    }
-
-    fn is_unchanged(&self, project: &Project) -> bool {
-        self.base == Some(Self::base(&project.book))
+    pub fn set_lengths(&mut self, lengths: Lengths) {
+        self.play.way.lengths = lengths;
     }
 
     pub fn next(&mut self, project: &mut Project, line: &mut Line, mind: Option<Mind>) {
@@ -291,6 +280,7 @@ impl Seat {
             return;
         };
         let is_wanted = self.is_busy() || self.is_awake;
+        let desk = self.play.again_now().map_or(Desk::Story, |(desk, ..)| desk);
         let question = if is_wanted {
             self.lend(project, Play::ask)
         } else {
@@ -299,14 +289,20 @@ impl Seat {
         if question.is_some() || self.play.number().is_none() {
             self.quit(line);
         }
-        self.note();
+        self.note(desk);
         let Some(question) = question else {
             return;
         };
+        self.clear();
+        let is_story = matches!(question.job, Job::Tell);
         self.asked = Some(Asked {
             number: question.number,
             job: question.job,
+            desk: self.play.desk_now(),
         });
+        if is_story {
+            self.shown = self.play.shown("");
+        }
         if let Err(error) = line.ask(mind, &question, &project.book) {
             self.fail(project, question.number, false, Some(error));
         }
@@ -315,17 +311,22 @@ impl Seat {
     pub fn quit(&mut self, line: &Line) {
         if let Some(asked) = self.asked.take() {
             line.stop(asked.number);
+            self.clear();
         }
     }
 
     fn fail(&mut self, project: &mut Project, number: u32, is_declined: bool, why: Option<String>) {
-        let is_ours = self.is_busy();
-        self.asked = None;
+        let desk = self.asked.take().and_then(|asked| asked.desk);
         self.clear();
         self.lend(project, |play| play.fail(number, is_declined));
-        self.note();
-        if let Some(why) = why.filter(|_| is_ours) {
-            self.trouble = Some(why);
+        self.take_entries();
+        let Some(desk) = desk else {
+            self.play.trouble = None;
+            return;
+        };
+        self.note(desk);
+        if let Some(why) = why {
+            self.worry(desk, why);
         }
     }
 
@@ -336,7 +337,7 @@ impl Seat {
         match news {
             News::Piece(words) => {
                 self.waits = None;
-                if asked.job == Job::Tell {
+                if matches!(asked.job, Job::Tell | Job::Talk) {
                     self.text.push_str(&words);
                     self.shown = self.play.shown(&self.text);
                 }
@@ -355,110 +356,24 @@ impl Seat {
     }
 
     fn ended(&mut self, project: &mut Project, number: u32, whole: &str) {
-        self.asked = None;
-        if self.is_answering() && !self.is_unchanged(project) {
-            self.play.stop();
+        let desk = self.asked.take().and_then(|asked| asked.desk);
+        let is_story = desk == Some(Desk::Story);
+        if is_story && self.is_answering(Desk::Story) && !self.is_unchanged(project) {
+            self.play.stop_at(Desk::Story);
             self.clear();
-            self.trouble = Some(CHANGED.into());
+            self.worry(Desk::Story, CHANGED);
             return;
         }
-        let end = place_of(project, None);
-        let is_seen = end.is_some_and(|end| project.page.is_in_sight(end));
-        self.lend(project, |play| play.answer(number, whole));
-        self.clear();
-        if let Some(text) = self.play.take_returned() {
-            self.set_draft(project, &text);
-            self.sent = None;
-        }
-        let fresh = self.play.take_fresh();
-        if is_seen && fresh.is_some() {
-            for place in [place_of(project, None), place_of(project, fresh)] {
-                place.into_iter().for_each(|place| project.page.show(place));
-            }
-        }
-        self.note();
-    }
-
-    pub fn undone(&mut self, project: &mut Project) {
-        if self.is_busy() {
-            self.play.stop();
-            self.clear();
-        }
-        let Some((id, _)) = &self.sent else {
-            return;
-        };
-        if project.book.place_of(*id).is_none()
-            && let Some((_, text)) = self.sent.take()
-            && self.draft.is_empty()
-        {
-            self.set_draft(project, &text);
-        }
-    }
-
-    pub fn go_to(&mut self, project: &mut Project, chapter: u32) {
-        self.play.stop();
-        self.clear();
-        project.quietly(|book| {
-            book.go_to(chapter);
-        });
-        if let Some(end) = place_of(project, None) {
-            project.page.show(end);
-        }
-        (self.many, self.is_at_end) = (TURNS, true);
-    }
-
-    pub fn edit(&mut self, project: &Project, id: u32) {
-        let place = project.book.place_of(id);
-        self.edited = place.map(|place| (id, Field::new(&project.book.pieces[place].text)));
-    }
-
-    pub fn keep_edit(&mut self, project: &mut Project) -> bool {
-        let Some((id, text)) = self.edited.as_ref().map(|(id, own)| (*id, own.text())) else {
-            return false;
-        };
-        let Some(place) = project.book.place_of(id) else {
-            self.edited = None;
-            return false;
-        };
-        if is_too_long(&text) {
-            self.trouble = Some(TOO_LONG.into());
-            return false;
-        }
-        if text.trim().is_empty() {
-            self.edited = None;
-            return self.take_out(project, id);
-        }
-        if self.lend(project, |play| play.edit(place, &text)) {
-            (self.edited, self.trouble) = (None, None);
+        if is_story {
+            self.hear_story(project, number, whole);
         } else {
-            self.note();
+            self.lend(project, |play| play.answer(number, whole));
+            self.play.take_fresh();
+            self.take_entries();
         }
-        false
-    }
-
-    pub fn take_out(&mut self, project: &mut Project, id: u32) -> bool {
         self.clear();
-        self.lend(project, |play| play.take_out(id))
-    }
-
-    pub fn run_again(&mut self, project: &mut Project, ids: &[u32], wish: &str) {
-        if !self.is_busy() && self.lend(project, |play| play.run_again(Desk::Story, ids, wish)) {
-            let is_at_end = self.is_at_end;
-            self.begun(project);
-            self.is_at_end = is_at_end;
-        }
-    }
-
-    pub fn answers_from(&mut self, project: &Project, id: u32) -> Vec<u32> {
-        self.play.book = project.book.clone();
-        let mut answers = vec![id];
-        answers.extend(self.play.answers_after(Desk::Story, id));
-        answers
-    }
-
-    pub fn choose(&mut self, project: &mut Project, id: u32, take: usize) {
-        if !self.is_busy() {
-            self.lend(project, |play| play.choose(Desk::Story, id, take));
+        if let Some(desk) = desk {
+            self.note(desk);
         }
     }
 }

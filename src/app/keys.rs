@@ -15,8 +15,8 @@ fn with_control(letter: char, keys: Modifiers) -> Option<Command> {
         ('o', false) => Command::Books,
         ('p', false) => Command::Export,
         ('q', false) => Command::Quit,
-        ('z', false) => Command::Undo,
-        ('z', true) | ('y', false) => Command::Redo,
+        ('z', false) => Command::Back,
+        ('z', true) | ('y', false) => Command::Ahead,
         ('+' | '=', _) => Command::Zoom(1),
         ('-', _) => Command::Zoom(-1),
         ('0', _) => Command::Zoom(0),
@@ -41,11 +41,15 @@ pub fn command(event: &keyboard::Event) -> Option<Message> {
         Key::Named(Named::Tab) if !keys.command() => return Some(Message::Next(keys.shift())),
         Key::Named(Named::ArrowUp) => return Some(Message::Arrow(true)),
         Key::Named(Named::ArrowDown) => return Some(Message::Arrow(false)),
+        Key::Named(Named::F7) => return Some(Message::Do(Command::Pads)),
         Key::Named(Named::F8) => return Some(Message::Play(crate::play::Message::Panel)),
         Key::Named(Named::F9) => return Some(Message::Do(Command::ListPanel)),
         Key::Named(Named::F10) => return Some(Message::Do(Command::SidePanel)),
         Key::Named(Named::F11) => return Some(Message::Do(Command::OnlyPage)),
         Key::Named(Named::F3) => return Some(Message::Do(Command::NextHit(keys.shift()))),
+        Key::Named(Named::Space) if keys.command() && keys.shift() => {
+            return Some(Message::Play(crate::play::Message::Switch));
+        }
         _ => {}
     }
     if !keys.command() || keys.alt() {

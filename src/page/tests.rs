@@ -32,6 +32,9 @@ fn paint() -> Paint {
         hit: Color::from_rgba(0.9, 0.8, 0.2, 0.25),
         found: Color::from_rgba(0.9, 0.8, 0.2, 0.55),
         caret: grey(1.0),
+        flag: grey(0.2),
+        flag_on: grey(0.3),
+        size: 12.0,
     }
 }
 

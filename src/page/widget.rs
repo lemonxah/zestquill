@@ -1,3 +1,4 @@
+use super::flags::Tab;
 use super::flow::Seen;
 use super::lay::Row;
 use super::{Act, Motion, Page, Tone};
@@ -35,6 +36,9 @@ pub struct Paint {
     pub hit: Color,
     pub found: Color,
     pub caret: Color,
+    pub flag: Color,
+    pub flag_on: Color,
+    pub size: f32,
 }
 
 pub struct View<'a, Message> {
@@ -42,6 +46,8 @@ pub struct View<'a, Message> {
     id: Id,
     paint: Paint,
     on_act: Box<dyn Fn(Act) -> Message + 'a>,
+    on_menu: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_flag: Option<Box<dyn Fn(u32) -> Message + 'a>>,
 }
 
 #[derive(Default)]
@@ -67,6 +73,20 @@ pub fn page<'a, Message>(
         id,
         paint,
         on_act: Box::new(on_act),
+        on_menu: None,
+        on_flag: None,
+    }
+}
+
+impl<'a, Message> View<'a, Message> {
+    pub fn on_menu(mut self, on_menu: impl Fn(Point) -> Message + 'a) -> Self {
+        self.on_menu = Some(Box::new(on_menu));
+        self
+    }
+
+    pub fn on_flag(mut self, on_flag: impl Fn(u32) -> Message + 'a) -> Self {
+        self.on_flag = Some(Box::new(on_flag));
+        self
     }
 }
 
@@ -174,6 +194,27 @@ fn order(event: &keyboard::Event, has_selection: bool) -> Option<Order> {
     }
 }
 
+#[cfg(test)]
+impl Page {
+    pub fn flag_places(&self, bounds: Rectangle, size: f32) -> Vec<Rectangle> {
+        let tabs = self.tabs(bounds, BAR, size).into_iter();
+        tabs.map(|tab| tab.place).collect()
+    }
+}
+
+pub(super) fn fill(renderer: &mut iced::Renderer, bounds: Rectangle, colour: Color, radius: f32) {
+    let border = Border {
+        radius: radius.into(),
+        ..Border::default()
+    };
+    let quad = renderer::Quad {
+        bounds,
+        border,
+        ..renderer::Quad::default()
+    };
+    renderer.fill_quad(quad, colour);
+}
+
 impl<Message> View<'_, Message> {
     fn thumb(&self, bounds: Rectangle) -> Option<Rectangle> {
         let flow = self.page.flow.borrow();
@@ -215,19 +256,6 @@ impl<Message> View<'_, Message> {
         })
     }
 
-    fn fill(renderer: &mut iced::Renderer, bounds: Rectangle, colour: Color, radius: f32) {
-        let border = Border {
-            radius: radius.into(),
-            ..Border::default()
-        };
-        let quad = renderer::Quad {
-            bounds,
-            border,
-            ..renderer::Quad::default()
-        };
-        renderer.fill_quad(quad, colour);
-    }
-
     fn papers(&self, renderer: &mut iced::Renderer, bounds: Rectangle, seen: &[Seen]) {
         let flow = self.page.flow.borrow();
         let room = flow.room;
@@ -247,7 +275,12 @@ impl<Message> View<'_, Message> {
             let end = last.top + last.laid.height;
             let is_whole = last.para + 1 == paras;
             let bottom = if is_whole {
-                end + room.bottom
+                let least = if self.page.is_tall {
+                    bounds.height - room.gap
+                } else {
+                    0.0
+                };
+                (end + room.bottom).max(least)
             } else {
                 bounds.height + 20.0
             };
@@ -331,10 +364,20 @@ impl<Message> View<'_, Message> {
                         width: wide,
                         height,
                     };
-                    Self::fill(renderer, part, colour, 2.0);
+                    fill(renderer, part, colour, 2.0);
                 }
             }
         }
+    }
+
+    fn tabs(&self, bounds: Rectangle) -> Vec<Tab> {
+        self.page.tabs(bounds, BAR, self.paint.size)
+    }
+
+    fn tab_under(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<u32> {
+        let tabs = self.tabs(bounds);
+        let tab = tabs.iter().find(|tab| cursor.is_over(tab.place));
+        tab.filter(|_| self.on_flag.is_some()).map(|tab| tab.pad)
     }
 
     fn number(&self, renderer: &mut iced::Renderer, bounds: Rectangle, seen: &Seen) {
@@ -461,7 +504,19 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                     shell.publish((self.on_act)(Act::Bar(self.part(bounds, point.y))));
                     return;
                 }
+                if let (mouse::Button::Left, Some(pad)) = (button, self.tab_under(bounds, cursor)) {
+                    if let Some(on_flag) = &self.on_flag {
+                        shell.publish(on_flag(pad));
+                    }
+                    return;
+                }
                 match button {
+                    mouse::Button::Right => {
+                        if let Some(on_menu) = &self.on_menu {
+                            shell.publish((self.on_act)(Act::Aim(inside(point))));
+                            shell.publish(on_menu(point));
+                        }
+                    }
                     mouse::Button::Left => {
                         let click = mouse::Click::new(point, mouse::Button::Left, state.click);
                         state.click = Some(click);
@@ -499,6 +554,9 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                 };
                 shell.publish((self.on_act)(act));
                 shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if self.page.is_aiming => {
+                shell.request_redraw();
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) => {
                 let by = match delta {
@@ -589,7 +647,7 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
         };
         let left = self.page.flow.borrow().frame.left;
         renderer.with_layer(clip, |renderer| {
-            Self::fill(renderer, bounds, self.paint.desk, 0.0);
+            fill(renderer, bounds, self.paint.desk, 0.0);
             self.papers(renderer, bounds, &seen);
             self.marks(renderer, bounds, &seen);
             for own in &seen {
@@ -603,6 +661,13 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                     clip_bounds: clip,
                 });
             }
+            for tab in self.tabs(bounds) {
+                tab.draw(renderer, &self.paint);
+            }
+            let line = self.page.aim(bounds, cursor);
+            if let Some(line) = line {
+                fill(renderer, line, self.paint.caret, 1.0);
+            }
             let state = tree.state.downcast_ref::<State>();
             let is_lit = state.focus.is_some_and(|since| {
                 let now = state.now.unwrap_or(since);
@@ -610,7 +675,7 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                 state.is_awake && (gone / BLINK.as_millis()).is_multiple_of(2)
             });
             if let Some(caret) = self.caret(bounds).filter(|_| is_lit) {
-                Self::fill(renderer, caret, self.paint.caret, 0.0);
+                fill(renderer, caret, self.paint.caret, 0.0);
             }
             if let Some(thumb) = self.thumb(bounds) {
                 let is_over = state.is_on_bar || cursor.is_over(thumb);
@@ -624,7 +689,7 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
                     a: strength,
                     ..self.paint.text
                 };
-                Self::fill(renderer, slim, colour, 3.0);
+                fill(renderer, slim, colour, 3.0);
             }
         });
     }
@@ -640,6 +705,8 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for View<'_, Message
         let bounds = layout.bounds();
         match cursor.position_over(bounds) {
             Some(point) if point.x > bounds.x + bounds.width - BAR => mouse::Interaction::Idle,
+            Some(_) if self.page.is_aiming => mouse::Interaction::Pointer,
+            Some(_) if self.tab_under(bounds, cursor).is_some() => mouse::Interaction::Pointer,
             Some(_) => mouse::Interaction::Text,
             None => mouse::Interaction::default(),
         }

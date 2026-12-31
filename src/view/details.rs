@@ -29,7 +29,7 @@ fn symbol_of(book: &Book, entry: &Entry) -> &'static str {
 }
 
 impl App {
-    fn titled_part<'a>(&self, title: &'a str, content: Element<'a>) -> Element<'a> {
+    pub fn titled_part<'a>(&self, title: &'a str, content: Element<'a>) -> Element<'a> {
         let title = small(self.style, title);
         column![title, content].spacing(4).width(Fill).into()
     }

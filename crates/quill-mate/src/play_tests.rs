@@ -1,13 +1,21 @@
 use super::*;
 use crate::ask::{Job, Question};
+use quill_book::Degree;
 use quill_book::book::Pronoun;
 use quill_book::chats::Desk;
-use quill_book::notes::Kind;
+use quill_book::notes::{Kind, Note};
 use quill_book::samples::book;
 use serde_json::json;
 
 fn play(is_large: bool) -> Play {
-    Play::new(book(), Way { is_large }, Chance::from(2))
+    Play::new(
+        book(),
+        Way {
+            is_large,
+            ..Way::default()
+        },
+        Chance::from(2),
+    )
 }
 
 fn read() -> String {
@@ -256,7 +264,11 @@ fn a_bracket_chooses_who_answers_and_who_plays_whom() {
     play.write("Jem waits. (Tobin answers)");
     let question = play.ask().unwrap();
     assert_eq!(question.job, Job::Tell);
-    assert!(question.system.contains("- Tobin") && !question.system.contains("- Mara"));
+    assert!(
+        question
+            .words
+            .contains("Now Tobin may act. Quiet for now: Mara.")
+    );
     assert!(play.write("(you play Tobin)"));
     assert!(!play.is_writing());
     assert_eq!(play.book.stage.own().unwrap().name, "Tobin");
@@ -533,12 +545,11 @@ fn a_side_chat_answers_like_a_colleague_and_changes_no_text() {
     let mut play = told();
     let before = play.book.text(play.book.now);
     let chat = play.book.new_chat("Planning");
-    assert!(play.talk(chat, "What could the goose want?"));
+    assert!(play.talk(chat, "What could the goose want?", 0));
     let question = play.ask().unwrap();
-    assert_eq!(
-        (question.job, question.words.as_str()),
-        (Job::Talk, "What could the goose want?")
-    );
+    assert_eq!(question.job, Job::Talk);
+    let end = "The author asks: What could the goose want?";
+    assert!(question.words.ends_with(end) && question.words.contains("[1.1] Jem"));
     assert!(question.system.contains("beside the book") && question.system.contains("Mara"));
     play.answer(question.number, "It could carry a letter.");
     let pieces = &play.book.chat(chat).unwrap().pieces;
@@ -562,6 +573,7 @@ fn what_is_kept_is_proposed_first_and_noted_only_when_accepted() {
     play.keep(
         "The harbour burns every spring. Odile sells ash.",
         Some(chat),
+        None,
     );
     let question = play.ask().unwrap();
     assert_eq!(question.job, Job::Keep);
@@ -590,9 +602,16 @@ fn what_is_kept_is_proposed_first_and_noted_only_when_accepted() {
 
 #[test]
 fn a_book_begins_with_a_talk_and_without_a_chapter() {
-    let mut play = Play::new(Book::new("a"), Way { is_large: true }, Chance::from(1));
+    let mut play = Play::new(
+        Book::new("a"),
+        Way {
+            is_large: true,
+            ..Way::default()
+        },
+        Chance::from(1),
+    );
     let chat = play.book.new_chat("Planning");
-    play.talk(chat, "A book about a lighthouse.");
+    play.talk(chat, "A book about a lighthouse.", 0);
     let question = play.ask().unwrap();
     play.answer(question.number, "Who keeps the light?");
     assert!(play.book.chapters.is_empty());
@@ -605,4 +624,210 @@ fn a_book_begins_with_a_talk_and_without_a_chapter() {
         play.book.text(now),
         "The light went\n\nIt was cold.\n\n out at nine."
     );
+}
+
+#[test]
+fn a_question_beside_the_book_waits_for_the_answer_of_the_story() {
+    let mut play = play(true);
+    let chat = play.book.new_chat("");
+    play.write("Jem opens the door.");
+    let telling = play.ask().unwrap();
+    assert!(play.talk(chat, "Who could stand there?", 0));
+    assert!(!play.talk(chat, "And who else?", 0));
+    assert!(play.ask().is_none());
+    assert!(play.is_busy_at(Desk::Story) && play.is_busy_at(Desk::Chat(chat)));
+    assert_eq!(play.desk_now(), Some(Desk::Story));
+    play.answer(telling.number, GOOSE);
+    let talking = play.ask().unwrap();
+    assert_eq!(talking.job, Job::Talk);
+    assert!(play.write("Jem waits.") && play.ask().is_none());
+    assert_eq!(play.desk_now(), Some(Desk::Chat(chat)));
+    play.answer(talking.number, "Rook, wet to the bone.");
+    let telling = play.ask().unwrap();
+    assert_eq!(telling.job, Job::Tell);
+    play.answer(telling.number, RAIN);
+    assert_eq!(play.book.pieces.len(), 4);
+    assert_eq!(play.book.chat(chat).unwrap().pieces.len(), 2);
+}
+
+#[test]
+fn a_stop_or_a_fault_ends_only_the_side_that_it_is_for() {
+    let mut play = play(true);
+    let chat = play.book.new_chat("");
+    play.write("Jem opens the door.");
+    let telling = play.ask().unwrap();
+    play.talk(chat, "Who could stand there?", 0);
+    play.fail(telling.number, false);
+    assert_eq!(play.trouble, Some(Trouble::Silent));
+    let talking = play.ask().unwrap();
+    assert_eq!(talking.job, Job::Talk);
+    play.write("Jem waits.");
+    play.end_talk(chat, "Rook could. He is we");
+    let pieces = &play.book.chat(chat).unwrap().pieces;
+    assert_eq!(pieces[1].text, "Rook could.");
+    assert_eq!(play.ask().unwrap().job, Job::Tell);
+    play.stop_at(Desk::Story);
+    assert!(!play.is_busy() && play.ask().is_none_or(|own| own.job != Job::Tell));
+}
+
+#[test]
+fn ten_questions_leave_the_story_and_its_instructions_as_they_are() {
+    let mut play = told();
+    run(&mut play, &[]);
+    let asked = |play: &mut Play| {
+        play.go_on("");
+        let question = play.ask().unwrap();
+        play.stop();
+        (question.system, question.turns, question.words)
+    };
+    let (before, text) = (asked(&mut play), play.book.text(play.book.now));
+    let chat = play.book.new_chat("Planning");
+    play.take_change();
+    for count in 0..10 {
+        assert!(play.talk(chat, &format!("Is a zebra {count} logical?"), 0));
+        let question = play.ask().unwrap();
+        play.answer(question.number, "A zebra needs grass [1.1].");
+        assert_eq!(play.take_change(), Change::Quiet);
+    }
+    let answer = &play.book.chat(chat).unwrap().pieces[1].text;
+    assert_eq!(answer, "A zebra needs grass [Chapter 1].");
+    let after = asked(&mut play);
+    assert_eq!((after.0.as_str(), &after.1), (before.0.as_str(), &before.1));
+    assert!(!after.2.contains("zebra"));
+    assert_eq!(play.book.text(play.book.now), text);
+}
+
+#[test]
+fn a_turn_in_an_early_chapter_knows_nothing_of_the_later_ones() {
+    let mut play = Play::new(quill_book::samples::long(), Way::default(), Chance::from(2));
+    let first = play.book.chapters[0].id;
+    play.book.go_to(first);
+    play.write("Jem asks Tobin about the bridge.");
+    let question = play.ask().unwrap();
+    let text = format!("{}{:?}{}", question.system, question.turns, question.words);
+    for (_, later) in quill_book::samples::LATER {
+        assert!(!text.contains(later), "{later}: {text}");
+    }
+    assert!(text.contains("the ferryman"));
+}
+
+#[test]
+fn what_stands_in_the_book_reaches_the_model() {
+    let mut play = play(false);
+    let book = &mut play.book;
+    (book.genre.main, book.genre.more) = ("mystery".into(), vec!["romance".into()]);
+    book.idea.idea = "A thief looks for her own name".into();
+    let mut magic = Note::new(Kind::Magic, "Warmcraft", "Heat is moved by touch.");
+    magic.extra = vec![("What it costs".into(), "The own warmth".into())];
+    book.note(magic);
+    let mut inn = Note::new(Kind::Place, "the old inn", "Smells of fish oil.");
+    inn.extra = vec![("Who lives there".into(), "Mara and nobody else".into())];
+    book.note(inn);
+    let now = book.now;
+    book.points = vec![
+        quill_book::Point {
+            id: 900,
+            text: "Jem finds the list".into(),
+            chapter: Some(now),
+            ..Default::default()
+        },
+        quill_book::Point {
+            id: 901,
+            text: "The inn is sold".into(),
+            ..Default::default()
+        },
+    ];
+    book.stage.card_mut("Mara").unwrap().relations = vec![quill_book::Relation {
+        to: "Jem".into(),
+        text: "saw her steal once".into(),
+        ..Default::default()
+    }];
+    play.write("Jem warms her hands.");
+    let question = play.ask().unwrap();
+    for part in [
+        "It is romance as well",
+        "The book: A thief looks for her own name.",
+        "In this part: Jem finds the list.",
+        "After that: The inn is sold.",
+        "What it costs: The own warmth.",
+        "To Jem: saw her steal once.",
+    ] {
+        assert!(
+            question.system.contains(part),
+            "{part}: {}",
+            question.system
+        );
+    }
+    let place =
+        "Place now: the old inn. Smells of fish oil. Who lives there: Mara and nobody else.";
+    assert!(question.words.contains(place), "{}", question.words);
+}
+
+fn long_play(words: usize) -> Play {
+    let mut play = play(true);
+    play.book.way.turns = Degree::High;
+    play.way.lengths.set(Degree::High, words);
+    play
+}
+
+const LONGER: &str = "Mara lifts the bucket off its hook and sets it below the leak. She dries both hands on a sack, walks around the counter and pulls the bolt across the back door.\n\n\"The road went under at noon,\" she says. \"Nobody comes from the south before Friday, and the ferryman took his boat home with him.\"\n\nTobin turns his cup upside down. Three brown drops run over the wood, and he counts them with a finger. Mara takes the cup from him, rinses it in cold water and hangs it on the lowest nail. Then she cuts a loaf in half, wraps one piece in paper and pushes it over to the far end. \"That is two coins. The bench is free until six.\"";
+
+#[test]
+fn a_long_turn_goes_on_until_it_is_long_enough() {
+    let mut play = long_play(140);
+    play.write("Jem opens the door.");
+    let question = play.ask().unwrap();
+    assert!(question.words.contains("about 140 words in two or three"));
+    assert!(
+        question
+            .system
+            .contains("Do not stop after the first answer.")
+    );
+    assert_eq!(play.shown("Mara nods. "), "Mara nods.");
+    play.answer(question.number, GOOSE);
+    assert_eq!((play.book.pieces.len(), play.shown("").as_str()), (1, ""));
+    let next = play.ask().unwrap();
+    assert_eq!((next.job, &next.system), (Job::Tell, &question.system));
+    assert_eq!(play.shown(""), GOOSE);
+    assert_eq!(play.shown("Mara nods. "), format!("{GOOSE}\n\nMara nods."));
+    let said: Vec<&str> = next.turns.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(said[said.len() - 2..], [question.words.as_str(), GOOSE]);
+    assert!(next.words.contains("Your turn is not finished yet."));
+    assert!(next.words.contains("End at a point where Jem can answer."));
+    play.answer(next.number, LONGER);
+    assert_eq!(play.book.pieces.len(), 2);
+    assert_eq!(play.book.pieces[1].text, format!("{GOOSE}\n\n{LONGER}"));
+}
+
+#[test]
+fn a_model_that_has_nothing_more_to_tell_ends_the_turn() {
+    let mut play = long_play(500);
+    play.write("Jem opens the door.");
+    let jobs = run(&mut play, &[RAIN, "Mara nods.", "Jem runs away from it."]);
+    assert_eq!(jobs, [Job::Tell, Job::Tell, Job::Tell, Job::Read]);
+    assert_eq!(play.book.pieces[1].text, RAIN);
+    assert_eq!(play.trouble, None);
+}
+
+#[test]
+fn a_stop_keeps_what_was_told_in_the_parts_before() {
+    let mut play = long_play(500);
+    play.write("Jem opens the door.");
+    let question = play.ask().unwrap();
+    play.answer(question.number, GOOSE);
+    play.ask().unwrap();
+    let shown = play.shown("Jem runs");
+    play.end_here(&shown);
+    assert_eq!(play.book.pieces[1].text, GOOSE);
+    assert!(!play.is_writing());
+}
+
+#[test]
+fn a_short_or_medium_turn_is_written_at_once() {
+    for turns in [Degree::Low, Degree::Middle] {
+        let mut play = long_play(500);
+        play.book.way.turns = turns;
+        play.write("Jem opens the door.");
+        assert_eq!(run(&mut play, &[RAIN]), [Job::Tell, Job::Read]);
+    }
 }

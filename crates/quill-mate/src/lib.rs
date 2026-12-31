@@ -1,7 +1,10 @@
 mod asides;
 mod ask;
 mod checks;
+mod fellow;
 mod guard;
+mod known;
+mod lengths;
 mod moves;
 mod pick;
 mod play;
@@ -15,6 +18,9 @@ mod style;
 mod worn;
 
 pub use ask::{Form, Job, Question, Side};
+pub use fellow::{Source, sources, without_sources};
+pub use lengths::Lengths;
 pub use play::{Change, Play, Proposal, Slot, Trouble, Way};
 pub use prompts::field as shown_field;
 pub use recall::{Chosen, Shared, choose, told};
+pub use style::is_script;

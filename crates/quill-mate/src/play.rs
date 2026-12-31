@@ -1,24 +1,29 @@
 mod again;
 mod edit;
 mod hear;
+mod longer;
 mod talk;
 mod work;
 
 use super::asides::{self, Order};
 use super::ask::Question;
 use super::checks::{self, Fault};
+use super::fellow;
 use super::guard::{self, Bar};
+use super::lengths::Lengths;
 use super::moves::Mover;
 use super::pick::{self, Turn};
 use super::recall::{self, Chosen, Shared};
 use super::said;
 use super::start::Start;
 use again::Again;
+use longer::Told;
 use quill_book::book::{Book, By, Card, Field, Owner, Piece};
 use quill_book::chance::Chance;
+use quill_book::chats::Desk;
 use quill_book::words::{cut, is_english, short};
 use std::sync::Arc;
-use talk::Talk;
+use talk::Keep;
 pub use talk::{Proposal, Slot};
 
 const ROOM: usize = 350;
@@ -28,6 +33,7 @@ const WISH: usize = 600;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Way {
     pub is_large: bool,
+    pub lengths: Lengths,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +41,7 @@ pub enum Change {
     #[default]
     None,
     Quiet,
+    Things,
     Step,
 }
 
@@ -72,6 +79,7 @@ struct Round {
     tries: u32,
     faults: Vec<Fault>,
     first: String,
+    told: Told,
 }
 
 pub struct Play {
@@ -85,9 +93,9 @@ pub struct Play {
     chance: Chance,
     start: Option<Start>,
     round: Option<Round>,
-    talk: Option<Talk>,
+    talks: Vec<u32>,
     again: Option<Box<Again>>,
-    keep: Option<(String, Option<u32>)>,
+    keep: Option<Keep>,
     now: Option<Work>,
     soon: Option<Work>,
     number: u32,
@@ -111,7 +119,7 @@ impl Play {
             chance,
             start: None,
             round: None,
-            talk: None,
+            talks: Vec::new(),
             again: None,
             keep: None,
             now: None,
@@ -133,13 +141,16 @@ impl Play {
     }
 
     pub fn shown(&self, text: &str) -> String {
-        if let Some(play) = self.again.as_ref().and_then(|again| again.play()) {
-            return play.shown(text);
+        let again = self.again.as_ref().and_then(|again| again.play());
+        match (&self.now, &self.round, again) {
+            (Some(Work::Again(_)), _, Some(play)) => play.shown(text),
+            (Some(Work::Tell), Some(round), _) => {
+                let text = checks::shown(text, &self.wanted(&round.turn.lent, false));
+                round.told.with(&text)
+            }
+            (Some(Work::Talk | Work::Again(_)), ..) => fellow::labelled(&self.book, text.trim()),
+            _ => text.trim().to_owned(),
         }
-        let Some(round) = &self.round else {
-            return text.trim().to_owned();
-        };
-        checks::shown(text, &self.wanted(&round.turn.lent, false))
     }
 
     pub fn is_writing(&self) -> bool {
@@ -151,7 +162,80 @@ impl Play {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.round.is_some() || self.talk.is_some() || self.again.is_some() || self.keep.is_some()
+        let is_talking = !self.talks.is_empty() || self.keep.is_some();
+        self.round.is_some() || self.again.is_some() || is_talking
+    }
+
+    pub fn is_busy_at(&self, desk: Desk) -> bool {
+        let is_again = self.again.as_ref().is_some_and(|again| again.desk == desk);
+        let is_asked = match desk {
+            Desk::Story => self.round.is_some() || self.start.is_some(),
+            Desk::Chat(chat) => {
+                let keep = self.keep.as_ref().and_then(|keep| keep.chat);
+                self.talks.contains(&chat) || keep == Some(chat)
+            }
+        };
+        is_again || is_asked
+    }
+
+    pub fn is_talking(&self) -> bool {
+        let again = self.again.as_ref();
+        let is_again = again.is_some_and(|again| again.desk != Desk::Story);
+        is_again || !self.talks.is_empty() || self.keep.is_some()
+    }
+
+    fn desk_of(&self, work: &Work) -> Option<Desk> {
+        match work {
+            Work::Start | Work::Judge(_) | Work::Tell => Some(Desk::Story),
+            Work::Talk => self.talks.first().copied().map(Desk::Chat),
+            Work::Keep => {
+                let chat = self.keep.as_ref().and_then(|keep| keep.chat);
+                Some(Desk::Chat(chat.unwrap_or(0)))
+            }
+            Work::Again(_) => self.again.as_ref().map(|again| again.desk),
+            _ => None,
+        }
+    }
+
+    pub fn desk_now(&self) -> Option<Desk> {
+        self.now.as_ref().and_then(|work| self.desk_of(work))
+    }
+
+    pub fn stop_at(&mut self, desk: Desk) {
+        let now = self.desk_now();
+        if now == Some(desk) || now.is_none() {
+            self.now = None;
+        }
+        if self.again.as_ref().is_some_and(|again| again.desk == desk) {
+            self.again = None;
+        }
+        match desk {
+            Desk::Story => (self.round, self.soon) = (None, None),
+            Desk::Chat(chat) => {
+                self.talks.retain(|own| *own != chat);
+                let is_other = |keep: &Keep| keep.chat != Some(chat);
+                self.keep = self.keep.take().filter(is_other);
+            }
+        }
+        (self.is_resting, self.trouble) = (false, None);
+    }
+
+    pub fn end_start(&mut self) {
+        if let Some(start) = self.start.take() {
+            start.finish(&serde_json::Value::Null, &mut self.book);
+            self.touch(Change::Quiet);
+        }
+    }
+
+    pub fn forget_start(&mut self) {
+        self.start = None;
+    }
+
+    fn stop_idle(&mut self) {
+        if self.desk_now().is_none() {
+            self.now = None;
+        }
+        (self.is_resting, self.trouble) = (false, None);
     }
 
     pub fn number(&self) -> Option<u32> {
@@ -176,7 +260,8 @@ impl Play {
 
     pub fn stop(&mut self) {
         (self.now, self.soon, self.round) = (None, None, None);
-        (self.talk, self.again, self.keep) = (None, None, None);
+        (self.again, self.keep) = (None, None);
+        self.talks.clear();
         self.is_resting = false;
         self.trouble = None;
     }
@@ -187,7 +272,8 @@ impl Play {
 
     pub fn memory(&self) -> Vec<Chosen> {
         let room = if self.way.is_large { LARGE } else { ROOM };
-        recall::choose(&self.book, &self.shared, room)
+        let then = self.book.at(self.book.moment());
+        recall::choose(&then, &self.shared, room)
     }
 
     fn bar(&self, text: &str) -> Option<Trouble> {
@@ -227,7 +313,7 @@ impl Play {
         if heard.text.is_empty() && heard.wishes.is_empty() {
             return false;
         }
-        self.stop();
+        self.stop_at(Desk::Story);
         self.older.clear();
         self.obey(&heard.wishes);
         if heard.text.is_empty() {
@@ -330,7 +416,7 @@ impl Play {
         let wishes = last.filter(|_| is_open).map(|piece| piece.wishes.clone());
         let wishes = wishes.unwrap_or_default().into_iter();
         let wish = Some(short(wish, WISH)).filter(|wish| !wish.is_empty());
-        self.stop();
+        self.stop_at(Desk::Story);
         self.older.clear();
         self.begin_round(wishes.chain(wish).collect());
     }
@@ -409,18 +495,21 @@ impl Play {
         if self.number != number || self.now.is_none() {
             return;
         }
+        let desk = self.desk_now();
+        let is_keeping = matches!(self.now, Some(Work::Keep));
         self.now = None;
-        if let Some(start) = self.start.take() {
-            start.finish(&serde_json::Value::Null, &mut self.book);
-            self.touch(Change::Quiet);
-        }
-        if self.is_busy() {
-            self.stop();
-            self.trouble = Some(if is_declined {
-                Trouble::Declined
-            } else {
-                Trouble::Silent
-            });
+        match desk {
+            _ if is_keeping => self.propose(&serde_json::Value::Null),
+            Some(desk) => {
+                self.end_start();
+                self.stop_at(desk);
+                self.trouble = Some(if is_declined {
+                    Trouble::Declined
+                } else {
+                    Trouble::Silent
+                });
+            }
+            None => {}
         }
         self.is_resting = true;
     }

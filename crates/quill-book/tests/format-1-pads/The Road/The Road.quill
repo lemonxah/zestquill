@@ -1,0 +1,60 @@
+format = 1
+key = "the-road"
+title = "The Road"
+subtitle = ""
+author = "A. Writer"
+language = ""
+made = 0
+changed = 0
+words = 4
+last = "Jem walks."
+is_archived = false
+is_adult = false
+is_private = false
+has_open_secrets = false
+dress = ""
+goal = 0
+now = 1
+sections = []
+uses = []
+
+[way]
+mode = "play"
+is_script = false
+turns = "middle"
+
+[writers]
+book = ""
+chats = ""
+memory = ""
+
+[voices]
+writer = ""
+hers = ""
+
+[genre]
+main = ""
+more = []
+light = "middle"
+pace = "middle"
+detail = "middle"
+audience = "adults"
+
+[matter]
+series = ""
+isbn = ""
+publisher = ""
+year = ""
+cover = ""
+copyright = ""
+dedication = ""
+epigraph = ""
+about = ""
+
+[[chapters]]
+id = 1
+title = "North"
+file = "01-north.md"
+is_plain = false
+is_out = false
+is_proposed = false

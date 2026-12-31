@@ -14,8 +14,7 @@ pub use popups::found_row;
 
 use crate::app::project::Project;
 use crate::app::{App, Message};
-use crate::kit::{Element, carry, filled, grip};
-use crate::play;
+use crate::kit::{Element, Panel, carry, filled, grip};
 use iced::widget::{column, container, opaque, row, space, stack};
 use iced::{Fill, Length, Size, window};
 
@@ -35,7 +34,7 @@ impl App {
             return self.framed(self.home, self.start_page());
         };
         if self.is_bare {
-            return self.framed(self.home, self.page(project));
+            return self.framed(self.home, self.writing(project));
         }
         let mut parts = row![self.bar(project)];
         if self.settings.list.is_open {
@@ -45,7 +44,7 @@ impl App {
                 .width(width)
                 .height(Fill)
                 .style(move |_| filled(style.sidebar));
-            let edge = grip(style, width, false, Message::ListWidth);
+            let edge = grip(style, width, Panel::Left, Message::ListWidth);
             parts = parts.push(list).push(edge);
         }
         let middle = column![
@@ -57,12 +56,12 @@ impl App {
         let (is_card, is_play) = (self.is_card_open(), self.is_play_shown());
         let is_left = self.desk().is_play_left;
         let play = (is_play && is_left).then(|| {
-            let width = self.settings.play_width;
+            let width = self.settings.play_width.max(self.play_least());
             let play = self.docked(PLAY, width, self.play_docked(project, width));
-            row![play, grip(style, width, false, Message::PlayWidth)]
+            row![play, grip(style, width, Panel::Left, Message::PlayWidth)]
         });
         let side = (is_card || is_play && !is_left).then(|| {
-            let least = if is_card { 0.0 } else { play::LEAST };
+            let least = if is_card { 0.0 } else { self.play_least() };
             let width = self.settings.side.width.max(least);
             let side = if is_card {
                 self.side(project)
@@ -70,7 +69,7 @@ impl App {
                 self.play_docked(project, width)
             };
             let side = self.docked(SIDE, width, side);
-            row![grip(style, width, true, Message::SideWidth), side]
+            row![grip(style, width, Panel::Right, Message::SideWidth), side]
         });
         let parts = if self.is_narrow() && (play.is_some() || side.is_some()) {
             let (play, side) = (play.map(opaque), side.map(opaque));

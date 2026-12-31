@@ -1,12 +1,12 @@
 use super::{Change, Play, Trouble, Work};
 use crate::ask::Question;
-use quill_book::book::{Book, By, Owner};
+use quill_book::book::By;
 use quill_book::chance::Chance;
 use quill_book::chats::Desk;
 use std::collections::VecDeque;
 
 pub(super) struct Again {
-    desk: Desk,
+    pub(super) desk: Desk,
     left: VecDeque<u32>,
     all: usize,
     wish: String,
@@ -29,11 +29,15 @@ impl Play {
         let leaf = self.book.leaf(desk).iter();
         let chosen = leaf.filter(|piece| piece.by == By::Mate && ids.contains(&piece.id));
         let left: VecDeque<u32> = chosen.map(|piece| piece.id).collect();
-        if left.is_empty() {
+        if left.is_empty() || self.again.is_some() || self.is_busy_at(desk) {
             return false;
         }
-        self.stop();
-        self.touch(Change::Step);
+        self.stop_idle();
+        self.touch(if desk == Desk::Story {
+            Change::Step
+        } else {
+            Change::Quiet
+        });
         self.again = Some(Box::new(Again {
             desk,
             all: left.len(),
@@ -64,32 +68,11 @@ impl Play {
         Some((again.desk, now, again.all - again.left.len() + 1, again.all))
     }
 
-    fn before(&self, id: u32) -> Option<Book> {
-        let mut book = self.book.clone();
-        book.chats.clear();
-        let place = book.place_of(id)?;
-        book.go_to(book.pieces[place].chapter);
-        let place = book.place_of(id)?;
-        let kept = self.book.kept.iter().find(|(known, _)| *known == id);
-        if let Some((_, stage)) = kept {
-            book.stage = stage.clone();
-        } else if place > 0 {
-            let here = book.pieces[place - 1].here.clone();
-            for card in &mut book.stage.cast {
-                card.is_here = here.contains(&card.name) || card.owner == Owner::Writer;
-            }
-        }
-        book.pieces.truncate(place);
-        book.kept.clear();
-        let count = book.range(book.now).len();
-        book.cut_sums(book.now, count);
-        Some(book)
-    }
-
     fn scratch(&mut self, id: u32, wish: &str) -> Option<Box<Play>> {
         let piece = self.book.pieces.get(self.book.place_of(id)?)?.clone();
         let chance = Chance::from(self.chance.number());
-        let mut play = Self::new(self.before(id)?, self.way, chance);
+        let before = self.book.at(self.book.moment_before(id)?).into_owned();
+        let mut play = Self::new(before, self.way, chance);
         play.shared.clone_from(&self.shared);
         play.older = vec![piece.text.clone()];
         let wishes = piece.wishes.iter().cloned();
@@ -191,6 +174,7 @@ impl Play {
                 if let Some(piece) = self.book.leaf_mut(desk, id) {
                     piece.is_asking = !piece.add_take(text);
                 }
+                self.touch(Change::Quiet);
             }
         }
         self.fresh = Some(id);
@@ -204,7 +188,9 @@ impl Play {
     }
 
     pub fn choose(&mut self, desk: Desk, id: u32, take: usize) {
-        self.touch(Change::Step);
+        if desk == Desk::Story {
+            self.touch(Change::Step);
+        }
         let choose = |piece: &mut quill_book::book::Piece| {
             piece.is_asking = false;
             if take < piece.takes.len() {

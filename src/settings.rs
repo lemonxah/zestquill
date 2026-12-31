@@ -2,6 +2,7 @@ use crate::look::Shade;
 use iced::Size;
 use quill_book::files::write_whole;
 use quill_local::Mind;
+use quill_mate::Lengths;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,11 +31,40 @@ pub struct Beside {
     pub height: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Split {
+    #[default]
+    Whole,
+    Below,
+    Beside,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pads {
+    pub split: Split,
+    pub below: f32,
+    pub beside: f32,
+    pub is_own: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Slip {
+    pub id: u32,
+    pub is_open: bool,
+    pub place: Beside,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Desk {
     pub is_play_left: bool,
+    pub pad: u32,
+    pub has_pad: bool,
     pub play: Beside,
+    pub slips: Vec<Slip>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,7 +83,10 @@ pub struct Settings {
     pub is_large: bool,
     pub is_play: bool,
     pub play_width: f32,
+    pub is_talk: bool,
+    pub pads: Pads,
     pub mind: Option<Mind>,
+    pub answers: [usize; 3],
     pub list: Panel,
     pub side: Panel,
     pub desks: BTreeMap<String, Desk>,
@@ -75,7 +108,10 @@ impl Default for Settings {
             is_large: false,
             is_play: true,
             play_width: 360.0,
+            is_talk: false,
+            pads: Pads::default(),
             mind: None,
+            answers: Lengths::default().words(),
             list: Panel {
                 width: 250.0,
                 is_open: true,
@@ -85,6 +121,23 @@ impl Default for Settings {
                 is_open: false,
             },
             desks: BTreeMap::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn lengths(&self) -> Lengths {
+        Lengths::new(self.answers)
+    }
+}
+
+impl Default for Pads {
+    fn default() -> Self {
+        Self {
+            split: Split::Whole,
+            below: 0.6,
+            beside: 0.5,
+            is_own: false,
         }
     }
 }
@@ -166,6 +219,8 @@ impl Settings {
         self.height = within(self.height, LEAST_HEIGHT, 6000.0, 800.0);
         self.list.width = within(self.list.width, 200.0, 460.0, 250.0);
         self.side.width = within(self.side.width, 260.0, 620.0, 330.0);
+        self.pads.below = within(self.pads.below, 0.2, 0.85, 0.6);
+        self.pads.beside = within(self.pads.beside, 0.2, 0.85, 0.5);
         self.play_width = within(self.play_width, 300.0, 760.0, 360.0);
         self
     }
@@ -203,6 +258,13 @@ mod tests {
         let desk = settings.desks.entry("a.book-1".into()).or_default();
         desk.play.is_own = true;
         desk.play.set_size(Size::new(500.0, 900.0));
+        (desk.pad, desk.has_pad) = (12, true);
+        desk.slips = vec![Slip {
+            id: 14,
+            is_open: true,
+            place: desk.play,
+        }];
+        settings.pads.split = Split::Beside;
         settings.write(&dirs).unwrap();
         assert_eq!(Settings::read(&dirs), settings);
         std::fs::write(&dirs.settings, "width = nan\ntext_size = 900.0").unwrap();

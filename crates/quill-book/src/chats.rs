@@ -91,6 +91,15 @@ impl Book {
         Some(id)
     }
 
+    pub fn take_from_chat(&mut self, chat: u32, id: u32) -> bool {
+        let Some(chat) = self.chat_mut(chat) else {
+            return false;
+        };
+        let count = chat.pieces.len();
+        chat.pieces.retain(|piece| piece.id != id);
+        count != chat.pieces.len()
+    }
+
     pub fn leaf(&self, desk: Desk) -> &[Arc<Piece>] {
         match desk {
             Desk::Story => &self.pieces,

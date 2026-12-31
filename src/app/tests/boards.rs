@@ -165,6 +165,7 @@ fn events_stand_in_the_order_of_the_story_and_of_the_book() {
     rig.with_people();
     rig.with_events();
     rig.tell(Message::Board(true));
+    rig.tell(Message::Lanes(crate::lanes::Act::Draw(false)));
     rig.show_both("times");
     rig.tell(Message::Choose(Chosen::Nothing));
     let names = order(rig.book());

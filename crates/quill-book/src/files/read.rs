@@ -1,6 +1,6 @@
 use super::disk::{self, trouble};
 use super::form::{More, loosely, parts, value};
-use super::lay::{EXPORT, Head, Rest, Row, Told, folder};
+use super::lay::{EXPORT, Head, Rest, Row, TIMELINE, Told, folder};
 use super::{ENDING, FORMAT, Files, Trouble, tree};
 use crate::book::{Book, By, Piece};
 use crate::cast::Card;
@@ -8,6 +8,7 @@ use crate::chapters::Chapter;
 use crate::chats::Chat;
 use crate::idea::Thought;
 use crate::notes::{Kind, Note};
+use crate::pads::Pad;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use toml::Table;
 
 const MOST_FILES: usize = 12_000;
-const READ: [&str; 9] = [
+const READ: [&str; 10] = [
     "",
     "chapters",
     "characters",
@@ -26,6 +27,7 @@ const READ: [&str; 9] = [
     "notes",
     "chats",
     "genres",
+    "pads",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -495,6 +497,21 @@ fn chats(reader: &mut Reader, book: &mut Book) {
     book.chats.sort_by_key(|chat| chat.id);
 }
 
+fn pads(reader: &mut Reader, book: &mut Book) {
+    for path in reader.paths("pads") {
+        let Some(leaf) = reader.page::<Pad>(&path) else {
+            continue;
+        };
+        let mut pad = leaf.head;
+        if pad.name.is_empty() {
+            pad.name = stem(&path);
+        }
+        (pad.text, pad.more) = (leaf.body, leaf.more);
+        book.next = book.next.max(pad.id);
+        book.pads.push(pad);
+    }
+}
+
 fn small(reader: &mut Reader, book: &mut Book) {
     if let Some(leaf) = reader.page("idea.md").filter(|leaf| leaf.has_head) {
         book.idea = leaf.head;
@@ -514,6 +531,7 @@ fn small(reader: &mut Reader, book: &mut Book) {
     }
     book.remarks = reader.json("notes/remarks.json").unwrap_or_default();
     book.export = reader.json(EXPORT).unwrap_or_default();
+    book.branches = reader.json(TIMELINE).unwrap_or_default();
     for path in reader.paths("genres") {
         let own = path.trim_start_matches("genres/").trim_end_matches(".md");
         let names = crate::genre::GUIDES.iter().map(|(name, _)| *name);
@@ -588,6 +606,7 @@ pub fn built(files: &Files, name: &str) -> Result<Built, Trouble> {
     cards(&mut reader, &std::mem::take(&mut rest.cast), book);
     notes(&mut reader, &std::mem::take(&mut rest.notes), book);
     chats(&mut reader, book);
+    pads(&mut reader, book);
     chapters(&mut reader, &head, &rows, &mut built);
     built.book.more = more;
     fill(&mut built.book, head, rest, name);

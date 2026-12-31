@@ -1,10 +1,12 @@
 use crate::book::{Book, Chat, Piece};
+use crate::branches::Branches;
 use crate::cast::Stage;
 use crate::chapters::Chapter;
 use crate::files::Loose;
 use crate::front::Matter;
 use crate::idea::{Idea, Thought};
 use crate::notes::Note;
+use crate::pads::{Pad, Tie};
 use crate::points::Point;
 use crate::remarks::Remark;
 use std::collections::BTreeSet;
@@ -18,11 +20,11 @@ const PAUSE: Duration = Duration::from_secs(2);
 struct Step {
     pieces: Vec<Arc<Piece>>,
     chapters: Vec<Chapter>,
-    chats: Vec<Chat>,
     points: Vec<Point>,
     thoughts: Vec<Thought>,
     idea: Idea,
     remarks: Vec<Remark>,
+    ties: Vec<Tie>,
     now: u32,
 }
 
@@ -34,6 +36,7 @@ struct Things {
     names: [String; 3],
     matter: Matter,
     export: Loose,
+    branches: Branches,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +44,10 @@ enum Kept {
     Text(Box<Step>),
     Things(Things),
     All(Box<Step>, Things),
+    Whole(Box<Step>, Things, Vec<Chat>),
+    Chat(u32, Option<Box<Chat>>),
+    Leaf(u32, u32, Option<Arc<Piece>>),
+    Pad(u32, Option<Box<Pad>>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -60,6 +67,7 @@ impl Things {
             names: [&book.subtitle, &book.author, &book.language].map(String::clone),
             matter: book.matter.clone(),
             export: book.export.clone(),
+            branches: book.branches.clone(),
         }
     }
 
@@ -67,6 +75,7 @@ impl Things {
         (book.stage, book.notes, book.sections) = (self.stage, self.notes, self.sections);
         [book.subtitle, book.author, book.language] = self.names;
         (book.matter, book.export) = (self.matter, self.export);
+        book.branches = self.branches;
     }
 }
 
@@ -76,6 +85,13 @@ impl Kept {
             Self::Text(_) => Self::Text(Box::new(Step::of(book))),
             Self::Things(_) => Self::Things(Things::of(book)),
             Self::All(..) => Self::All(Box::new(Step::of(book)), Things::of(book)),
+            Self::Whole(..) => {
+                let chats = book.chats.clone();
+                Self::Whole(Box::new(Step::of(book)), Things::of(book), chats)
+            }
+            Self::Chat(id, _) => Self::Chat(*id, book.chat(*id).cloned().map(Box::new)),
+            Self::Leaf(chat, id, _) => Self::Leaf(*chat, *id, leaf(book, *chat, *id)),
+            Self::Pad(id, _) => Self::Pad(*id, book.pad(*id).cloned().map(Box::new)),
         }
     }
 
@@ -87,8 +103,42 @@ impl Kept {
                 step.put(book);
                 things.put(book);
             }
+            Self::Whole(step, things, chats) => {
+                step.put(book);
+                things.put(book);
+                book.chats = chats;
+            }
+            Self::Chat(id, chat) => {
+                book.remove_chat(id);
+                if let Some(chat) = chat {
+                    let place = book.chats.partition_point(|known| known.id < id);
+                    book.chats.insert(place, *chat);
+                }
+            }
+            Self::Leaf(chat, id, piece) => {
+                if let Some(chat) = book.chat_mut(chat) {
+                    chat.pieces.retain(|known| known.id != id);
+                    let place = chat.pieces.partition_point(|known| known.id < id);
+                    piece
+                        .into_iter()
+                        .for_each(|piece| chat.pieces.insert(place, piece));
+                }
+            }
+            Self::Pad(id, pad) => {
+                book.drop_pad(id);
+                if let Some(pad) = pad {
+                    let place = book.pads.partition_point(|own| own.id < id);
+                    book.pads.insert(place, *pad);
+                }
+                book.find_pads();
+            }
         }
     }
+}
+
+fn leaf(book: &Book, chat: u32, id: u32) -> Option<Arc<Piece>> {
+    let pieces = &book.chat(chat)?.pieces;
+    pieces.iter().find(|piece| piece.id == id).cloned()
 }
 
 impl Step {
@@ -100,16 +150,16 @@ impl Step {
         Self {
             pieces: book.pieces.clone(),
             chapters: chapters.collect(),
-            chats: book.chats.clone(),
             points: book.points.clone(),
             thoughts: book.thoughts.clone(),
             idea: book.idea.clone(),
             remarks: book.remarks.clone(),
+            ties: book.pad_ties(),
             now: book.now,
         }
     }
 
-    fn put(mut self, book: &mut Book) {
+    fn put(self, book: &mut Book) {
         let ids = |pieces: &[Arc<Piece>]| pieces.iter().map(|piece| piece.id).collect();
         let (old, new): (BTreeSet<u32>, BTreeSet<u32>) = (ids(&book.pieces), ids(&self.pieces));
         let gone: BTreeSet<u32> = old.difference(&new).copied().collect();
@@ -134,13 +184,6 @@ impl Step {
         book.now = self.now;
         (book.points, book.thoughts) = (self.points, self.thoughts);
         (book.idea, book.remarks) = (self.idea, self.remarks);
-        for chat in &mut self.chats {
-            let known = book.chats.iter().find(|known| known.id == chat.id);
-            if let Some(known) = known {
-                chat.draft.clone_from(&known.draft);
-            }
-        }
-        book.chats = self.chats;
         for id in book
             .chapters
             .iter()
@@ -154,10 +197,17 @@ impl Step {
         book.go_back(&gone);
         book.kept.retain(|(id, _)| new.contains(id));
         book.arrange();
+        book.tie_again(self.ties);
     }
 }
 
 impl Steps {
+    pub fn note_pad(&mut self, book: &Book, id: u32) {
+        (self.typed, self.filled) = (None, None);
+        let pad = book.pad(id).cloned().map(Box::new);
+        self.push(Kept::Pad(id, pad));
+    }
+
     pub fn note(&mut self, book: &Book) {
         (self.typed, self.filled) = (None, None);
         self.push(Kept::Text(Box::new(Step::of(book))));
@@ -171,6 +221,27 @@ impl Steps {
     pub fn note_all(&mut self, book: &Book) {
         (self.typed, self.filled) = (None, None);
         self.push(Kept::All(Box::new(Step::of(book)), Things::of(book)));
+    }
+
+    pub fn note_whole(&mut self, book: &Book) {
+        (self.typed, self.filled) = (None, None);
+        let chats = book.chats.clone();
+        self.push(Kept::Whole(
+            Box::new(Step::of(book)),
+            Things::of(book),
+            chats,
+        ));
+    }
+
+    pub fn note_chat(&mut self, book: &Book, id: u32) {
+        (self.typed, self.filled) = (None, None);
+        let chat = book.chat(id).cloned().map(Box::new);
+        self.push(Kept::Chat(id, chat));
+    }
+
+    pub fn note_leaf(&mut self, book: &Book, chat: u32, id: u32) {
+        (self.typed, self.filled) = (None, None);
+        self.push(Kept::Leaf(chat, id, leaf(book, chat, id)));
     }
 
     pub fn note_field(&mut self, book: &Book, field: &str, is_text: bool, now: Instant) {
@@ -210,6 +281,10 @@ impl Steps {
         !self.back.is_empty()
     }
 
+    pub fn is_talk_last(&self) -> bool {
+        matches!(self.back.last(), Some(Kept::Chat(..) | Kept::Leaf(..)))
+    }
+
     pub fn has_ahead(&self) -> bool {
         !self.ahead.is_empty()
     }
@@ -239,6 +314,7 @@ impl Steps {
 mod tests {
     use super::*;
     use crate::book::By;
+    use crate::chats::Desk;
     use crate::samples::book;
 
     fn told() -> Book {
@@ -329,6 +405,44 @@ mod tests {
         assert_eq!(book.stage.card("Mara").unwrap().who, "an innkeeper");
         steps.ahead(&mut book);
         assert!(book.pieces.last().unwrap().text.contains("Jem leaves."));
+    }
+
+    #[test]
+    fn a_side_chat_stays_as_it_is_when_the_text_is_undone() {
+        let mut book = told();
+        let mut steps = Steps::default();
+        let first = book.new_chat("One");
+        steps.note(&book);
+        book.add(By::Writer, "Rook comes in.", Vec::new());
+        let ask = book.say(first, By::Writer, "Who is Rook?").unwrap();
+        let said = book.say(first, By::Mate, "A captain.").unwrap();
+        let second = book.new_chat("Two");
+        steps.back(&mut book);
+        assert_eq!((book.pieces.len(), book.chats.len()), (2, 2));
+        steps.note_leaf(&book, first, ask);
+        book.take_from_chat(first, ask);
+        steps.note_leaf(&book, first, said);
+        let piece = book.leaf_mut(Desk::Chat(first), said).unwrap();
+        piece.change("A sailor.".into());
+        let later = book.say(first, By::Writer, "And now?").unwrap();
+        steps.note_chat(&book, first);
+        book.remove_chat(first);
+        assert_eq!(book.chats.len(), 1);
+        steps.back(&mut book);
+        assert_eq!((book.chats[0].id, book.chats[1].id), (first, second));
+        let told = |book: &Book| -> Vec<(u32, String)> {
+            let pieces = book.chat(first).unwrap().pieces.iter();
+            pieces.map(|piece| (piece.id, piece.text.clone())).collect()
+        };
+        steps.back(&mut book);
+        assert_eq!(told(&book)[0], (said, "A captain.".into()));
+        steps.back(&mut book);
+        let all: Vec<u32> = told(&book).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(all, [ask, said, later]);
+        steps.ahead(&mut book);
+        steps.ahead(&mut book);
+        assert_eq!(told(&book)[0], (said, "A sailor.".into()));
+        assert_eq!(told(&book).len(), 2);
     }
 
     #[test]

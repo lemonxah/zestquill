@@ -1,5 +1,6 @@
 use super::command::Command;
 use super::project::Project;
+use super::windows::What;
 use super::{App, FOUND, Line, Message, focus};
 use iced::Task;
 use iced::widget::{Id, operation};
@@ -18,7 +19,10 @@ pub enum Target {
     Note(u32),
     Point(u32),
     Thought(u32),
+    Pad(u32),
+    Text,
     Book(PathBuf, bool),
+    Lanes(crate::lanes::menu::Aim),
     Add,
 }
 
@@ -41,7 +45,9 @@ pub struct Seek {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Named {
     Chapter(u32),
+    Pad(u32),
     Book(PathBuf),
+    Chat(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +64,7 @@ pub enum Popup {
     Way,
     Minds,
     Again(Vec<u32>, String),
+    Entries,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,14 +91,14 @@ fn item(symbol: &'static str, name: &str, command: Command) -> Item {
 }
 
 impl Item {
-    fn only_if(mut self, is_possible: bool) -> Self {
+    pub fn only_if(mut self, is_possible: bool) -> Self {
         if !is_possible {
             self.message = None;
         }
         self
     }
 
-    fn last(mut self) -> Self {
+    pub fn last(mut self) -> Self {
         self.is_last = true;
         self
     }
@@ -193,6 +200,36 @@ fn of_thought(id: u32) -> Vec<Item> {
     ]
 }
 
+fn of_pad(project: &Project, id: u32) -> Vec<Item> {
+    let has_text = project.book.pad(id).is_some_and(|pad| !pad.is_empty());
+    let own = Item {
+        symbol: "app-window",
+        name: "Open in its own window".into(),
+        message: Some(Message::Beside(What::Pad(id), true)),
+        is_last: false,
+    };
+    vec![
+        item("square-pen", "Open", Command::OpenPad(id)),
+        own,
+        item("pencil", "Rename", Command::NamePad(id)),
+        item("book-down", "Put into the book", Command::PutPad(id)).only_if(has_text),
+        item("copy", "Copy the text", Command::CopyPad(id)).only_if(has_text),
+        item("eraser", "Empty", Command::EmptyPad(id)).only_if(has_text),
+        item("trash-2", "Delete", Command::RemovePad(id)).last(),
+    ]
+}
+
+fn of_text(project: &Project) -> Vec<Item> {
+    let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
+    vec![
+        pad("Scratch pad before this", false),
+        pad("Scratch pad after this", true),
+        item("copy", "Copy", Command::CopyText)
+            .only_if(project.page.has_selection())
+            .last(),
+    ]
+}
+
 fn of_book(path: &std::path::Path, is_archived: bool, is_open: bool) -> Vec<Item> {
     let archive = if is_archived {
         "Back from the archive"
@@ -226,12 +263,15 @@ impl App {
             Target::Chapter(id) => of_chapter(project, *id),
             Target::Point(id) => of_point(project, *id),
             Target::Thought(id) => of_thought(*id),
+            Target::Pad(id) => of_pad(project, *id),
+            Target::Text => of_text(project),
             Target::Card(name) => {
                 vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).last()]
             }
             Target::Note(id) => {
                 vec![item("trash-2", "Delete", Command::RemoveNote(*id)).last()]
             }
+            Target::Lanes(aim) => crate::lanes::menu::items(project, *aim),
             Target::Add | Target::Book(..) => Vec::new(),
         }
     }

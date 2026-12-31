@@ -1,9 +1,9 @@
-use super::{Change, Play, Work};
+use super::{Change, Play, Work, longer};
 use crate::asides::{self, Order};
 use crate::ask::{self, Form, Job, Question};
 use crate::seeds::{DAYS, SPEECHES};
-use crate::style::Style;
-use crate::{pick, prompts, recall};
+use crate::style::{LONGER, Style};
+use crate::{known, pick, prompts, recall};
 use quill_book::book::{By, Card, Chapter, Owner, Piece, prose};
 use quill_book::way::Mode;
 use quill_book::words::{count, plain};
@@ -131,7 +131,7 @@ impl Play {
         if self.round.is_some() {
             return self.round_work();
         }
-        if self.talk.is_some() {
+        if !self.talks.is_empty() {
             return Some(Work::Talk);
         }
         if self.keep.is_some() {
@@ -283,11 +283,12 @@ impl Play {
 
     pub(super) fn style(&self) -> Style {
         let mut style = Style::of(&self.book);
+        style.length = self.way.lengths.of(self.book.way.turns);
         let wishes = self.round.as_ref().map(|round| round.turn.wishes.join(" "));
         let wishes = plain(&wishes.unwrap_or_default());
         let has = |word: &str| wishes.iter().any(|known| known == word);
         if has("longer") || has("long") {
-            style.length = (style.length * 2).max(80);
+            style.length = (style.length * 2).max(LONGER);
         } else if has("shorter") || has("short") {
             style.length = (style.length / 2).max(12);
         }
@@ -299,29 +300,47 @@ impl Play {
     }
 
     fn telling(&mut self) -> Option<Question> {
-        self.used = self.memory();
         let round = self.round.as_ref()?;
-        let book = &self.book;
+        let then = self.book.at(self.book.moment());
+        let book = then.as_ref();
+        let used = self.memory();
         let style = self.style();
-        let memory = recall::told(&self.used);
-        let mut turns = prompts::turns(book.latest());
+        let (first, part) = (
+            longer::part(style, 0),
+            longer::part(style, round.told.count()),
+        );
+        let more = round.told.is_begun().then(|| {
+            let is_last = longer::is_last(style, round.told.count());
+            prompts::more(book, &part.wish(), is_last, &round.faults)
+        });
+        let faults: &[_] = if more.is_some() { &[] } else { &round.faults };
+        let memory = recall::told(&used);
+        let wish = first.wish();
+        let stage = prompts::stage(book, &round.turn, &memory, &wish, faults, &self.older);
+        let mut turns = prompts::turns(&book.pieces[known::window(book)..]);
         let last = turns.pop_if(|(side, _)| *side == ask::Side::Asks);
-        let stage = prompts::stage(book, &round.turn, &round.faults, &self.older);
-        let words = last.map_or(stage.clone(), |(_, text)| format!("{text}\n\n{stage}"));
+        let mut words = last.map_or(stage.clone(), |(_, text)| format!("{text}\n\n{stage}"));
+        if let Some(more) = more {
+            turns.push((ask::Side::Asks, words));
+            turns.push((ask::Side::Answers, round.told.end().to_owned()));
+            words = more;
+        }
         let is_again = round.tries > 0 || !self.older.is_empty();
-        Some(Question {
+        let question = Question {
             number: self.number,
             job: Job::Tell,
             system: if self.is_help() {
-                prompts::passage(book, style, &memory)
+                prompts::passage(book, style)
             } else {
-                prompts::tell(book, &round.turn, style, book.is_adult, &memory)
+                prompts::tell(book, style, book.is_adult)
             },
             turns,
             words,
             form: None,
-            length: u32::try_from(style.most() * TOKENS + 40).unwrap_or(600),
+            length: u32::try_from(part.most() * TOKENS + 40).unwrap_or(600),
             heat: if is_again { HOTTER } else { HEAT },
-        })
+        };
+        self.used = used;
+        Some(question)
     }
 }

@@ -5,28 +5,35 @@ use iced::{Color, Element, Event, Length, Rectangle, Size};
 
 const WIDE: f32 = 7.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Left,
+    Right,
+    Below,
+}
+
 pub struct Grip<'a, Message> {
     style: Style,
     value: f32,
-    is_right: bool,
+    panel: Panel,
     on_drag: Box<dyn Fn(f32) -> Message + 'a>,
 }
 
 #[derive(Default)]
 struct State {
-    held: Option<(f32, f32)>,
+    held: Option<(iced::Point, f32)>,
 }
 
 pub fn grip<'a, Message: 'a>(
     style: Style,
     value: f32,
-    is_right: bool,
+    panel: Panel,
     on_drag: impl Fn(f32) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(Grip {
         style,
         value,
-        is_right,
+        panel,
         on_drag: Box::new(on_drag),
     })
 }
@@ -41,7 +48,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(WIDE), Length::Fill)
+        match self.panel {
+            Panel::Below => Size::new(Length::Fill, Length::Fixed(WIDE)),
+            _ => Size::new(Length::Fixed(WIDE), Length::Fill),
+        }
     }
 
     fn layout(
@@ -50,7 +60,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
         _renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::Node::new(Size::new(WIDE, limits.max().height))
+        let most = limits.max();
+        layout::Node::new(match self.panel {
+            Panel::Below => Size::new(most.width, WIDE),
+            _ => Size::new(WIDE, most.height),
+        })
     }
 
     fn update(
@@ -70,17 +84,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
                 if let Some(point) = cursor.position()
                     && cursor.is_over(layout.bounds())
                 {
-                    state.held = Some((point.x, self.value));
+                    state.held = Some((point, self.value));
                     shell.capture_event();
                 }
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => state.held = None,
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Some((from, value)) = state.held {
-                    let by = if self.is_right {
-                        from - position.x
-                    } else {
-                        position.x - from
+                    let by = match self.panel {
+                        Panel::Left => position.x - from.x,
+                        Panel::Right => from.x - position.x,
+                        Panel::Below => from.y - position.y,
                     };
                     shell.publish((self.on_drag)(value + by));
                     shell.capture_event();
@@ -100,7 +114,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
     ) -> mouse::Interaction {
         let is_held = tree.state.downcast_ref::<State>().held.is_some();
         if is_held || cursor.is_over(layout.bounds()) {
-            mouse::Interaction::ResizingHorizontally
+            match self.panel {
+                Panel::Below => mouse::Interaction::ResizingVertically,
+                _ => mouse::Interaction::ResizingHorizontally,
+            }
         } else {
             mouse::Interaction::default()
         }
@@ -127,14 +144,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
             },
             ground,
         );
-        let edge = Rectangle {
-            x: if self.is_right {
-                bounds.x
-            } else {
-                bounds.x + bounds.width - 1.0
+        let edge = match self.panel {
+            Panel::Left => Rectangle {
+                x: bounds.x + bounds.width - 1.0,
+                width: 1.0,
+                ..bounds
             },
-            width: 1.0,
-            ..bounds
+            Panel::Right => Rectangle {
+                width: 1.0,
+                ..bounds
+            },
+            Panel::Below => Rectangle {
+                height: 1.0,
+                ..bounds
+            },
         };
         let colour = if is_lit {
             fade(self.style.accent, 0.8)

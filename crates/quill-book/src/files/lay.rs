@@ -17,6 +17,7 @@ use toml::{Table, Value};
 const LAST: usize = 160;
 
 pub const EXPORT: &str = "export.json";
+pub const TIMELINE: &str = "timeline.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -265,6 +266,9 @@ pub fn render(book: &Book, name: &str) -> Files {
     if !book.export.is_empty() {
         files.insert(EXPORT.into(), json(&book.export));
     }
+    if !book.branches.is_empty() {
+        files.insert(TIMELINE.into(), json(&book.branches));
+    }
     if !book.points.is_empty() {
         files.insert(
             "outline.md".into(),
@@ -308,6 +312,10 @@ pub fn render(book: &Book, name: &str) -> Files {
             &format!("note-{}", note.id),
         );
         files.insert(path, page(note, &note.more, &note.page).into_bytes());
+    }
+    for pad in &book.pads {
+        let path = free(&files, "pads", &pad.name, &format!("pad-{}", pad.id));
+        files.insert(path, page(pad, &pad.more, &pad.text).into_bytes());
     }
     for own in &book.chats {
         let path = format!("chats/{:03}-{}.md", own.id, slug(&own.title));

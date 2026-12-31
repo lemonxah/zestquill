@@ -294,6 +294,7 @@ impl Book {
     pub fn drop_note(&mut self, id: u32) {
         self.remove_note(id);
         self.each_point(|point| point.lines.retain(|own| *own != id));
+        self.branches.forget(id);
     }
 
     fn each_point(&mut self, mut change: impl FnMut(&mut Point)) {

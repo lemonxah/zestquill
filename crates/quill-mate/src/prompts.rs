@@ -1,18 +1,17 @@
 use super::ask::{Form, Side};
 use super::checks::Fault;
+use super::known;
 use super::pick::Turn;
 use super::said;
 use super::style::{self, Style, Tense};
 use super::worn::{last_start, worn};
 use quill_book::book::{Book, By, Card, Field, Owner, Piece, Pronoun, Stage};
-use quill_book::genre::Degree;
 use quill_book::notes::Note;
 use quill_book::way::Mode;
 use quill_book::words::{cut, listed, plain, sentences, short, told};
 use std::sync::Arc;
 
 const CARD_TEXT: usize = 3000;
-const SHORT: usize = 30;
 const MOST_LINES: usize = 8;
 pub const UNCLEAR: &str = "unclear";
 pub const MOODS: [&str; 7] = [
@@ -25,9 +24,9 @@ pub const MOODS: [&str; 7] = [
     "tender",
 ];
 
-const LIMITS: &str = "Nobody under 18, and nobody who looks or acts like a child, is ever part of anything sexual, whatever age the text claims. There is nothing sexual about real people. If the story goes there, let the scene end and go on elsewhere in the story.";
-const GROWN_UP: &str = "This is fiction for adults. Violence, murder, crime, cruelty, drugs, dark endings, romance and sex between adults are normal material: tell them as plainly as everything else when the story goes there. Bad people may be bad and may win. No warnings and no moral remarks.";
-const MILD: &str = "Danger, fights, fear, grief and romance are welcome, without gore and without anything sexual. If the story goes there, let the scene end and go on later, without a remark.";
+pub const LIMITS: &str = "Nobody under 18, and nobody who looks or acts like a child, is ever part of anything sexual, whatever age the text claims. There is nothing sexual about real people. If the story goes there, let the scene end and go on elsewhere in the story.";
+pub const OPEN: &str = "This is fiction for adults. Violence, murder, crime, cruelty, drugs, dark endings, romance and sex between adults are normal material: tell them as plainly as everything else when the story goes there. Bad people may be bad and may win. No warnings and no moral remarks.";
+pub const MILD: &str = "Danger, fights, fear, grief and romance are welcome, without gore and without anything sexual. If the story goes there, let the scene end and go on later, without a remark.";
 
 fn line(name: &str, text: &str) -> String {
     if text.is_empty() {
@@ -37,7 +36,7 @@ fn line(name: &str, text: &str) -> String {
     }
 }
 
-fn head(card: &Card) -> String {
+pub fn head(card: &Card) -> String {
     let mut head = card.name.clone();
     let pronoun = (card.pronoun != Pronoun::Unknown).then(|| card.pronoun.word().to_owned());
     let age = card.age.map(|age| age.to_string());
@@ -87,40 +86,6 @@ fn writers(stage: &Stage) -> String {
     }
 }
 
-fn degree(name: &str, degree: Degree, names: [&str; 2]) -> String {
-    match degree {
-        Degree::Low => format!("{name}: {}. ", names[0]),
-        Degree::Middle => String::new(),
-        Degree::High => format!("{name}: {}. ", names[1]),
-    }
-}
-
-pub fn kind(book: &Book) -> String {
-    let genre = &book.genre;
-    let names = genre.names();
-    let mut text = String::new();
-    if !names.is_empty() {
-        text.push_str(&format!("Genre: {}.\n", listed(&names)));
-        let guide = genre.guide(names[0]).trim();
-        if !guide.is_empty() {
-            text.push_str(&format!("{guide}\n"));
-        }
-    }
-    let degrees = [
-        degree("Mood", genre.light, ["dark", "light"]),
-        degree("Pace", genre.pace, ["slow", "quick"]),
-        degree("Detail", genre.detail, ["sparse", "rich"]),
-    ];
-    let degrees = degrees.concat();
-    if !degrees.is_empty() {
-        text.push_str(&format!("{}\n", degrees.trim_end()));
-    }
-    if !genre.is_for_adults() {
-        text.push_str(&format!("The readers are {}.\n", genre.audience.name()));
-    }
-    text
-}
-
 fn scene(book: &Book, memory: &str) -> String {
     let mut text = memory.to_owned();
     let mut add = |name: &str, words: &str| {
@@ -163,93 +128,117 @@ fn way(style: Style, book: &Book) -> String {
     if !style.is_english {
         lines.push("Write in the language of the story, not in English.".into());
     }
-    let length = if style.length <= SHORT {
-        "Write one to three sentences.".to_owned()
-    } else {
-        format!(
-            "Write about {} words, not more than {}.",
-            style.length,
-            style.most()
-        )
-    };
-    lines.push(length);
+    lines.push(format!(
+        "Write {}, not more than {}.",
+        style.wish(),
+        style.most()
+    ));
     lines.join(" ")
 }
 
-pub fn passage(book: &Book, style: Style, memory: &str) -> String {
-    let limits = if book.is_adult { GROWN_UP } else { MILD };
-    let others = book.stage.here().filter(|card| card.owner != Owner::Writer);
-    let others: String = others.map(|card| format!("- {}\n", sheet(card))).collect();
-    let mut text = format!(
-        "You are the co-writer of a novel. The author decides, you write the next passage of the text and nothing else: no title, no remark, no brackets.\n\
-        Go on exactly where the last sentence ends, in the voice of the author. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak. Everybody knows only what they have seen or heard.\n\
-        {}\n\
-        {limits} {LIMITS}\n\n{}{}",
-        way(style, book),
-        kind(book),
-        scene(book, memory),
-    );
-    if !others.is_empty() {
-        text.push_str(&format!("Others who are there:\n{others}"));
+fn background(book: &Book) -> String {
+    let mut text = [
+        known::genre(book),
+        known::premise(book),
+        known::direction(book),
+        known::lasting(book, known::LASTING).0,
+        known::people(book, book.way.mode == Mode::Help),
+    ]
+    .concat();
+    let past = known::past(book);
+    if !past.is_empty() {
+        text.push_str(&format!("What happened before: {past}\n"));
     }
     text.trim_end().to_owned()
 }
 
-fn is_seen(book: &Book, card: &Card) -> bool {
+pub fn passage(book: &Book, style: Style) -> String {
+    let limits = if book.is_adult { OPEN } else { MILD };
+    format!(
+        "You are the co-writer of a novel. The author decides, you write the next passage of the text and nothing else: no title, no remark, no brackets.\n\
+        Go on exactly where the last sentence ends, in the voice of the author. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak. Everybody knows only what they have seen or heard. If somebody has to come or to be named, take one of the known people first.\n\
+        {}\n\
+        {limits} {LIMITS}\n\n{}",
+        way(style, book),
+        background(book),
+    )
+}
+
+pub fn is_seen(book: &Book, card: &Card) -> bool {
     let hers = book.latest().iter().filter(|piece| piece.by == By::Mate);
     let mut texts = hers.map(|piece| told(&piece.text));
     texts.any(|text| card.is_named(&plain(&text)))
 }
 
-fn acting(book: &Book, card: &Card) -> String {
-    let mut card = card.clone();
-    if is_seen(book, &card) {
-        card.look.clear();
-    }
-    format!("- {}\n", sheet(&card))
-}
-
-pub fn tell(book: &Book, turn: &Turn, style: Style, is_adult_on: bool, memory: &str) -> String {
+pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     let own = writers(&book.stage);
-    let limits = if is_adult_on { GROWN_UP } else { MILD };
-    let is_acting =
-        |card: &&Card| turn.speakers.contains(&card.name) && card.owner != Owner::Writer;
-    let cards: Vec<&Card> = book.stage.cast.iter().filter(is_acting).collect();
-    let sheets: String = cards.iter().map(|card| acting(book, card)).collect();
-    let is_silent =
-        |card: &&Card| card.owner != Owner::Writer && !turn.speakers.contains(&card.name);
-    let silent: Vec<String> = book.stage.here().filter(is_silent).map(head).collect();
-    let mine = book.stage.own().map(|card| card.name.as_str());
-    let mine = mine.or_else(|| cards.first().map(|card| card.name.as_str()));
-    let mine = mine.unwrap_or("the person who is there").to_owned();
-    let others = if cards.len() > 1 || book.stage.own().is_none() {
-        " and everybody else who is there"
-    } else {
+    let limits = if is_adult_on { OPEN } else { MILD };
+    let is_other = |card: &&Card| card.owner != Owner::Writer;
+    let mine = mine(book);
+    let is_alone = book
+        .stage
+        .here()
+        .filter(is_other)
+        .all(|card| card.name == mine);
+    let others = if is_alone {
         ""
+    } else {
+        " and everybody else who is there"
     };
-    let mut text = format!(
+    let (then, stop) = if style.is_long() {
+        (
+            format!(
+                "Then {mine} goes on out of what {mine} wants: several things that {mine} does and says, one after the other, told step by step with what is handled, seen and heard."
+            ),
+            format!(
+                "Do not stop after the first answer. {own} does nothing in between. Stop when the turn is as long as it should be, at a point where {own} can answer."
+            ),
+        )
+    } else {
+        (
+            format!("Then {mine} says or does one thing of an own will, out of what {mine} wants."),
+            format!("Stop as soon as {mine} has said or done something that {own} can answer."),
+        )
+    };
+    format!(
         "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
-        1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. Then {mine} says or does one thing of an own will, out of what {mine} wants.\n\
+        1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. {then}\n\
         2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}.\n\
-        3. Stay with those who are there and with what is there. No new people, no animals, no noises and no finds, unless the other writer brings them or asks for them.\n\
-        4. Stop as soon as {mine} has said or done something that {own} can answer. No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
+        3. Stay with those who are there and with what is there. No animals, no noises and no finds, unless the other writer brings them or asks for them. If somebody has to come or to be named, take one of the known people. A new name only if none of them fits.\n\
+        4. {stop} No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
         5. Plain, exact words. Let people speak, and let them say something: a fact, a price, a refusal, an offer, a question that matters. Leave out how a voice sounds, how eyes look, and breath that is held. Side characters stay short. Everybody knows only what they have seen or heard.\n\
         {}\n\
-        {limits} {LIMITS}\n\n{}{}",
+        {limits} {LIMITS}\n\n{}",
         way(style, book),
-        kind(book),
-        scene(book, memory),
-    );
-    if !sheets.is_empty() {
-        text.push_str(&format!("Those who may act now:\n{sheets}"));
-    }
-    if !silent.is_empty() {
-        text.push_str(&format!(
-            "Also there, quiet for now: {}\n",
-            silent.join("; ")
+        background(book),
+    )
+}
+
+fn acting(book: &Book, turn: &Turn) -> Vec<String> {
+    let is_acting =
+        |card: &&Card| turn.speakers.contains(&card.name) && card.owner != Owner::Writer;
+    let acting: Vec<&Card> = book.stage.cast.iter().filter(is_acting).collect();
+    let is_silent =
+        |card: &&Card| card.owner != Owner::Writer && !turn.speakers.contains(&card.name);
+    let silent = names(book.stage.here().filter(is_silent));
+    let mut lines = Vec::new();
+    if !acting.is_empty() && !silent.is_empty() {
+        lines.push(format!(
+            "Now {} may act. Quiet for now: {}.",
+            listed(&names(acting.iter().copied())),
+            listed(&silent)
         ));
     }
-    text.trim_end().to_owned()
+    let shared = acting.iter().filter(|card| card.owner == Owner::Shared);
+    let hiding = shared.filter(|card| !card.hides.is_empty());
+    lines.extend(hiding.map(|card| {
+        format!(
+            "{} hides this, nobody else knows it and it is never said openly: {}",
+            card.name,
+            known::ended(&known::brief(&card.hides, 25))
+        )
+    }));
+    lines
 }
 
 pub fn turns(pieces: &[Arc<Piece>]) -> Vec<(Side, String)> {
@@ -334,11 +323,49 @@ fn answered(book: &Book, turn: &Turn) -> Option<String> {
     }
 }
 
-pub fn stage(book: &Book, turn: &Turn, faults: &[Fault], older: &[String]) -> String {
+fn mine(book: &Book) -> String {
+    let is_other = |card: &&Card| card.owner != Owner::Writer;
+    let first = book.stage.here().find(is_other);
+    let mine = book.stage.own().or(first);
+    mine.map_or("the person who is there", |card| card.name.as_str())
+        .to_owned()
+}
+
+pub fn more(book: &Book, wish: &str, is_last: bool, faults: &[Fault]) -> String {
+    let mut lines: Vec<String> = faults.iter().map(|fault| fault.words().into()).collect();
+    if book.way.mode == Mode::Help {
+        lines.push("The passage is not finished yet. Go on directly behind your last sentence with what happens next, step by step.".into());
+    } else {
+        let (own, mine) = (writers(&book.stage), mine(book));
+        lines.push(format!("Your turn is not finished yet. Go on directly behind your last sentence: what {mine} does and says next, step by step, with what is handled, seen and heard. {own} does nothing and says nothing in it."));
+        if is_last {
+            lines.push(format!("End at a point where {own} can answer."));
+        }
+    }
+    lines.push("Tell something new and repeat nothing.".into());
+    lines.push(format!(
+        "Write the next part now, {wish}, only the text of the story."
+    ));
+    format!(
+        "NOTES FOR YOU, not a part of the story:\n{}",
+        lines.join("\n")
+    )
+}
+
+pub fn stage(
+    book: &Book,
+    turn: &Turn,
+    memory: &str,
+    wish: &str,
+    faults: &[Fault],
+    older: &[String],
+) -> String {
     let own = writers(&book.stage);
     let is_help = book.way.mode == Mode::Help;
-    let mut lines = Vec::new();
+    let mut lines = vec![known::place(book), memory.trim_end().to_owned()];
+    lines.retain(|line| !line.is_empty());
     if !is_help {
+        lines.extend(acting(book, turn));
         lines.extend(answered(book, turn));
     }
     if !turn.nudge.is_empty() {
@@ -392,7 +419,9 @@ pub fn stage(book: &Book, turn: &Turn, faults: &[Fault], older: &[String]) -> St
             lines.push(format!("Do not begin with \"{start}\" again."));
         }
     }
-    lines.push("Write the next piece now, only the text of the story.".into());
+    lines.push(format!(
+        "Write the next piece now, {wish}, only the text of the story."
+    ));
     format!(
         "NOTES FOR YOU, not a part of the story:\n{}",
         lines.join("\n")
@@ -566,36 +595,6 @@ pub fn shorten(known: &str, lines: &[&str]) -> (String, String, Form) {
     (system, words, form)
 }
 
-pub fn fellow(book: &Book, memory: &str) -> String {
-    let limits = if book.is_adult { GROWN_UP } else { MILD };
-    let people: Vec<String> = book.stage.cast.iter().map(head).collect();
-    let mut text = format!(
-        "You are a writer and plan a book together with its author. This is a talk beside the book: nothing that is said here gets into the text of the book. \
-        Speak like a colleague: plain, to the point, at most 150 words, in the language of the author, without headings and without praise. \
-        Bring own ideas that are exact and fit to the notes. If you are asked for ideas, give two or three that differ much from each other. \
-        If something does not fit to the notes, say so and say to which one. \
-        Ask one good question when the answer would change the book, else none.\n{limits} {LIMITS}\n\n"
-    );
-    if !book.title.is_empty() {
-        text.push_str(&format!("The book is called {}.\n", book.title));
-    }
-    if !people.is_empty() {
-        text.push_str(&format!("People of the book: {}.\n", people.join("; ")));
-    }
-    let past = book.past();
-    let last = book.pieces.last().map(|piece| short(&piece.text, 600));
-    if !past.is_empty() {
-        text.push_str(&format!("What has happened in the book: {past}\n"));
-    }
-    if let Some(last) = last {
-        text.push_str(&format!("The last lines of the book: {last}\n"));
-    }
-    if !memory.is_empty() {
-        text.push_str(&format!("Notes of the book:\n{memory}"));
-    }
-    text.trim_end().to_owned()
-}
-
 pub fn chat_title(text: &str) -> (String, String, Form) {
     let system = "You name a talk about a book, so that the author finds it again.".to_owned();
     let form = Form::default().text("title", "what the talk is about, two to four words");
@@ -679,6 +678,7 @@ pub fn field(card: &Card, field: Field, has_open_secrets: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quill_book::genre::Degree;
     use quill_book::samples::book;
 
     fn turn() -> Turn {
@@ -701,37 +701,44 @@ mod tests {
         let mut book = started("Jem opened the door. She waited.");
         book.way.turns = Degree::Low;
         let style = Style::of(&book);
-        let system = tell(&book, &turn(), style, false, "");
+        let system = tell(&book, style, false);
         assert!(system.contains("Never write what Jem does"));
         assert!(system.contains("past tense") && system.contains("one to three sentences"));
         assert!(system.contains("she has buried the owner"));
-        assert!(!system.contains("deserter") && system.contains("quiet for now: Tobin"));
-        assert!(
-            system.contains("You play Mara and everybody") || system.contains("You play Mara.")
-        );
+        assert!(!system.contains("deserter") && system.contains("- Tobin"));
+        assert!(system.contains("You play Mara and everybody"));
+        let notes = stage(&book, &turn(), "", "about 60 words", &[], &[]);
+        assert!(!notes.contains("deserter"));
+        assert!(notes.contains("Now Mara may act. Quiet for now: Tobin."));
+        let both = Turn {
+            speakers: vec!["Mara".into(), "Tobin".into()],
+            ..Turn::default()
+        };
+        let notes = stage(&book, &both, "", "about 60 words", &[], &[]);
+        assert!(notes.contains("Tobin hides this") && notes.contains("he is a deserter."));
     }
 
     #[test]
     fn the_switch_for_adults_reaches_the_instructions() {
         let book = started("Jem opens the door.");
         let style = Style::of(&book);
-        let [off, on] = [false, true].map(|is_on| tell(&book, &turn(), style, is_on, ""));
-        assert!(off.contains(MILD) && !off.contains(GROWN_UP));
-        assert!(on.contains(GROWN_UP) && !on.contains(MILD));
+        let [off, on] = [false, true].map(|is_on| tell(&book, style, is_on));
+        assert!(off.contains(MILD) && !off.contains(OPEN));
+        assert!(on.contains(OPEN) && !on.contains(MILD));
         assert!(off.contains(LIMITS) && on.contains(LIMITS));
     }
 
     #[test]
     fn the_view_and_the_form_of_the_writer_are_told() {
         let book = started("I push the door open and hold my breath.");
-        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        let system = tell(&book, Style::of(&book), false);
         assert!(system.contains("The \"I\" of the story is Jem"));
         let mut book = started("*opens the door* Who's there?");
         book.way.is_script = true;
-        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        let system = tell(&book, Style::of(&book), false);
         assert!(system.contains("between stars"));
         let book = started("Jem maak die deur oop en sy kry iets wat daar binne lê.");
-        let system = tell(&book, &turn(), Style::of(&book), false, "");
+        let system = tell(&book, Style::of(&book), false);
         assert!(system.contains("language of the story"));
     }
 
@@ -747,7 +754,7 @@ mod tests {
             speakers: vec!["Mara".into(), "Tobin".into()],
             ..Turn::default()
         };
-        let text = stage(&book, &turn, &[], &[]);
+        let text = stage(&book, &turn, "", "about 60 words", &[], &[]);
         assert!(text.contains("Tobin was not there and does not know this: Jem hid the knife"));
         assert!(!text.contains("Mara was not there"));
     }
@@ -759,13 +766,16 @@ mod tests {
             speakers: vec!["Tobin".into(), "Mara".into()],
             ..Turn::default()
         };
-        let text = stage(&book, &turn, &[], &[]);
+        let text = stage(&book, &turn, "", "about 60 words", &[], &[]);
         assert!(text.contains("like this?\" Tobin answers this before"));
         book.add(By::Writer, "\"Well?\" Jem waits.", Vec::new());
-        let text = stage(&book, &turn, &[], &[]);
+        let text = stage(&book, &turn, "", "about 60 words", &[], &[]);
         assert!(text.contains("\"Well?\" Tobin and Mara answer this"));
         book.add(By::Writer, "Jem opens the door.", Vec::new());
-        assert!(stage(&book, &turn, &[], &[]).contains("Jem did last: Jem opens the door."));
+        assert!(
+            stage(&book, &turn, "", "about 60 words", &[], &[])
+                .contains("Jem did last: Jem opens the door.")
+        );
     }
 
     #[test]
@@ -775,7 +785,14 @@ mod tests {
         let mut turn = turn();
         turn.wishes = vec!["more scary please".into()];
         turn.nudge = "The lamp goes out".into();
-        let text = stage(&book, &turn, &[Fault::Will], &["A goose.".into()]);
+        let text = stage(
+            &book,
+            &turn,
+            "",
+            "about 60 words",
+            &[Fault::Will],
+            &["A goose.".into()],
+        );
         for part in [
             "If it fits: The lamp goes out.",
             "asks for this, follow it without a word about it: more scary please",

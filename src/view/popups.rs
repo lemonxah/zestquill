@@ -88,6 +88,7 @@ impl App {
             Popup::Way => (self.way_sheet(), None),
             Popup::Minds => (self.minds_sheet(), None),
             Popup::Again(ids, wish) => (self.again_sheet(ids, wish), None),
+            Popup::Entries => (self.entries_sheet(), None),
             Popup::Versions(versions) => (self.versions_sheet(versions.as_deref()), None),
             Popup::Trash(folder, title) => (
                 self.trash_sheet(title, Command::Trash(folder.clone())),
@@ -123,6 +124,12 @@ impl App {
             }
             parts = parts.push(menu_item(style, item, height));
         }
+        let most = room.height - 12.0;
+        let parts: Element = if whole > most {
+            scroll(style, parts).height(most - 10.0).into()
+        } else {
+            parts.into()
+        };
         let card = container(parts)
             .padding(5)
             .width(width)
@@ -233,7 +240,9 @@ impl App {
         let style = self.style;
         let (own, hint) = match named {
             Named::Chapter(_) => ("Title of the chapter", "It may stay empty"),
+            Named::Pad(_) => ("Name of the scratch pad", ""),
             Named::Book(_) => ("Title of the book", ""),
+            Named::Chat(_) => ("Title of the side chat", ""),
         };
         let field = input(style, line_id(Line::Name), hint, text, |text| {
             Message::Type(Line::Name, text)

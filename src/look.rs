@@ -167,6 +167,9 @@ impl Style {
             hit: fade(self.mark, 0.2),
             found: fade(self.mark, 0.45),
             caret: self.mark,
+            flag: mix(self.background, self.mark, 0.18),
+            flag_on: mix(self.background, self.mark, 0.42),
+            size: (self.size * SMALL).round(),
         }
     }
 }

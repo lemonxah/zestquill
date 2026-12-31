@@ -11,7 +11,8 @@ use crate::kit::{
 use crate::view::list::face;
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, space};
-use iced::{Center, Fill, Right};
+use iced::{Center, Fill, Padding, Right};
+pub use quill_book::branches::is_event;
 use quill_book::words::short;
 use quill_book::{Kind, Note};
 
@@ -19,10 +20,7 @@ const WHEN: f32 = 120.0;
 const LINK: f32 = 120.0;
 const KNOWS: f32 = 80.0;
 const FACES: usize = 4;
-
-pub fn is_event(note: &Note) -> bool {
-    matches!(note.kind, Kind::Event | Kind::Minor | Kind::History) && note.over.is_none()
-}
+const HINT: f32 = 2.7;
 
 impl App {
     pub(super) fn timeline<'a>(&'a self, project: &'a Project) -> Element<'a> {
@@ -44,11 +42,22 @@ impl App {
             order("As it happened", false),
             order("As it is told", true),
             space().width(12),
+            self.drawn_or_list(project),
+        ];
+        let head = head.spacing(8).wrap().vertical_spacing(8);
+        let title = row![
+            title,
+            space().width(12),
             new("New main event", Kind::Event),
             new("New minor event", Kind::Minor),
         ];
-        let head = head.spacing(8).wrap().vertical_spacing(8);
-        let hint = if project.is_as_told {
+        let title = title.spacing(8).align_y(Center);
+        let title = title.wrap().vertical_spacing(8);
+        let is_drawn = project.is_drawn();
+        let hint = if is_drawn {
+            "Large marks are main events, hollow ones are planned, dashed lines are only ideas. \
+             Drag a mark to move it. A double click opens the chapter, a right click a menu."
+        } else if project.is_as_told {
             "The events below the chapter in which they come up. Drag an event to another \
              chapter."
         } else {
@@ -56,14 +65,22 @@ impl App {
              place."
         };
         let hint = small(style, hint).wrapping(Wrapping::WordOrGlyph);
+        let hint = container(hint).height(style.size * HINT).clip(true);
+        let top = column![title, hint, head].spacing(12);
+        let top = container(top)
+            .padding(Padding::from(28).bottom(14))
+            .width(Fill);
+        if is_drawn {
+            return column![top, self.drawn(project)].into();
+        }
         let rows = if project.is_as_told {
             self.as_told(project)
         } else {
             self.as_happened(project)
         };
-        let parts = column![title, hint, head, rows].spacing(12);
-        let parts = container(parts).padding([28, 28]).width(Fill);
-        scroll(style, parts).height(Fill).into()
+        let rows = container(rows).padding(Padding::from([0, 28]).bottom(28));
+        let rows = scroll(style, rows.width(Fill)).height(Fill);
+        column![top, rows].into()
     }
 
     fn events(project: &Project) -> impl Iterator<Item = &Note> {

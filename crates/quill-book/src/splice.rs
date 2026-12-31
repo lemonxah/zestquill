@@ -139,6 +139,7 @@ impl Book {
             return false;
         };
         self.carry_remarks(chapter, cut.from, cut.until, cut.new.len());
+        self.carry_pads(chapter, &old, new, &cut);
         let seen = self.seen(chapter);
         let last = seen.len().saturating_sub(1);
         let at = |point: usize| {

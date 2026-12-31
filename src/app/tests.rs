@@ -1,6 +1,9 @@
 mod boards;
 mod export;
+mod lanes;
+mod pads;
 mod play;
+mod talk;
 mod windows;
 
 use super::carry::{Goal, Thing};
@@ -745,6 +748,18 @@ fn a_book_of_a_hundred_thousand_words_stays_quick() {
         longest = longest.max(start.elapsed());
     }
     rig.show("long");
+    rig.follow(Command::NewPad);
+    rig.write(&chapter.repeat(2));
+    let mut longest_on_pad = Duration::ZERO;
+    for letter in "A line".chars() {
+        let start = Instant::now();
+        rig.act(Act::Put(letter.to_string()));
+        drop(rig.app.view());
+        longest_on_pad = longest_on_pad.max(start.elapsed());
+    }
+    let words = rig.book().pads[0].text.split_whitespace().count();
+    println!("a pad with {words} words, letter at most {longest_on_pad:?}");
+    assert!(longest_on_pad < Duration::from_millis(400));
     let start = Instant::now();
     rig.follow(Command::Seek);
     rig.tell(Message::Type(Line::Seek, "careful letters".into()));

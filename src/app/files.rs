@@ -136,6 +136,9 @@ impl App {
         let mut project = Project::new(book, folder, keeper);
         project.dress(self.settings.is_manuscript, self.settings.page_size);
         project.go_to_end();
+        let desk = self.desk_of(&project);
+        (project.pad, project.has_pad) = (desk.pad, desk.has_pad);
+        project.split = self.settings.pads.split;
         self.popup = None;
         self.partner.sit(&project);
         self.project.insert(project)
@@ -174,7 +177,10 @@ impl App {
 
     pub fn try_open(&mut self, path: &Path) -> Task<Message> {
         match self.open(path) {
-            Ok(()) => focus(PAGE),
+            Ok(()) => {
+                self.here = self.home;
+                focus(self.paper_in_use().id())
+            }
             Err(error) => {
                 self.tell(error.to_string(), None);
                 Task::none()
@@ -254,9 +260,21 @@ impl App {
                 }
                 focus(PAGE)
             }
+            Named::Pad(id) => {
+                if let Some(project) = &mut self.project {
+                    project.name_pad(id, &text);
+                }
+                focus(self.paper_in_use().id())
+            }
             Named::Book(folder) => {
                 self.rename(&folder, text);
                 Task::none()
+            }
+            Named::Chat(id) => {
+                if let Some(project) = &mut self.project {
+                    project.set(|book| book.name_chat(id, &text, true));
+                }
+                self.to_draft()
             }
         }
     }

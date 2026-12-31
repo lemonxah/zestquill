@@ -1,0 +1,30 @@
+{
+  "pieces": [
+    {
+      "id": 2,
+      "by": "writer",
+      "gap": "",
+      "text": "It snows.\n\nJem walks.",
+      "wishes": [],
+      "happened": "",
+      "here": [],
+      "mood": "",
+      "speakers": [],
+      "takes": [],
+      "take": 0,
+      "is_out": false,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    }
+  ],
+  "sums": [],
+  "tail": ""
+}

@@ -1,8 +1,10 @@
+use super::longer::Told;
 use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
 use crate::{prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
+use quill_book::chats::Desk;
 use quill_book::words::{count, short};
 use serde_json::Value;
 use std::sync::Arc;
@@ -127,7 +129,7 @@ impl Play {
         }
         let piece = self.book.take_back();
         self.returned = piece.map(|piece| piece.text.clone());
-        self.stop();
+        self.stop_at(Desk::Story);
         self.trouble = Some(Trouble::Young);
     }
 
@@ -146,8 +148,12 @@ impl Play {
         let Some(round) = &self.round else {
             return;
         };
+        if round.told.is_begun() {
+            self.hear_more(text);
+            return;
+        }
         if checks::is_refusal(text) {
-            self.stop();
+            self.stop_at(Desk::Story);
             self.trouble = Some(Trouble::Declined);
             return;
         }
@@ -156,12 +162,12 @@ impl Play {
         let text = checks::cleaned(text, &wanted);
         let faults = checks::faults(&text, &wanted);
         if faults.is_empty() {
-            self.accept(text);
+            self.take(text);
             return;
         }
         if round.tries + 1 < TRIES {
             match checks::rescued(&text, &wanted) {
-                Some(text) => self.accept(text),
+                Some(text) => self.take(text),
                 None => self.try_again(faults, text),
             }
             return;
@@ -169,7 +175,7 @@ impl Play {
         let mut found = [text, round.first.clone()].into_iter();
         let found = found.find_map(|text| checks::repaired(&text, &wanted));
         match found {
-            Some(text) => self.accept(text),
+            Some(text) => self.take(text),
             None => self.give_up(),
         }
     }
@@ -177,26 +183,27 @@ impl Play {
     pub fn end_here(&mut self, text: &str) {
         let is_telling = matches!(self.now, Some(Work::Tell));
         let Some(round) = self.round.as_ref().filter(|_| is_telling) else {
-            self.stop();
+            self.stop_at(Desk::Story);
             return;
         };
         let wanted = self.wanted(&round.turn.lent, true);
         let text = checks::whole(&checks::cleaned(text, &wanted));
         let is_fine = checks::faults(&text, &wanted).is_empty();
+        let told = Some(round.told.with("")).filter(|told| !told.is_empty());
         let text = if is_fine {
             Some(text)
         } else {
-            checks::rescued(&text, &wanted)
+            checks::rescued(&text, &wanted).or(told)
         };
         self.now = None;
         match text {
             Some(text) => self.accept(text),
-            None => self.stop(),
+            None => self.stop_at(Desk::Story),
         }
     }
 
     fn give_up(&mut self) {
-        self.stop();
+        self.stop_at(Desk::Story);
         self.trouble = Some(Trouble::Words);
     }
 
@@ -210,9 +217,10 @@ impl Play {
             return;
         }
         (round.faults, round.first) = (faults, first);
+        round.told = Told::default();
     }
 
-    fn accept(&mut self, text: String) {
+    pub(super) fn accept(&mut self, text: String) {
         if self.needs_judge(&text) {
             self.soon = Some(Work::Judge(Some(text)));
         } else {

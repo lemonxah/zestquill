@@ -119,7 +119,7 @@ fn the_window_of_the_role_play_knows_only_its_own_keys() {
     let text = rig.text(0);
     rig.write(" More.");
     assert_ne!(rig.text(0), text);
-    press(&mut rig, window, Message::Do(Command::Undo));
+    press(&mut rig, window, Message::Do(Command::Back));
     assert_eq!(rig.text(0), text);
     press(&mut rig, window, Message::Shut);
     assert!(rig.app.panes.is_empty() && rig.app.project.is_some());

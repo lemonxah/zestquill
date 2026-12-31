@@ -1,7 +1,7 @@
 use super::*;
 use crate::play::{DRAFT, FOOT, Message as Own, TURNS};
 use iced::widget::text_editor::{Action, Edit};
-use quill_book::{By, Degree, Mode, Owner};
+use quill_book::{By, Degree, Desk, Mode, Owner};
 use quill_local::{Mind, News as Heard, State};
 use quill_mate::{Job, Question};
 use serde_json::json;
@@ -42,7 +42,7 @@ impl Rig {
         self.tell(own(Own::Draft(Action::Edit(paste))));
     }
 
-    fn say(&mut self, text: &str) {
+    pub fn say(&mut self, text: &str) {
         self.draft(text);
         self.tell(own(Own::Enter));
     }
@@ -92,7 +92,7 @@ impl Rig {
         rig
     }
 
-    fn bounds(&self, id: &'static str) -> Rectangle {
+    pub fn bounds(&self, id: &'static str) -> Rectangle {
         let mut shown = self.simulator();
         shown.find(selector::id(id)).unwrap().bounds()
     }
@@ -177,7 +177,7 @@ fn the_turns_are_the_text_of_the_chapter_and_come_back_with_it() {
     rig.follow(Command::Open(folder));
     assert_eq!(rig.turns(), wanted);
     assert_eq!(rig.book().stage.cast, cast);
-    assert_eq!(rig.app.seat().draft.text(), "I look at the floor and");
+    assert_eq!(rig.app.seat().story.draft.text(), "I look at the floor and");
     rig.tell(own(Own::Press));
     let question = rig.until(Job::Tell);
     assert_eq!(question.turns.len(), 4);
@@ -190,12 +190,12 @@ fn undo_takes_the_turns_back_in_order_and_gives_her_words_back() {
     rig.answer(GOOSE);
     rig.say(HERS);
     rig.answer(RAIN);
-    assert!(rig.app.seat().draft.is_empty());
+    assert!(rig.app.seat().story.draft.is_empty());
     rig.follow(Command::Undo);
     assert_eq!(rig.turns().last().unwrap().1, HERS);
     rig.follow(Command::Undo);
     assert_eq!(rig.turns().last().unwrap().1, GOOSE);
-    assert_eq!(rig.app.seat().draft.text(), HERS);
+    assert_eq!(rig.app.seat().story.draft.text(), HERS);
     rig.follow(Command::Redo);
     rig.follow(Command::Redo);
     assert_eq!(rig.turns().last().unwrap().1, RAIN);
@@ -206,7 +206,7 @@ fn undo_takes_the_turns_back_in_order_and_gives_her_words_back() {
 fn a_stop_keeps_the_whole_sentences_that_were_there() {
     let mut rig = Rig::at_play();
     let question = rig.until(Job::Tell);
-    rig.app.seat().since = None;
+    rig.app.seat().story.since = None;
     rig.tell(own(Own::Press));
     assert_eq!(rig.turns().len(), 1);
     assert!(!rig.app.seat().is_busy());
@@ -219,7 +219,7 @@ fn a_stop_keeps_the_whole_sentences_that_were_there() {
                  at the door. She has";
     rig.app
         .play_heard(question.number, Heard::Piece(piece.into()));
-    rig.app.seat().since = None;
+    rig.app.seat().story.since = None;
     rig.tell(own(Own::Press));
     let text = "Mara does not look up. The knife goes through the bread as if there were nobody \
                 at the door.";
@@ -241,7 +241,7 @@ fn her_character_is_never_moved_by_an_answer() {
     let question = rig.until(Job::Tell);
     rig.app.play_heard(question.number, Heard::End(bad.into()));
     assert_eq!(rig.turns().len(), 1);
-    let trouble = rig.app.seat().trouble.clone();
+    let trouble = rig.app.seat().story.trouble.clone();
     assert!(trouble.is_some_and(|told| !told.is_empty()));
     rig.show("play-refused");
     rig.tell(own(Own::Press));
@@ -315,7 +315,7 @@ fn nothing_moves_while_an_answer_comes_in() {
     }
     rig.app.play_heard(question.number, Heard::End(RAIN.into()));
     assert_eq!((rig.frames(), rig.bounds(FOOT)), (frames.clone(), foot));
-    rig.app.seat().trouble = Some("The partner did not answer.".into());
+    rig.app.seat().story.trouble = Some("The partner did not answer.".into());
     assert_eq!((rig.frames(), rig.bounds(DRAFT)), (frames, field));
     let turns = rig.bounds(TURNS);
     assert!(turns.height > 100.0 && turns.y + turns.height <= foot.y + 1.0);
@@ -333,7 +333,7 @@ fn without_a_model_one_card_shows_the_way_to_it() {
     assert!(has(&rig, "There is no model on this computer yet"));
     rig.say(HERS);
     assert_eq!(rig.turns().len(), 2);
-    assert_eq!(rig.app.seat().draft.text(), HERS);
+    assert_eq!(rig.app.seat().story.draft.text(), HERS);
     let mut states = [State::Missing; Mind::ALL.len()];
     states[Mind::Nemo as usize] = State::Coming(41);
     rig.app.play_states(states, Some(16_000));
@@ -376,6 +376,7 @@ fn a_real_scene_goes_well() {
     let mut rig = Rig::new();
     rig.app.play_real(lender);
     rig.app.settings.mind = mind;
+    assert_eq!(rig.app.partner.mind(&rig.app.settings), mind);
     rig.make("Scene");
     if std::env::var("QUILL_SCRIPT").is_ok() {
         rig.tell(own(Own::Script(true)));
@@ -396,7 +397,7 @@ fn a_real_scene_goes_well() {
             while let Ok(message) = rig.news.try_recv() {
                 rig.tell(message);
             }
-            let stand = rig.app.seat().stand().unwrap_or_default();
+            let stand = rig.app.seat().stand(Desk::Story).unwrap_or_default();
             if stands.last().is_none_or(|(_, known)| *known != stand) {
                 stands.push((start.elapsed().as_millis(), stand));
             }
@@ -409,7 +410,7 @@ fn a_real_scene_goes_well() {
         let words = quill_book::words::count(text);
         say(&format!("[{by:?}, {words} words] {text}"));
         let all = start.elapsed().as_millis();
-        let trouble = rig.app.seat().trouble.clone();
+        let trouble = rig.app.seat().story.trouble.clone();
         say(&format!(
             "first {first:?} ms, all {all} ms, {stands:?} {trouble:?}"
         ));
@@ -424,4 +425,44 @@ fn a_real_scene_goes_well() {
     });
     let place = rig.book().stage.place.clone();
     say(&place);
+}
+
+#[test]
+fn what_short_medium_and_long_mean_is_set_by_the_writer() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.tell(own(Own::Way));
+    rig.tell(own(Own::Turns(Degree::High)));
+    rig.show("play-lengths");
+    let (before, texts) = (rig.frames(), rig.place_of("Adult stories"));
+    let words = |turns, text: &str| own(Own::Words(turns, text.into()));
+    rig.tell(words(Degree::High, "5"));
+    rig.show("play-lengths-wrong");
+    assert_eq!(rig.app.settings.answers, [30, 60, 140]);
+    assert_eq!(
+        (rig.frames(), rig.place_of("Adult stories")),
+        (before, texts)
+    );
+    rig.tell(words(Degree::High, "5x00"));
+    assert_eq!(rig.app.settings.answers, [30, 60, 500]);
+    assert_eq!(rig.place_of("Adult stories"), texts);
+    rig.show("play-lengths-own");
+    rig.tell(Message::Close);
+    rig.say("I sit down.");
+    let question = rig.until(Job::Tell);
+    assert!(question.words.contains("about 350 words in several"));
+    assert!(question.system.contains("Write about 500 words"));
+    rig.app.play_heard(question.number, Heard::End(RAIN.into()));
+    assert_eq!(rig.turns().len(), 3);
+    assert_eq!(rig.app.seat().shown_at(Desk::Story), RAIN);
+    let next = rig.until(Job::Tell);
+    assert_eq!(next.turns.last().unwrap().1, RAIN);
+    rig.app
+        .play_heard(next.number, Heard::Piece("Tobin gets up. ".into()));
+    let shown = rig.app.seat().shown_at(Desk::Story).to_owned();
+    assert_eq!(shown, format!("{RAIN}\n\nTobin gets up."));
+    rig.show("play-lengths-goes-on");
+    rig.tell(own(Own::Way));
+    rig.tell(own(Own::FirstWords));
+    assert_eq!(rig.app.settings.answers, [30, 60, 140]);
 }

@@ -1,30 +1,32 @@
 use crate::app::command::Command;
 use crate::app::fields::Chosen;
-use crate::app::popup::line_id;
-use crate::app::project::{Board, Project, Section};
+use crate::app::popup::Target;
+use crate::app::project::{Board, Finding, Project, Section};
 use crate::app::{App, Line, Message, PAGE, Told};
 use crate::kit::{
     Element, Look, clipped, filled, input, line, raised, small, symbol_button, text_button,
     upright, wrapped,
 };
-use crate::page::page;
+use crate::pads::Paper;
+use crate::page::{Page, page};
 use crate::view::list::number;
 use iced::widget::{Id, column, container, opaque, row, space, stack};
 use iced::{Bottom, Center, Fill};
-use quill_book::pages::Pick;
 
 const TOOL: f32 = 40.0;
 
 impl App {
-    pub(super) fn page<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    pub(crate) fn page<'a>(&'a self, project: &'a Project) -> Element<'a> {
         if project.page.is_empty() {
             return self.empty_book();
         }
         let paint = self.style.paint();
-        let shown = page(&project.page, Id::new(PAGE), paint, Message::Act);
+        let shown = page(&project.page, Id::new(PAGE), paint, Message::Act)
+            .on_menu(|at| Message::Menu(Target::Text, at))
+            .on_flag(|id| Message::Do(Command::OpenPad(id)));
         let mut layers = stack![iced::Element::new(shown)];
         if project.finding.is_open {
-            layers = layers.push(self.find_bar(project));
+            layers = layers.push(self.find_bar(&project.finding, &project.page, Paper::Page));
         }
         layers.into()
     }
@@ -36,7 +38,7 @@ impl App {
             Some(Board::Outline) => self.outline(project),
             Some(Board::Ties) => self.relationships(project),
             Some(Board::Times) => self.timeline(project),
-            None => self.page(project),
+            None => self.writing(project),
         };
         let mut layers = stack![container(content).width(Fill).height(Fill)];
         if let Some(question) = self.question(project) {
@@ -45,7 +47,7 @@ impl App {
         layers.into()
     }
 
-    fn tool<'a>(
+    pub(crate) fn tool<'a>(
         &self,
         name: &str,
         hint: &'a str,
@@ -61,9 +63,12 @@ impl App {
         let style = self.style;
         let is_book = project.is_page_shown();
         let has_card = project.chosen != Chosen::Nothing && !self.is_press_open();
-        let (has_back, has_ahead) = (project.has_back(), project.has_ahead());
-        let is_italic = is_book && project.page.is_picked(Pick::Italic);
-        let is_bold = is_book && project.page.is_picked(Pick::Bold);
+        let paper = project.pad_in_use().map_or(Paper::Page, Paper::Pad);
+        let (has_back, has_ahead) = (project.has_back_on(paper), project.has_ahead_on(paper));
+        let is_finding = match paper {
+            Paper::Page => project.finding.is_open,
+            Paper::Pad(id) => project.open(id).is_some_and(|own| own.finding.is_open),
+        };
         let is_plain = self.settings.is_manuscript;
         let divider = || container(upright(style)).padding([10, 4]);
         let title = self.way_button(project);
@@ -73,29 +78,15 @@ impl App {
         let tools = row![
             self.tool("panel-left", "List (F9)", list, Command::ListPanel, true),
             divider(),
-            self.tool("undo-2", "Undo (Ctrl+Z)", false, Command::Undo, has_back),
-            self.tool("redo-2", "Redo (Ctrl+Y)", false, Command::Redo, has_ahead),
+            self.tool("undo-2", "Undo (Ctrl+Z)", false, Command::Back, has_back),
+            self.tool("redo-2", "Redo (Ctrl+Y)", false, Command::Ahead, has_ahead),
             divider(),
-            self.tool(
-                "italic",
-                "Italics (Ctrl+E)",
-                is_italic,
-                Command::Italic,
-                is_book
-            ),
-            self.tool("bold", "Bold (Ctrl+B)", is_bold, Command::Bold, is_book),
-            self.tool(
-                "asterisk",
-                "Scene break (Ctrl+Enter)",
-                false,
-                Command::Scene,
-                is_book
-            ),
+            self.look_tools(project.page_of(paper), is_book),
             title,
             self.tool(
                 "search",
                 "Find in the text (Ctrl+F)",
-                project.finding.is_open,
+                is_finding,
                 Command::Find,
                 is_book
             ),
@@ -160,23 +151,31 @@ impl App {
         column![line(style), status].into()
     }
 
-    fn find_bar<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    pub(crate) fn find_bar<'a>(
+        &'a self,
+        finding: &'a Finding,
+        page: &'a Page,
+        paper: Paper,
+    ) -> Element<'a> {
         let style = self.style;
-        let finding = &project.finding;
-        let many = project.page.hits.len();
+        let many = page.hits.len();
         let count = match (finding.words.is_empty(), many) {
             (true, _) => String::new(),
             (false, 0) => "none".into(),
-            (false, many) => format!("{} of {}", project.page.hit + 1, number(many)),
+            (false, many) => format!("{} of {}", page.hit + 1, number(many)),
         };
         let has_hits = many > 0;
-        let words = input(style, line_id(Line::Find), "Find", &finding.words, |text| {
-            Message::Type(Line::Find, text)
-        })
+        let words = input(
+            style,
+            paper.line(Line::Find),
+            "Find",
+            &finding.words,
+            |text| Message::Type(Line::Find, text),
+        )
         .on_submit(Message::Do(Command::NextHit(false)));
         let new = input(
             style,
-            line_id(Line::New),
+            paper.line(Line::New),
             "Replace with",
             &finding.new,
             |text| Message::Type(Line::New, text),
@@ -279,7 +278,16 @@ impl App {
         let card = container(content)
             .padding([8, 14])
             .style(move |_| raised(style));
-        let place = container(opaque(card)).center_x(Fill).padding([44, 0]);
+        let has_foot = self
+            .project
+            .as_ref()
+            .is_some_and(|own| own.pad_shown().is_some());
+        let low = if has_foot || told.at != self.home {
+            96
+        } else {
+            44
+        };
+        let place = container(opaque(card)).center_x(Fill).padding([low, 0]);
         column![space().height(Fill), place].into()
     }
 }

@@ -71,6 +71,7 @@ impl Who {
     pub fn way(&self) -> Way {
         Way {
             is_large: self.is_hosted(),
+            ..Way::default()
         }
     }
 }

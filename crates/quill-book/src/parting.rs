@@ -76,6 +76,7 @@ impl Book {
             remark.chapter = new;
             (remark.from, remark.until) = (remark.from - at, remark.until - at);
         }
+        self.split_pads(id, at, new);
         self.settle_parts();
         Some(new)
     }
@@ -112,6 +113,7 @@ impl Book {
             remark.from += long + gap.len();
             remark.until += long + gap.len();
         }
+        self.join_pads(next, id, long + gap.len());
         self.link_points(next, id);
         if self.now == next {
             self.now = id;
@@ -125,6 +127,7 @@ impl Book {
         self.kept.clear();
         self.arrange();
         self.find_remarks();
+        self.find_pads();
     }
 }
 

@@ -49,7 +49,7 @@ fn dots<'a>(target: Target, colour: Color, height: f32) -> Element<'a> {
     spot(dots, true, move |at| Message::Menu(target.clone(), at))
 }
 
-fn with_menu<'a>(
+pub(crate) fn with_menu<'a>(
     style: Style,
     content: impl Into<Element<'a>>,
     target: Target,
@@ -87,7 +87,12 @@ pub fn face<'a>(style: Style, card: &Card, size: f32) -> Element<'a> {
         .into()
 }
 
-fn two_lines<'a>(style: Style, first: &str, second: &str, is_chosen: bool) -> Element<'a> {
+pub(crate) fn two_lines<'a>(
+    style: Style,
+    first: &str,
+    second: &str,
+    is_chosen: bool,
+) -> Element<'a> {
     let colour = if is_chosen {
         style.selection_text
     } else {
@@ -109,6 +114,7 @@ impl App {
     pub(super) fn list<'a>(&'a self, project: &'a Project) -> Element<'a> {
         match project.section {
             Section::Chapters => self.chapters(project),
+            Section::Pads => self.pads_list(project),
             Section::Idea => self.thoughts(project),
             Section::Characters => self.characters(project),
             Section::Books => self.books_list(),
@@ -159,7 +165,7 @@ impl App {
         .into()
     }
 
-    fn filter<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    pub(crate) fn filter<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let field = input(
             self.style,
             line_id(Line::Filter),

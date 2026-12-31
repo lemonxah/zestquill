@@ -48,7 +48,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-iced = { version = "0.14.0", features = ["advanced", "image-without-codecs", "svg", "tokio", "selector"] }
+iced = { version = "0.14.0", features = ["advanced", "canvas", "image-without-codecs", "svg", "tokio", "selector"] }
 jiff = "1"
 quill-book.workspace = true
 quill-export.workspace = true
