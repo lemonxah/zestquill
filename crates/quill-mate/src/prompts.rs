@@ -3,11 +3,12 @@ use super::checks::Fault;
 use super::pick::Turn;
 use super::said;
 use super::style::{self, Style, Tense};
+use super::worn::{last_start, worn};
 use quill_book::book::{Book, By, Card, Field, Owner, Piece, Pronoun, Stage};
 use quill_book::genre::Degree;
 use quill_book::notes::Note;
 use quill_book::way::Mode;
-use quill_book::words::{cut, listed, short};
+use quill_book::words::{cut, listed, plain, sentences, short, told};
 use std::sync::Arc;
 
 const CARD_TEXT: usize = 3000;
@@ -155,7 +156,7 @@ fn way(style: Style, book: &Book) -> String {
     } else if style.is_first && is_help {
         lines.push("Tell in the first person, like the text so far.".into());
     } else if style.is_first {
-        lines.push(format!("The \"I\" of the story is {own}. Keep this view: others look at me, speak to me. Never write what I do, say, think or feel."));
+        lines.push(format!("The \"I\" of the story is {own}. In your text {own} is \"me\" or \"{own}\", and \"I\" stands only in spoken words of the others."));
     } else {
         lines.push("Tell in the third person, like the text so far.".into());
     }
@@ -194,35 +195,47 @@ pub fn passage(book: &Book, style: Style, memory: &str) -> String {
     text.trim_end().to_owned()
 }
 
+fn is_seen(book: &Book, card: &Card) -> bool {
+    let hers = book.latest().iter().filter(|piece| piece.by == By::Mate);
+    let mut texts = hers.map(|piece| told(&piece.text));
+    texts.any(|text| card.is_named(&plain(&text)))
+}
+
+fn acting(book: &Book, card: &Card) -> String {
+    let mut card = card.clone();
+    if is_seen(book, &card) {
+        card.look.clear();
+    }
+    format!("- {}\n", sheet(&card))
+}
+
 pub fn tell(book: &Book, turn: &Turn, style: Style, is_adult_on: bool, memory: &str) -> String {
     let own = writers(&book.stage);
     let limits = if is_adult_on { GROWN_UP } else { MILD };
-    let mine = book.stage.own().map(|card| {
-        format!(
-            "{} is your own character, as important as {own}, with a will of {}.",
-            card.name,
-            card.pronoun.own()
-        )
-    });
     let is_acting =
         |card: &&Card| turn.speakers.contains(&card.name) && card.owner != Owner::Writer;
     let cards: Vec<&Card> = book.stage.cast.iter().filter(is_acting).collect();
-    let sheets: String = cards
-        .iter()
-        .map(|card| format!("- {}\n", sheet(card)))
-        .collect();
+    let sheets: String = cards.iter().map(|card| acting(book, card)).collect();
     let is_silent =
         |card: &&Card| card.owner != Owner::Writer && !turn.speakers.contains(&card.name);
     let silent: Vec<String> = book.stage.here().filter(is_silent).map(head).collect();
+    let mine = book.stage.own().map(|card| card.name.as_str());
+    let mine = mine.or_else(|| cards.first().map(|card| card.name.as_str()));
+    let mine = mine.unwrap_or("the person who is there").to_owned();
+    let others = if cards.len() > 1 || book.stage.own().is_none() {
+        " and everybody else who is there"
+    } else {
+        ""
+    };
     let mut text = format!(
-        "You write a story together with another writer, in turns. You write the next piece of the story and nothing else: no title, no remark, no brackets.\n\
-        Go on exactly where the last sentence ends and take up what it leaves open. Say exactly what things are: one clear detail is better than three vague ones. Show what can be seen, heard and touched, and let people speak.\n\
-        {own} belongs to the other writer. Never write what {own} does, says, thinks or feels. Others may look at, touch and speak to {own}.\n\
-        {}{}\n\
-        Side characters stay short. Everybody knows only what they have seen or heard.\n\
-        End at an open place, with something that happens or is said, so that the other writer can go on. Never ask what {own} does.\n\
+        "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
+        1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. Then {mine} says or does one thing of an own will, out of what {mine} wants.\n\
+        2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}.\n\
+        3. Stay with those who are there and with what is there. No new people, no animals, no noises and no finds, unless the other writer brings them or asks for them.\n\
+        4. Stop as soon as {mine} has said or done something that {own} can answer. No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
+        5. Plain, exact words. Let people speak, and let them say something: a fact, a price, a refusal, an offer, a question that matters. Leave out how a voice sounds, how eyes look, and breath that is held. Side characters stay short. Everybody knows only what they have seen or heard.\n\
+        {}\n\
         {limits} {LIMITS}\n\n{}{}",
-        mine.map_or(String::new(), |mine| format!("{mine} ")),
         way(style, book),
         kind(book),
         scene(book, memory),
@@ -281,18 +294,55 @@ fn missed(book: &Book, speakers: &[String]) -> Vec<String> {
     lines.collect()
 }
 
+fn answered(book: &Book, turn: &Turn) -> Option<String> {
+    let last = book
+        .pieces
+        .last()
+        .filter(|piece| piece.by == By::Writer && !piece.is_taken)?;
+    let own = writers(&book.stage);
+    let said = said::quotes(&last.text).pop();
+    let said = said.map(|quote| short(&last.text[quote.place], 200));
+    let words = plain(said.as_deref().unwrap_or_default());
+    let is_called = |name: &&String| {
+        let card = book.stage.card(name);
+        card.is_some_and(|card| card.is_named(&words))
+    };
+    let who = match turn.speakers.iter().find(is_called) {
+        Some(called) => called.clone(),
+        None => listed(&names(
+            turn.speakers
+                .iter()
+                .filter_map(|name| book.stage.card(name)),
+        )),
+    };
+    let is_alone = who.is_empty();
+    let is_one = !who.contains(" and ");
+    match said {
+        _ if is_alone => None,
+        Some(said) => Some(format!(
+            "{own} said last: {said} {who} {} this before anything else.",
+            if is_one { "answers" } else { "answer" }
+        )),
+        None => {
+            let act = sentences(&last.text).pop()?;
+            Some(format!(
+                "{own} did last: {} {who} {} this up before anything else.",
+                short(&act, 200),
+                if is_one { "takes" } else { "take" }
+            ))
+        }
+    }
+}
+
 pub fn stage(book: &Book, turn: &Turn, faults: &[Fault], older: &[String]) -> String {
     let own = writers(&book.stage);
     let is_help = book.way.mode == Mode::Help;
     let mut lines = Vec::new();
-    if !turn.plan.event.is_empty() {
-        lines.push(format!("What happens now: {}", turn.plan.event));
-    }
-    for (name, wish) in &turn.plan.wishes {
-        lines.push(format!("{name}: {wish}"));
+    if !is_help {
+        lines.extend(answered(book, turn));
     }
     if !turn.nudge.is_empty() {
-        lines.push(format!("Also: {}.", turn.nudge));
+        lines.push(format!("If it fits: {}.", turn.nudge));
     }
     let taken = book.pieces.last();
     let taken = taken.filter(|piece| piece.is_taken && !is_help);
@@ -330,44 +380,23 @@ pub fn stage(book: &Book, turn: &Turn, faults: &[Fault], older: &[String]) -> St
             lines.push(format!("Write only about the others and about the place. {own} stands still until the other writer moves {own}."));
         }
     }
+    if !is_help {
+        let worn = worn(book);
+        if !worn.is_empty() {
+            lines.push(format!(
+                "Used too often, leave it out: {}.",
+                worn.join(", ")
+            ));
+        }
+        if let Some(start) = last_start(book) {
+            lines.push(format!("Do not begin with \"{start}\" again."));
+        }
+    }
     lines.push("Write the next piece now, only the text of the story.".into());
     format!(
         "NOTES FOR YOU, not a part of the story:\n{}",
         lines.join("\n")
     )
-}
-
-pub fn plan(book: &Book, turn: &Turn, memory: &str) -> (String, String, Form) {
-    let own = writers(&book.stage);
-    let system = format!(
-        "You plan the next piece of a story that two writers tell in turns. {own} belongs to the other writer: never decide what {own} does, says or feels. You decide what happens around {own}, and what the others do out of what they want. Answer in short plain sentences with exact things: \"a goose in a soldier's coat\", never \"something strange\"."
-    );
-    let cards = turn
-        .speakers
-        .iter()
-        .filter_map(|name| book.stage.card(name));
-    let sheets: String = cards.map(|card| format!("- {}\n", sheet(card))).collect();
-    let mut words = kind(book) + &scene(book, memory);
-    if !sheets.is_empty() {
-        words.push_str(&format!("The others in this moment:\n{sheets}"));
-    }
-    let recent = book.latest().iter().rev().take(6).rev();
-    let text: Vec<&str> = recent.map(|piece| piece.text.as_str()).collect();
-    words.push_str(&format!("The story, up to now:\n{}\n", text.join("\n\n")));
-    for wish in &turn.wishes {
-        words.push_str(&format!("The other writer asks for this: {wish}\n"));
-    }
-    if !turn.nudge.is_empty() {
-        words.push_str(&format!("This time: {}.\n", turn.nudge));
-    }
-    let mut form = Form::default()
-        .text("open", "what the last sentence leaves open, as a question")
-        .text("event", "the answer to it: what happens next, one exact and surprising thing that fits the place");
-    for name in &turn.speakers {
-        let about = format!("what {name} does or says now and why, one sentence");
-        form = form.text(name, &about);
-    }
-    (system, words.trim_end().to_owned(), form)
 }
 
 pub fn read(book: &Book, text: &str, by: By, open: &[&Note]) -> (String, String, Form) {
@@ -677,7 +706,9 @@ mod tests {
         assert!(system.contains("past tense") && system.contains("one to three sentences"));
         assert!(system.contains("she has buried the owner"));
         assert!(!system.contains("deserter") && system.contains("quiet for now: Tobin"));
-        assert!(system.contains("Mara is your own character"));
+        assert!(
+            system.contains("You play Mara and everybody") || system.contains("You play Mara.")
+        );
     }
 
     #[test]
@@ -722,15 +753,31 @@ mod tests {
     }
 
     #[test]
+    fn the_one_who_is_spoken_to_answers() {
+        let mut book = started("\"Tobin, is she always like this?\" Jem asks.");
+        let turn = Turn {
+            speakers: vec!["Tobin".into(), "Mara".into()],
+            ..Turn::default()
+        };
+        let text = stage(&book, &turn, &[], &[]);
+        assert!(text.contains("like this?\" Tobin answers this before"));
+        book.add(By::Writer, "\"Well?\" Jem waits.", Vec::new());
+        let text = stage(&book, &turn, &[], &[]);
+        assert!(text.contains("\"Well?\" Tobin and Mara answer this"));
+        book.add(By::Writer, "Jem opens the door.", Vec::new());
+        assert!(stage(&book, &turn, &[], &[]).contains("Jem did last: Jem opens the door."));
+    }
+
+    #[test]
     fn wishes_faults_and_older_versions_are_told() {
         let mut book = started("Mara nods.");
         book.piece_mut(0).unwrap().is_taken = true;
         let mut turn = turn();
         turn.wishes = vec!["more scary please".into()];
-        turn.plan.event = "The lamp goes out.".into();
+        turn.nudge = "The lamp goes out".into();
         let text = stage(&book, &turn, &[Fault::Will], &["A goose.".into()]);
         for part in [
-            "What happens now: The lamp goes out.",
+            "If it fits: The lamp goes out.",
             "asks for this, follow it without a word about it: more scary please",
             "Mara decides now what really comes of it",
             "another idea: A goose.",

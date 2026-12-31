@@ -1,7 +1,6 @@
 use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
-use crate::pick::Plan;
 use crate::{prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
 use quill_book::words::{count, short};
@@ -53,13 +52,6 @@ impl Play {
                     reading::apply(&mut self.book, from, place, &value, &open);
                     (from..=place).for_each(|place| self.find_speakers(place));
                 }
-                self.round.iter_mut().for_each(|round| round.is_read = true);
-            }
-            Work::Plan => {
-                let plan = self.plan(&value);
-                if let Some(round) = &mut self.round {
-                    (round.turn.plan, round.is_planned) = (plan, true);
-                }
             }
             Work::Judge(None) => self.judge_writer(&value),
             Work::Judge(Some(text)) => {
@@ -91,8 +83,6 @@ impl Play {
             reading::fill(&mut card, value, &self.book);
             self.tune(name, |known| *known = card.clone());
         }
-        let round = self.round.iter_mut();
-        round.for_each(|round| round.has_cards = true);
     }
 
     fn name_chapter(&mut self, chapter: u32, value: &Value) {
@@ -114,25 +104,6 @@ impl Play {
             if speaker.is_empty() && name != prompts::UNCLEAR {
                 name.clone_into(speaker);
             }
-        }
-    }
-
-    fn plan(&self, value: &Value) -> Plan {
-        let Some(round) = &self.round else {
-            return Plan::default();
-        };
-        let wanted = self.wanted(&round.turn.lent, false);
-        let is_fine = |text: &String| {
-            let faults = checks::faults(text, &wanted);
-            !text.is_empty() && !faults.iter().any(|fault| fault.is_hard())
-        };
-        let part = |name: &str| Some(short(&ask::field(value, name), 240)).filter(is_fine);
-        let wishes = round.turn.speakers.iter();
-        Plan {
-            event: part("event").unwrap_or_default(),
-            wishes: wishes
-                .filter_map(|name| Some((name.clone(), part(name)?)))
-                .collect(),
         }
     }
 
@@ -237,9 +208,6 @@ impl Play {
         if round.tries > TRIES {
             self.give_up();
             return;
-        }
-        if faults.contains(&Fault::Barred) {
-            round.turn.plan = Plan::default();
         }
         (round.faults, round.first) = (faults, first);
     }

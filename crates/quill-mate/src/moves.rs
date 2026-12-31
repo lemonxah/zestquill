@@ -22,6 +22,12 @@ const HELPS: [&str; 26] = [
     "did", "do", "may", "might", "cannot", "can't", "couldn't", "doesn't", "didn't", "don't",
     "won't", "wouldn't", "hasn't", "hadn't", "haven't",
 ];
+const SEES: [&str; 10] = [
+    "watches", "watched", "sees", "saw", "hears", "heard", "watching", "seeing", "hearing", "lets",
+];
+const WHOSE: [&str; 9] = [
+    "his", "her", "their", "a", "the", "an", "this", "that", "no",
+];
 const BEING: [&str; 7] = ["is", "was", "am", "are", "were", "isn't", "wasn't"];
 const FEELINGS: [&str; 34] = [
     "afraid",
@@ -167,7 +173,7 @@ pub const SAYS: [&str; 42] = [
     "yells",
     "yelled",
 ];
-const BODY: [&str; 28] = [
+pub const BODY: [&str; 28] = [
     "hand",
     "hands",
     "heart",
@@ -302,9 +308,11 @@ pub fn is_speech(sentence: &str) -> bool {
 
 fn says(words: &[Token]) -> bool {
     let words = words.iter().take(3);
-    words
-        .into_iter()
-        .any(|token| SAYS.contains(&token.word.as_str()))
+    words.into_iter().any(|token| is_saying(&token.word))
+}
+
+fn is_saying(word: &str) -> bool {
+    SAYS.contains(&word) || SAYS.contains(&format!("{word}s").as_str())
 }
 
 fn is_adverb(word: &str) -> bool {
@@ -430,6 +438,51 @@ impl<'a> Mover<'a> {
         found
     }
 
+    fn does_with_body(&self, words: &[Token]) -> bool {
+        let next = words.first().filter(|next| !next.is_after_stop);
+        let next = next.map(|next| next.word.as_str());
+        let is_verb = |word: &str| {
+            let small: [&[&str]; 4] = [&PLACES, &LINKS, &BEING, &HELPS];
+            !small.iter().any(|words| words.contains(&word)) && !self.is_known(word)
+        };
+        self.acts(words) || next.is_some_and(|word| !is_adverb(word) && is_verb(word))
+    }
+
+    fn speaks(&self, words: &[Token]) -> bool {
+        let says = |token: &Token| is_saying(&token.word);
+        let first = self.is_first.then_some("i");
+        let starts = words.iter().enumerate();
+        let starts = starts.filter(|(_, token)| Some(token.word.as_str()) == first);
+        let own = starts.map(|(at, _)| (at, at + 1));
+        self.own_at(words).into_iter().chain(own).any(|(from, to)| {
+            let next = words[to..].iter().find(|token| !is_adverb(&token.word));
+            let is_next = next.is_some_and(|next| !next.is_after_stop && says(next));
+            let before = from.checked_sub(1).map(|before| &words[before]);
+            let is_before = before.is_some_and(|before| before.is_after_stop && says(before));
+            is_next && words[from].is_after_stop || is_before
+        })
+    }
+
+    fn is_seen_doing(&self, words: &[Token]) -> bool {
+        let own = words.iter().enumerate();
+        let own = own.filter(|(_, token)| self.is_first && token.word == "me");
+        let own = own.map(|(at, _)| (at, at + 1));
+        self.own_at(words).into_iter().chain(own).any(|(from, to)| {
+            let before = from
+                .checked_sub(1)
+                .map(|before| words[before].word.as_str());
+            let is_seen = before.is_some_and(|before| SEES.contains(&before));
+            let next = words[to..].iter().take_while(|token| !token.is_after_stop);
+            let mut next = next.map(|token| token.word.as_str());
+            let next = next.find(|word| !is_adverb(word));
+            is_seen
+                && next.is_some_and(|word| {
+                    let small: [&[&str]; 3] = [&PLACES, &LINKS, &WHOSE];
+                    !small.iter().any(|words| words.contains(&word)) && !self.is_known(word)
+                })
+        })
+    }
+
     fn moves_body(&self, words: &[Token]) -> bool {
         let names = self.card.names();
         let is_own = |word: &str| {
@@ -441,7 +494,10 @@ impl<'a> Mover<'a> {
             let is_body = words
                 .get(at + 1)
                 .is_some_and(|next| BODY.contains(&next.word.as_str()));
-            is_own && is_body && Self::is_subject(words, at) && self.acts(&words[at + 2..])
+            is_own
+                && is_body
+                && Self::is_subject(words, at)
+                && self.does_with_body(&words[at + 2..])
         })
     }
 
@@ -533,13 +589,17 @@ impl<'a> Mover<'a> {
         let form = form(text);
         for (line, parts) in lines(text).iter().enumerate() {
             let is_own = self.is_own_line(parts, form);
-            for (place, sentence) in parts.iter().enumerate() {
-                let sentence = telling(sentence, form);
+            for (place, whole) in parts.iter().enumerate() {
+                let sentence = telling(whole, form);
                 let words = tokens(&sentence);
+                let has_speech = whole.len() > sentence.len() && form == Form::Prose
+                    || place > 0 && is_speech(&parts[place - 1]);
                 let is_sure = is_own
+                    || has_speech && self.speaks(&words)
                     || self.is_named_subject(&words)
                     || self.is_first_subject(&words)
-                    || self.moves_body(&words);
+                    || self.moves_body(&words)
+                    || self.is_english && self.is_seen_doing(&words);
                 if is_sure || self.is_pronoun_subject(&words, last) {
                     let is_said = place > 0 && is_speech(&parts[place - 1]) && says(&words);
                     let from = place - usize::from(is_said);
@@ -584,6 +644,10 @@ mod tests {
             "It is a cat. When it hisses, Jem jumps.",
             "Jem is standing in the dark now.",
             "\"Go. Now!\" Jem steps back.",
+            "\"I carry letters,\" Jem says, her voice low. \"All of them.\"",
+            "\"Tea,\" Jem quietly says.",
+            "Jem's fingers tighten around the cup.",
+            "Mara watches Jem sit down.",
         ] {
             assert_eq!(moved(text).len(), 1, "{text}");
         }
@@ -630,6 +694,26 @@ mod tests {
         assert_eq!(count("As I push the door further, something falls."), 0);
         assert_eq!(count("I am afraid."), 1);
         assert_eq!(count("He takes my hand."), 0);
+        assert_eq!(count("She watches me cross the room."), 1);
+        assert_eq!(
+            count("She watches me closely. She hears me from the stairs."),
+            0
+        );
+        assert_eq!(count("She watches me, her hand on the lamp."), 0);
+    }
+
+    #[test]
+    fn words_are_never_said_for_her_even_when_she_has_said_something() {
+        let stage = book().stage;
+        let card = stage.card("Jem").unwrap();
+        let before = "\"You have not asked what I carry,\" I say. \"Most people do.\"";
+        let mover = Mover::new(card, &stage, before, true);
+        let count = |text: &str| mover.moved(before, text).len();
+        assert_eq!(count("\"I carry letters,\" Jem says, her voice low."), 1);
+        assert_eq!(count("Mara nods. \"Letters,\" I say."), 1);
+        assert_eq!(count("\"Letters.\" I say it twice."), 2);
+        assert_eq!(count("Mara nods at what Jem says."), 0);
+        assert_eq!(count("\"Letters,\" says Mara to Jem."), 0);
     }
 
     #[test]

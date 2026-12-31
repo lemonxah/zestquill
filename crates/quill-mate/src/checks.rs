@@ -1,7 +1,9 @@
 use super::guard::{self, Bar};
 use super::moves::{Moved, Mover, is_speech};
 use super::style::{Form, Style, Tense, is_first, telling, tense};
+use super::worn::Known;
 use quill_book::book::{Book, By, Card, Owner};
+use quill_book::way::Mode;
 use quill_book::words::{
     count, is_alike, is_ended, is_english, joined, lines, plain, sentences, told,
 };
@@ -163,8 +165,11 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
             break;
         }
     }
+    if wanted.book.way.mode == Mode::Play {
+        Known::of(wanted.book).thin(&mut lines);
+    }
     let mut whole = 0;
-    let most = wanted.style.most() * 4 / 3;
+    let most = wanted.style.most();
     for line in &mut lines {
         line.retain(|sentence| {
             let is_first = whole == 0;
@@ -462,7 +467,7 @@ mod tests {
             ""
         );
         let long = "The goose looks at the lamp and at the rain. ".repeat(30);
-        assert!(count(&cleaned(&long, &wanted)) <= wanted.style.most() * 4 / 3);
+        assert!(count(&cleaned(&long, &wanted)) <= wanted.style.most());
         let mut cut = wanted;
         cut.is_cut = true;
         let text = "The goose looks at the lamp and at the rain and waits. Then the lam";

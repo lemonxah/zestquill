@@ -36,7 +36,7 @@ pub struct Seat {
     sent: Option<(u32, String)>,
     base: Option<(u32, Option<u32>)>,
     is_awake: bool,
-    since: Option<Instant>,
+    pub since: Option<Instant>,
 }
 
 fn told(trouble: &Trouble) -> String {
@@ -134,7 +134,6 @@ impl Seat {
             Job::Start => "Thinks about the beginning",
             Job::Card => "Thinks about a character",
             Job::Read => "Reads what happened",
-            Job::Plan => "Thinks about what happens",
             Job::Judge => "Checks the text",
             _ => "Writes",
         };

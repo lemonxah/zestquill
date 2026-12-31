@@ -12,6 +12,7 @@ pub mod said;
 mod seeds;
 mod start;
 mod style;
+mod worn;
 
 pub use ask::{Form, Job, Question, Side};
 pub use play::{Change, Play, Proposal, Slot, Trouble, Way};

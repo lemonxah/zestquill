@@ -111,6 +111,7 @@ fn body(mind: Mind, question: &Question) -> Value {
             "num_ctx": MEMORY,
             "num_predict": question.length,
             "temperature": question.heat,
+            "min_p": 0.05,
         },
     });
     if let Some(form) = &question.form {

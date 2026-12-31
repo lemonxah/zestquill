@@ -73,6 +73,13 @@ impl Start {
         Some(card)
     }
 
+    pub fn is_whole(&self) -> bool {
+        let has_two_words = |text: &String| text.contains(char::is_whitespace);
+        [&self.writer, &self.own, &self.place]
+            .into_iter()
+            .all(has_two_words)
+    }
+
     pub fn settle(&self, book: &mut Book) {
         let writer = Self::card(&self.writer, Owner::Writer);
         let own = Self::card(&self.own, Owner::Mate);

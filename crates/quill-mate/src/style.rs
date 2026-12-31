@@ -5,8 +5,8 @@ use quill_book::words::{acted, count, is_english, plain, told};
 
 const LOOKS_AT: usize = 3;
 const SHORT: usize = 30;
-const MIDDLE: usize = 90;
-const LONG: usize = 180;
+const MIDDLE: usize = 60;
+const LONG: usize = 140;
 const PAST: [&str; 40] = [
     "was", "were", "had", "did", "said", "went", "took", "stood", "sat", "felt", "saw", "heard",
     "knew", "thought", "came", "ran", "held", "kept", "left", "found", "got", "gave", "turned",
@@ -67,8 +67,16 @@ pub fn tense(text: &str) -> Tense {
     }
 }
 
+fn acts_in_stars(text: &str) -> bool {
+    let text = text.trim();
+    let is_paired = text.matches('*').count() >= 2;
+    let has_marks = text.contains(['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{ab}']);
+    let stands_out = text.starts_with('*') || text.ends_with('*') || count(&acted(text)) > 2;
+    is_paired && !has_marks && stands_out
+}
+
 pub fn form(text: &str) -> Form {
-    let has_stars = text.matches('*').count() >= 2;
+    let has_stars = acts_in_stars(text);
     let is_line = |line: &str| {
         let name = line.split_once(':').map(|(name, _)| name);
         name.is_some_and(|name| count(name) <= 3 && name.starts_with(char::is_uppercase))
@@ -133,7 +141,7 @@ impl Style {
     }
 
     pub fn most(self) -> usize {
-        self.length + self.length / 2 + 10
+        self.length + self.length / 3 + 10
     }
 }
 
@@ -147,6 +155,26 @@ mod tests {
         book.add(By::Writer, text, Vec::new());
         book.add(By::Mate, "The bird was gone. He had left.", Vec::new());
         Style::of(&book)
+    }
+
+    #[test]
+    fn slanted_words_do_not_make_a_chat_of_a_novel() {
+        for text in [
+            "I push the door open. \"Is there *anything* warm left?\"",
+            "It would *matter* a good deal more before the week was over.",
+            "*Who are you?* asked the note. \"The post,\" said Mara.",
+        ] {
+            assert_eq!(form(text), Form::Prose, "{text}");
+        }
+        for text in [
+            "*opens the door* Who's there?",
+            "Who's there? *opens the door*",
+            "Well *puts the lamp down on the table* and now?",
+            "JEM: Who's there?",
+        ] {
+            assert_eq!(form(text), Form::Script, "{text}");
+        }
+        assert!(style("I push it open. \"Is there *anything* left?\"").is_first);
     }
 
     #[test]

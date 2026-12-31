@@ -15,10 +15,10 @@ const OPEN: usize = 8;
 const LINES: usize = 24;
 const FEWER: usize = 16;
 const WORDS: usize = 60;
-const HEAT: f32 = 0.85;
-const HOTTER: f32 = 1.0;
+const HEAT: f32 = 0.8;
+const HOTTER: f32 = 0.95;
 const COOL: f32 = 0.2;
-const TOKENS: usize = 3;
+const TOKENS: usize = 2;
 
 type Asked = (String, String, Form);
 
@@ -118,27 +118,10 @@ impl Play {
         if needs_judge && !round.is_judged {
             return Some(Work::Judge(None));
         }
-        let is_unread = last.is_some_and(|piece| !piece.is_read);
-        if !self.way.is_large && is_unread && !round.is_read {
-            return Some(self.reading(self.book.pieces.len() - 1));
-        }
         if !round.is_ready {
             self.prepare();
         }
-        let round = self.round.as_ref()?;
-        if !self.way.is_large && !round.has_cards {
-            let is_empty = |name: &&String| {
-                let card = self.book.stage.card(name);
-                card.is_some_and(|card| !card.is_filled)
-            };
-            if let Some(name) = round.turn.speakers.iter().find(is_empty)
-                && !self.is_help()
-            {
-                return Some(Work::Card(name.clone()));
-            }
-        }
-        let is_planned = self.way.is_large || self.is_help() || round.is_planned;
-        Some(if is_planned { Work::Tell } else { Work::Plan })
+        Some(Work::Tell)
     }
 
     pub(super) fn work(&mut self) -> Option<Work> {
@@ -170,17 +153,12 @@ impl Play {
         if let Some(piece) = self.unheard() {
             return Some(Work::Lines(piece));
         }
-        let is_empty =
-            |card: &&Card| card.is_here && !card.is_filled && card.owner != Owner::Writer;
         let is_told = !self.book.pieces.is_empty();
-        if let Some(card) = self
-            .book
-            .stage
-            .cast
-            .iter()
-            .filter(|_| is_told)
-            .find(is_empty)
-        {
+        let is_empty = |card: &&Card| {
+            let is_wanted = card.owner == Owner::Mate || is_told && card.owner == Owner::Shared;
+            card.is_here && !card.is_filled && is_wanted
+        };
+        if let Some(card) = self.book.stage.cast.iter().find(is_empty) {
             return Some(Work::Card(card.name.clone()));
         }
         if let Some(place) = self.older() {
@@ -276,12 +254,6 @@ impl Play {
                 let asked = prompts::read(book, &prose(pieces), by, &open);
                 self.form(Job::Read, asked, 420, COOL)
             }
-            Work::Plan => {
-                let round = self.round.as_ref()?;
-                let memory = recall::told(&self.memory());
-                let asked = prompts::plan(book, &round.turn, &memory);
-                self.form(Job::Plan, asked, 300, HOTTER)
-            }
             Work::Judge(text) => {
                 let last = book.pieces.last().map(|piece| piece.text.clone());
                 let text = text.clone().or(last)?;
@@ -348,7 +320,7 @@ impl Play {
             turns,
             words,
             form: None,
-            length: u32::try_from(style.most() * TOKENS + 60).unwrap_or(600),
+            length: u32::try_from(style.most() * TOKENS + 40).unwrap_or(600),
             heat: if is_again { HOTTER } else { HEAT },
         })
     }

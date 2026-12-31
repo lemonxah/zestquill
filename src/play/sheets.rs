@@ -77,7 +77,9 @@ impl App {
             text_button(style, "On", look, adult_on),
         ];
         let adults = "On: violence and sex between adults are told openly. The readers have to be \
-                      adults, see \u{201c}Idea and storyline\u{201d}.";
+                      adults, see \u{201c}Idea and storyline\u{201d}. Two limits always hold: \
+                      nobody under 18, or described as or acting like a child, is part of anything \
+                      sexual, and nothing sexual is told about real people.";
         let form = "Prose has speech in quotation marks. Chat has what happens *between stars* \
                     and speech without marks.";
         let parts = column![

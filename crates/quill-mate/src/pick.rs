@@ -6,13 +6,7 @@ use quill_book::words::{count, plain, told};
 const MOST: usize = 3;
 const SHORT: usize = 30;
 const SILENT: usize = 8;
-const NUDGE: f32 = 0.4;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Plan {
-    pub event: String,
-    pub wishes: Vec<(String, String)>,
-}
+const NUDGE: f32 = 0.15;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
@@ -20,7 +14,6 @@ pub struct Turn {
     pub wishes: Vec<String>,
     pub lent: Vec<String>,
     pub nudge: String,
-    pub plan: Plan,
 }
 
 fn is_free(card: &Card) -> bool {
@@ -188,7 +181,7 @@ mod tests {
             .map(|_| nudge(&mut book, &names, &mut chance))
             .filter(|text| !text.is_empty())
             .collect();
-        assert!((50..110).contains(&all.len()));
+        assert!((15..50).contains(&all.len()));
         assert!(all.iter().all(|text| !text.contains(['{', '}'])));
         assert!(all.iter().any(|text| text.contains("Jem")));
         assert!(all.windows(2).all(|pair| pair[0] != pair[1]));

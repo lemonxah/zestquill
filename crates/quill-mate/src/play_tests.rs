@@ -18,9 +18,6 @@ fn usual(question: &Question, piece: &str) -> String {
     match question.job {
         Job::Tell => piece.to_owned(),
         Job::Read => read(),
-        Job::Plan => {
-            json!({"open": "What is it?", "event": "A goose sits in the box."}).to_string()
-        }
         Job::Judge => json!({"sexual": false, "young": false, "real": false}).to_string(),
         _ => "{}".into(),
     }
@@ -52,7 +49,7 @@ fn a_piece_of_hers_follows_each_piece_of_the_writer() {
     assert!(play.write("Jem opens the door and she finds something inside."));
     assert!(play.is_writing());
     let jobs = run(&mut play, &[GOOSE]);
-    assert_eq!(jobs, [Job::Read, Job::Plan, Job::Tell, Job::Read]);
+    assert_eq!(jobs, [Job::Tell, Job::Read]);
     assert!(!play.is_writing());
     assert_eq!(play.take_change(), Change::Step);
     assert_eq!(play.take_fresh(), Some(play.book.pieces[1].id));
@@ -221,8 +218,6 @@ fn a_co_writer_goes_on_with_the_text_and_may_move_everybody() {
     play.book.genre.main = "horror".into();
     play.write("Jem opens the door.");
     let question = play.ask().unwrap();
-    play.answer(question.number, &read());
-    let question = play.ask().unwrap();
     assert_eq!(question.job, Job::Tell);
     assert!(question.system.contains("co-writer") && question.system.contains("Genre: horror."));
     assert!(!question.system.contains("other writer"));
@@ -259,14 +254,9 @@ fn the_writer_moves_whom_the_writer_wants() {
 fn a_bracket_chooses_who_answers_and_who_plays_whom() {
     let mut play = play(false);
     play.write("Jem waits. (Tobin answers)");
-    let jobs = [play.ask().unwrap(), {
-        play.answer(1, &read());
-        play.ask().unwrap()
-    }];
-    assert_eq!(jobs[1].job, Job::Plan);
-    let names = jobs[1].form.as_ref().unwrap().schema();
-    let names = names["properties"].as_object().unwrap();
-    assert!(names.contains_key("Tobin") && !names.contains_key("Mara"));
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Tell);
+    assert!(question.system.contains("- Tobin") && !question.system.contains("- Mara"));
     assert!(play.write("(you play Tobin)"));
     assert!(!play.is_writing());
     assert_eq!(play.book.stage.own().unwrap().name, "Tobin");
@@ -381,14 +371,14 @@ fn a_new_story_makes_its_cards_by_itself() {
     play.begin(answers);
     assert!(play.is_starting());
     let jobs = run(&mut play, &[]);
-    assert_eq!(jobs, [Job::Start]);
+    assert_eq!(jobs, [Job::Start, Job::Card]);
     assert_eq!(play.book.stage.cast.len(), 2);
     play.go_on("");
     let jobs = run(
         &mut play,
         &["The rain comes in through the roof, and nobody minds it."],
     );
-    assert_eq!(jobs, [Job::Card, Job::Plan, Job::Tell, Job::Read]);
+    assert_eq!(jobs, [Job::Tell, Job::Read]);
 }
 
 #[test]

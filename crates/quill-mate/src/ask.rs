@@ -10,7 +10,6 @@ pub enum Job {
     Start,
     Card,
     Read,
-    Plan,
     Tell,
     Judge,
     Lines,

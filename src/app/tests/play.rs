@@ -1,8 +1,8 @@
 use super::*;
-use crate::play::Message as Own;
+use crate::play::{DRAFT, FOOT, Message as Own, TURNS};
 use iced::widget::text_editor::{Action, Edit};
-use quill_book::{By, Owner};
-use quill_local::{Mind, News as Heard};
+use quill_book::{By, Degree, Mode, Owner};
+use quill_local::{Mind, News as Heard, State};
 use quill_mate::{Job, Question};
 use serde_json::json;
 use std::sync::Arc;
@@ -11,9 +11,13 @@ const GOOSE: &str = "Mara does not look up. The knife goes through the bread as 
 nobody at the door. \u{201c}The soup is hot,\u{201d} she says. \u{201c}That is all it is.\u{201d}";
 const RAIN: &str = "She puts a bucket under the hole in the roof and listens to it for a while. \
 \u{201c}It drinks more than the guests do.\u{201d}";
+const LAMP: &str = "The lamp swings. For a moment there are two of her on the wall, and only one \
+of them is cutting bread.";
 const FIRST: &str = "The door is heavier than it looks. I push it with my shoulder and stand in \
 the light with the rain still running out of my sleeves. \u{201c}Is there *anything* warm \
 left?\u{201d}";
+
+const HERS: &str = "I sit down where the fire can see me. \u{201c}Soup, then.\u{201d}";
 
 fn own(message: Own) -> Message {
     Message::Play(message)
@@ -27,7 +31,6 @@ fn usual(question: &Question, text: &str) -> String {
             "here": ["Jem", "Mara"], "left": [], "open": "", "mood": "tense"
         })
         .to_string(),
-        Job::Plan => json!({"open": "Why is she here?", "event": "The lamp swings."}).to_string(),
         _ => "{}".into(),
     }
 }
@@ -89,6 +92,11 @@ impl Rig {
         rig
     }
 
+    fn place_of(&self, id: &'static str) -> Rectangle {
+        let mut shown = self.simulator();
+        shown.find(selector::id(id)).unwrap().bounds()
+    }
+
     fn turns(&self) -> Vec<(By, String)> {
         let pieces = self.book().pieces.iter();
         pieces.map(|own| (own.by, own.text.clone())).collect()
@@ -143,6 +151,216 @@ fn adult_stories_are_a_switch_of_the_book() {
     assert!(!rig.book().is_adult);
 }
 
+#[test]
+fn the_turns_are_the_text_of_the_chapter_and_come_back_with_it() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.say("I sit down.\n\n\u{201c}Soup, then.\u{201d}");
+    rig.answer(RAIN);
+    let wanted = [
+        (By::Writer, FIRST.to_owned()),
+        (By::Mate, GOOSE.to_owned()),
+        (
+            By::Writer,
+            "I sit down.\n\n\u{201c}Soup, then.\u{201d}".to_owned(),
+        ),
+        (By::Mate, RAIN.to_owned()),
+    ];
+    assert_eq!(rig.turns(), wanted);
+    let whole: Vec<&str> = wanted.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(rig.text(0), whole.join("\n\n"));
+    rig.draft("I look at the floor and");
+    let cast = rig.book().stage.cast.clone();
+    let folder = rig.project().folder.clone();
+    let mut rig = rig.again();
+    rig.app.play_on_paper();
+    rig.follow(Command::Open(folder));
+    assert_eq!(rig.turns(), wanted);
+    assert_eq!(rig.book().stage.cast, cast);
+    assert_eq!(rig.app.seat().draft.text(), "I look at the floor and");
+    rig.tell(own(Own::Press));
+    let question = rig.until(Job::Tell);
+    assert_eq!(question.turns.len(), 4);
+    assert!(question.system.contains("You play Mara"));
+}
+
+#[test]
+fn undo_takes_the_turns_back_in_order_and_gives_her_words_back() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.say(HERS);
+    rig.answer(RAIN);
+    assert!(rig.app.seat().draft.is_empty());
+    rig.follow(Command::Undo);
+    assert_eq!(rig.turns().last().unwrap().1, HERS);
+    rig.follow(Command::Undo);
+    assert_eq!(rig.turns().last().unwrap().1, GOOSE);
+    assert_eq!(rig.app.seat().draft.text(), HERS);
+    rig.follow(Command::Redo);
+    rig.follow(Command::Redo);
+    assert_eq!(rig.turns().last().unwrap().1, RAIN);
+    assert_eq!(rig.turns().len(), 4);
+}
+
+#[test]
+fn a_stop_keeps_the_whole_sentences_that_were_there() {
+    let mut rig = Rig::at_play();
+    let question = rig.until(Job::Tell);
+    rig.app.seat().since = None;
+    rig.tell(own(Own::Press));
+    assert_eq!(rig.turns().len(), 1);
+    assert!(!rig.app.seat().is_busy());
+    rig.app
+        .play_heard(question.number, Heard::End(GOOSE.into()));
+    assert_eq!(rig.turns().len(), 1);
+    rig.tell(own(Own::Press));
+    let question = rig.until(Job::Tell);
+    let piece = "Mara does not look up. The knife goes through the bread as if there were nobody \
+                 at the door. She has";
+    rig.app
+        .play_heard(question.number, Heard::Piece(piece.into()));
+    rig.app.seat().since = None;
+    rig.tell(own(Own::Press));
+    let text = "Mara does not look up. The knife goes through the bread as if there were nobody \
+                at the door.";
+    assert_eq!(rig.turns()[1], (By::Mate, text.to_owned()));
+    rig.app
+        .play_heard(question.number, Heard::End(GOOSE.into()));
+    assert_eq!(rig.turns().len(), 2);
+}
+
+#[test]
+fn her_character_is_never_moved_by_an_answer() {
+    let mut rig = Rig::at_play();
+    let bad = "\u{201c}Letters,\u{201d} Jem says, and sits down by the fire.";
+    let question = rig.until(Job::Tell);
+    rig.app
+        .play_heard(question.number, Heard::Piece(bad.into()));
+    assert_eq!(rig.app.seat().shown, "");
+    rig.app.play_heard(question.number, Heard::End(bad.into()));
+    let question = rig.until(Job::Tell);
+    rig.app.play_heard(question.number, Heard::End(bad.into()));
+    assert_eq!(rig.turns().len(), 1);
+    let trouble = rig.app.seat().trouble.clone();
+    assert!(trouble.is_some_and(|told| !told.is_empty()));
+    rig.show("play-refused");
+    rig.tell(own(Own::Press));
+    let question = rig.until(Job::Tell);
+    let half = format!("{GOOSE} I walk over to the fire.");
+    rig.app.play_heard(question.number, Heard::End(half));
+    assert_eq!(rig.turns()[1].1, GOOSE);
+}
+
+#[test]
+fn an_answer_is_asked_again_and_every_version_stays() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let id = rig.book().pieces[1].id;
+    rig.tell(own(Own::Again(id)));
+    let question = rig.until(Job::Tell);
+    rig.app
+        .play_heard(question.number, Heard::Piece("The lamp ".into()));
+    assert_eq!(rig.text(0), format!("{FIRST}\n\n{GOOSE}"));
+    rig.app.play_heard(question.number, Heard::End(LAMP.into()));
+    assert_eq!(rig.text(0), format!("{FIRST}\n\n{LAMP}"));
+    rig.show("play-versions");
+    rig.tell(own(Own::Choose(id, 0)));
+    assert_eq!(rig.text(0), format!("{FIRST}\n\n{GOOSE}"));
+    rig.tell(own(Own::Choose(id, 1)));
+    assert_eq!(rig.turns()[1].1, LAMP);
+    rig.follow(Command::Undo);
+    assert_eq!(rig.turns()[1].1, GOOSE);
+}
+
+#[test]
+fn turns_are_corrected_and_taken_out_with_undo() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    for (place, text) in [(0, HERS), (1, LAMP)] {
+        let id = rig.book().pieces[place].id;
+        rig.tell(own(Own::Edit(id)));
+        rig.tell(own(Own::Edited(Action::SelectAll)));
+        let paste = Edit::Paste(Arc::new(text.into()));
+        rig.tell(own(Own::Edited(Action::Edit(paste))));
+        if place == 1 {
+            rig.show("play-correct");
+        }
+        rig.tell(own(Own::Keep));
+        assert_eq!(rig.turns()[place].1, text);
+    }
+    assert_eq!(rig.text(0), format!("{HERS}\n\n{LAMP}"));
+    let id = rig.book().pieces[1].id;
+    rig.tell(own(Own::TakeOut(id)));
+    assert_eq!(rig.text(0), HERS);
+    rig.follow(Command::Undo);
+    rig.follow(Command::Undo);
+    assert_eq!(rig.text(0), format!("{HERS}\n\n{GOOSE}"));
+    rig.follow(Command::Undo);
+    assert_eq!(rig.text(0), format!("{FIRST}\n\n{GOOSE}"));
+}
+
+#[test]
+fn nothing_moves_while_an_answer_comes_in() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.say(HERS);
+    let question = rig.until(Job::Tell);
+    let (frames, foot) = (rig.frames(), rig.place_of(FOOT));
+    let field = rig.place_of(DRAFT);
+    for piece in ["She puts ", "a bucket ", "under the hole in the roof. "] {
+        rig.app
+            .play_heard(question.number, Heard::Piece(piece.into()));
+        assert_eq!((rig.frames(), rig.place_of(FOOT)), (frames.clone(), foot));
+        assert_eq!(rig.place_of(DRAFT), field);
+    }
+    rig.app.play_heard(question.number, Heard::End(RAIN.into()));
+    assert_eq!((rig.frames(), rig.place_of(FOOT)), (frames.clone(), foot));
+    rig.app.seat().trouble = Some("The partner did not answer.".into());
+    assert_eq!((rig.frames(), rig.place_of(DRAFT)), (frames, field));
+    let turns = rig.place_of(TURNS);
+    assert!(turns.height > 100.0 && turns.y + turns.height <= foot.y + 1.0);
+}
+
+#[test]
+fn without_a_model_one_card_shows_the_way_to_it() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let foot = rig.place_of(FOOT);
+    rig.app.play_states(Default::default(), Some(16_000));
+    rig.show("play-nobody");
+    assert_eq!(rig.place_of(FOOT), foot);
+    let has = |rig: &Rig, text: &str| rig.texts().iter().any(|(own, _)| own.contains(text));
+    assert!(has(&rig, "There is no model on this computer yet"));
+    rig.say(HERS);
+    assert_eq!(rig.turns().len(), 2);
+    assert_eq!(rig.app.seat().draft.text(), HERS);
+    let mut states = [State::Missing; Mind::ALL.len()];
+    states[Mind::Nemo as usize] = State::Coming(41);
+    rig.app.play_states(states, Some(16_000));
+    assert!(has(&rig, "41 %"));
+    assert_eq!(rig.place_of(FOOT), foot);
+    rig.tell(own(Own::Minds));
+    rig.show("play-minds");
+}
+
+#[test]
+fn the_way_of_the_play_is_chosen_for_each_book() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.tell(own(Own::Turns(Degree::Low)));
+    rig.tell(own(Own::Way));
+    rig.show("play-way");
+    rig.tell(Message::Escape);
+    rig.say(HERS);
+    let question = rig.until(Job::Tell);
+    assert!(question.system.contains("one to three sentences"));
+    rig.tell(own(Own::Mode(Mode::Alone)));
+    assert!(!rig.app.is_play_open() && !rig.app.seat().is_busy());
+    rig.show("play-alone");
+    rig.tell(own(Own::Mode(Mode::Play)));
+    assert!(rig.app.is_play_shown());
+}
+
 fn say(text: &str) {
     println!("{text}\n");
 }
@@ -159,6 +377,9 @@ fn a_real_scene_goes_well() {
     rig.app.play_real(lender);
     rig.app.settings.mind = mind;
     rig.make("Scene");
+    if std::env::var("QUILL_SCRIPT").is_ok() {
+        rig.tell(own(Own::Script(true)));
+    }
     for (place, line) in parts.next().unwrap().lines().enumerate() {
         let paste = Edit::Paste(Arc::new(line.into()));
         rig.tell(own(Own::Start(place, Action::Edit(paste))));

@@ -53,7 +53,6 @@ enum Work {
     Start,
     Card(String),
     Read(Vec<Arc<Piece>>, Vec<u32>),
-    Plan,
     Tell,
     Judge(Option<String>),
     Lines(Arc<Piece>),
@@ -69,10 +68,7 @@ enum Work {
 struct Round {
     turn: Turn,
     is_judged: bool,
-    is_read: bool,
     is_ready: bool,
-    has_cards: bool,
-    is_planned: bool,
     tries: u32,
     faults: Vec<Fault>,
     first: String,
@@ -132,7 +128,7 @@ impl Play {
     pub fn begin(&mut self, answers: [&str; 4]) {
         let start = Start::new(answers, &mut self.chance);
         start.settle(&mut self.book);
-        self.start = Some(start);
+        self.start = Some(start).filter(|start| !start.is_whole());
         self.touch(Change::Quiet);
     }
 
