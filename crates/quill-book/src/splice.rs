@@ -146,7 +146,11 @@ impl Book {
             let place = seen.iter().position(|seen| seen.end >= point);
             place.unwrap_or(last)
         };
-        let (first, final_one) = (at(cut.from), at(cut.until));
+        let final_one = at(cut.until);
+        let first = at(cut.from);
+        let gap = seen.get(first).map_or("", |own| &old[own.start..cut.from]);
+        let is_beside = !gap.is_empty() && is_blank(gap) && !gap.contains('\n');
+        let first = first - usize::from(is_beside && first > 0);
         let has_tail = final_one >= last;
         let start = seen.get(first).map_or(0, |seen| seen.start);
         let end = seen.get(final_one).filter(|_| !has_tail);
@@ -329,6 +333,26 @@ mod tests {
         book.rewrite(book.now, &format!("{text} A"));
         assert_eq!(all(&book)[2].1, "\"Me,\" she says. A");
         assert_eq!(book.chapters[0].tail, "");
+    }
+
+    #[test]
+    fn words_typed_behind_a_piece_in_the_middle_belong_to_it() {
+        let mut book = told();
+        let end = "Jem opens the door.";
+        let mut typed = end.to_owned();
+        for letter in " It is dark. Very dark.".chars() {
+            let old = format!("{typed}\n\nMara");
+            typed.push(letter);
+            change(&mut book, &old, &format!("{typed}\n\nMara"));
+        }
+        let rows = all(&book);
+        assert_eq!((rows.len(), rows[0].1), (3, typed.as_str()));
+        assert_eq!(rows[1].1, "Mara looks up. \u{201e}You?\u{201c}");
+        assert!(rows[1].2 && rows[2].2);
+        change(&mut book, "dark.\n\nMara", "dark. \n\nMara");
+        change(&mut book, "dark. \n\nMara", "dark. \n\nNobody.\n\nMara");
+        assert_eq!(all(&book)[1], (By::Writer, "Nobody.", false));
+        assert_eq!(all(&book).len(), 4);
     }
 
     #[test]

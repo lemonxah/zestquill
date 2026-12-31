@@ -1,11 +1,15 @@
-use super::{Change, Play, Work, longer};
+use super::{Change, Play, Trouble, Work, longer};
 use crate::asides::{self, Order};
 use crate::ask::{self, Form, Job, Question};
+use crate::gather::{self, Part};
+use crate::guard::Bar;
 use crate::pick::Turn;
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::{LONGER, Style};
-use crate::{known, pick, prompts, recall, stay};
-use quill_book::book::{By, Card, Chapter, Owner, Piece, prose};
+use crate::{checks, known, opening, pick, prompts, recall, sparks, stay};
+use quill_book::book::{Book, By, Card, Chapter, Owner, Piece, prose};
+use quill_book::chats::Desk;
+use quill_book::genre::EROTICA;
 use quill_book::way::Mode;
 use quill_book::words::{count, plain};
 use std::sync::Arc;
@@ -47,6 +51,13 @@ impl Play {
         Some(self.book.pieces.len() - 1 - place)
     }
 
+    fn unread_answer(&self) -> Option<usize> {
+        let last = self.book.pieces.len().checked_sub(1)?;
+        let mut near = self.book.pieces[last.saturating_sub(1)..].iter();
+        let is_open = near.any(|piece| piece.by == By::Mate && piece.is_waiting());
+        (is_open && self.older.is_empty()).then_some(last)
+    }
+
     fn older(&self) -> Option<usize> {
         let pieces = &self.book.pieces;
         let first = pieces.iter().position(|piece| piece.is_waiting())?;
@@ -65,6 +76,40 @@ impl Play {
         let is_unclear = piece.speakers.iter().any(String::is_empty);
         let is_open = piece.by == By::Mate && !piece.is_heard && is_unclear;
         is_open.then(|| piece.clone())
+    }
+
+    fn ungathered(&self) -> Option<Work> {
+        if self.way.is_silent {
+            return None;
+        }
+        let pieces = &self.book.pieces;
+        let part = |piece: &Piece| Part::of(piece).filter(|_| !piece.is_waiting());
+        let last = pieces.last().and_then(|piece| part(piece));
+        let place = match last {
+            Some(_) => pieces.len() - 1,
+            None => pieces.iter().position(|piece| part(piece).is_some())?,
+        };
+        let own = part(&pieces[place])?;
+        let is_same =
+            |piece: &Piece| part(piece) == Some(own) && piece.chapter == pieces[place].chapter;
+        let mut long = pieces[place].text.len();
+        let mut fits = |piece: &Piece, many: usize| {
+            long += piece.text.len();
+            many < TOGETHER && long <= GROUP && is_same(piece)
+        };
+        let (mut from, mut until) = (place, place);
+        while from > 0 && fits(&pieces[from - 1], until - from + 1) {
+            from -= 1;
+        }
+        while until + 1 < pieces.len() && fits(&pieces[until + 1], until - from + 1) {
+            until += 1;
+        }
+        Some(Work::Gather(pieces[from..=until].to_vec(), own))
+    }
+
+    pub fn has_records_to_make(&self, book: &Book) -> bool {
+        let mut pieces = book.pieces.iter();
+        !self.way.is_silent && pieces.any(|piece| piece.is_waiting() || piece.noted < 2)
     }
 
     fn reading(&self, place: usize) -> Work {
@@ -120,9 +165,38 @@ impl Play {
             return Some(Work::Judge(None));
         }
         if !round.is_ready {
+            let place = self.unread_answer().filter(|_| !round.has_looked);
+            if let Some(place) = place {
+                let round = self.round.iter_mut();
+                round.for_each(|round| round.has_looked = true);
+                return Some(self.reading(place));
+            }
+            if let Some(work) = self.unclear() {
+                return Some(work);
+            }
+            if let Some(trouble) = self.trouble.take() {
+                self.stop_at(Desk::Story);
+                self.trouble = Some(trouble);
+                return None;
+            }
             self.prepare();
         }
         Some(Work::Tell)
+    }
+
+    fn unclear(&mut self) -> Option<Work> {
+        let round = self.round.as_ref().filter(|_| self.book.is_adult)?;
+        let wishes = &round.turn.wishes;
+        let Some(Bar::Unclear(names)) = checks::bar(&self.book, &wishes.join(". ")) else {
+            return None;
+        };
+        if let Some(name) = names.iter().find(|name| self.can_find_age(name)) {
+            return Some(Work::Card(name.clone()));
+        }
+        if stay::goes_on(&self.book, wishes) {
+            self.trouble = Some(Trouble::Ages(names));
+        }
+        None
     }
 
     pub(super) fn work(&mut self) -> Option<Work> {
@@ -166,7 +240,15 @@ impl Play {
             return Some(self.reading(place));
         }
         let sums = self.unsummed().or_else(|| self.untitled());
-        sums.or_else(|| self.unnamed_chat())
+        if let Some(work) = sums.or_else(|| self.ungathered()) {
+            return Some(work);
+        }
+        let is_bare = |card: &&Card| !card.is_filled && card.owner == Owner::Shared && is_told;
+        let mut bare = self.book.stage.cast.iter().filter(is_bare);
+        if let Some(card) = bare.next().filter(|_| !self.way.is_silent) {
+            return Some(Work::Card(card.name.clone()));
+        }
+        self.unnamed_chat()
     }
 
     fn prepare(&mut self) {
@@ -205,7 +287,17 @@ impl Play {
             let wishes = self.round.as_ref().map(|round| &round.turn.wishes[..]);
             stay::is_on(&self.book, wishes.unwrap_or_default())
         };
-        let nudge = if self.is_help() || is_staying {
+        let is_erotic = self.book.is_adult && self.book.genre.names().contains(&EROTICA);
+        let wishes = self.round.as_ref().map(|round| round.turn.wishes.clone());
+        let opening = if self.is_help() && !is_staying {
+            let wishes = wishes.unwrap_or_default();
+            opening::asked(&mut self.book, &wishes, &mut self.chance)
+        } else {
+            String::new()
+        };
+        let nudge = if is_staying || is_erotic {
+            sparks::close(&mut self.book, &mut self.chance, is_staying)
+        } else if self.is_help() {
             String::new()
         } else {
             let nudge = pick::nudge(&mut self.book, &speakers, &mut self.chance);
@@ -214,11 +306,21 @@ impl Play {
             }
             nudge
         };
+        let tired = self.tired();
+        let names = if is_staying {
+            Vec::new()
+        } else {
+            pick::names(&self.book, &mut self.chance)
+        };
         if let Some(round) = &mut self.round {
             round.turn.speakers = speakers;
             round.turn.lent = lent;
             round.turn.nudge = nudge;
+            round.turn.opening = opening;
+            round.turn.tired = tired;
+            round.turn.names = names;
             round.turn.is_staying = is_staying;
+            round.turn.openness = self.way.openness;
             round.is_ready = true;
         }
     }
@@ -257,8 +359,15 @@ impl Play {
                 let known = |id: &u32| book.notes.iter().find(|note| note.id == *id);
                 let open: Vec<_> = open.iter().filter_map(known).collect();
                 let by = pieces.last()?.by;
-                let asked = prompts::read(book, &prose(pieces), by, &open);
-                self.form(Job::Read, asked, 420, COOL)
+                let first = pieces.first()?.id;
+                let before = book.moment_before(first).map(|moment| book.at(moment));
+                let before = before.as_deref().unwrap_or(book);
+                let asked = prompts::read(book, before, &prose(pieces), by, &open);
+                self.form(Job::Read, asked, 700, COOL)
+            }
+            Work::Gather(pieces, part) => {
+                let asked = gather::asked(book, &prose(pieces), *part);
+                self.form(Job::Gather, asked, 1400, COOL)
             }
             Work::Judge(text) => {
                 let last = book.pieces.last().map(|piece| piece.text.clone());
@@ -280,6 +389,7 @@ impl Play {
                 self.form(Job::Title, asked, 60, HEAT)
             }
             Work::Tell => self.telling()?,
+            Work::Mend(text) => self.mending(text)?,
             Work::Talk => self.talking()?,
             Work::Keep => self.form(Job::Keep, self.keeping()?, 700, COOL),
             Work::NameChat(chat) => self.form(Job::Title, self.naming(*chat)?, 60, COOL),
@@ -292,6 +402,7 @@ impl Play {
         style.length = self.way.lengths.of(self.book.way.turns);
         let turn = self.round.as_ref().map(|round| &round.turn);
         style.is_staying = turn.is_some_and(|turn| turn.is_staying);
+        style.openness = self.way.openness;
         let wishes = turn.map(|turn| turn.wishes.join(" "));
         let wishes = plain(&wishes.unwrap_or_default());
         let has = |word: &str| wishes.iter().any(|known| known == word);
@@ -307,7 +418,7 @@ impl Play {
         self.book.way.mode == Mode::Help
     }
 
-    fn telling(&mut self) -> Option<Question> {
+    pub(super) fn telling(&mut self) -> Option<Question> {
         let round = self.round.as_ref()?;
         let then = self.book.at(self.book.moment());
         let style = self.style();

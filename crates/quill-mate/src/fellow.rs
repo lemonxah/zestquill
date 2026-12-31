@@ -1,6 +1,7 @@
 use crate::known::{brief, ended, lasting, named, place, place_note};
 use crate::prompts::{LIMITS, MILD, OPEN, head};
 use crate::recall::{self, Shared};
+use quill_book::Ask;
 use quill_book::book::{Book, By, Card, Field, Piece};
 use quill_book::mark::{is_break, unmarked};
 use quill_book::moment::Moment;
@@ -21,6 +22,7 @@ const LAST: usize = 300;
 const NEWEST: usize = 3;
 const MOST_NAMED: usize = 3;
 const LINE: usize = 60;
+const DRAFT: usize = 500;
 const TURNS: usize = 900;
 const MOST_TURNS: usize = 16;
 const PLAN: usize = 260;
@@ -102,7 +104,39 @@ struct Passage {
     is_break: bool,
 }
 
-pub fn view(book: &Book, at: u32) -> Cow<'_, Book> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sight {
+    Whole,
+    Chapter,
+    Inside,
+}
+
+pub fn seen_from<'a>(book: &'a Book, ask: &Ask) -> (Cow<'a, Book>, Sight) {
+    if let Some(inside) = ask.pin.as_ref().and_then(|pin| book.up_to(pin)) {
+        return (Cow::Owned(inside), Sight::Inside);
+    }
+    let sight = if is_whole(book, ask.chapter) {
+        Sight::Whole
+    } else {
+        Sight::Chapter
+    };
+    (view(book, ask.chapter), sight)
+}
+
+pub fn draft(book: &Book, ask: &Ask) -> String {
+    let pad = ask.pad.and_then(|pad| book.pad(pad));
+    let text = pad.map_or(String::new(), |pad| unmarked(pad.text.trim()));
+    let words: Vec<&str> = text.split_inclusive(char::is_whitespace).collect();
+    let text = words[words.len().saturating_sub(DRAFT)..].concat();
+    if text.is_empty() {
+        return text;
+    }
+    format!(
+        "A draft of the author for this place of the story. It is not in the book yet, so nothing of it has happened, and it has no number:\n<draft>\n{text}\n</draft>\n"
+    )
+}
+
+fn view(book: &Book, at: u32) -> Cow<'_, Book> {
     let last = book.chapters.last().map(|chapter| chapter.id);
     let chapter = Some(at).filter(|id| book.chapter(*id).is_some()).or(last);
     match chapter {
@@ -111,7 +145,7 @@ pub fn view(book: &Book, at: u32) -> Cow<'_, Book> {
     }
 }
 
-pub fn is_whole(book: &Book, at: u32) -> bool {
+fn is_whole(book: &Book, at: u32) -> bool {
     let is_later = |piece: &Arc<Piece>| book.order(piece.chapter) > book.order(at);
     book.chapter(at).is_none() || !book.pieces.iter().any(is_later)
 }
@@ -319,7 +353,7 @@ fn cast(book: &Book, talk: &[Arc<Piece>]) -> String {
     text
 }
 
-fn storyline(book: &Book, is_whole: bool) -> String {
+fn storyline(book: &Book, sight: Sight) -> String {
     let mut text = String::new();
     let idea = &book.idea;
     let parts = [
@@ -330,7 +364,10 @@ fn storyline(book: &Book, is_whole: bool) -> String {
         ("What it is about", &idea.about),
         ("Tone", &idea.tone),
     ];
-    for (name, own) in parts.iter().filter(|(_, own)| is_whole && !own.is_empty()) {
+    for (name, own) in parts
+        .iter()
+        .filter(|(_, own)| sight == Sight::Whole && !own.is_empty())
+    {
         text.push_str(&format!("{name}: {}\n", ended(&brief(own, 60))));
     }
     let mut left = PLAN;
@@ -356,8 +393,8 @@ fn storyline(book: &Book, is_whole: bool) -> String {
     text
 }
 
-fn seen(book: &Book, is_whole: bool) -> String {
-    if is_whole {
+fn seen(book: &Book, sight: Sight) -> String {
+    if sight == Sight::Whole {
         return "You see the whole book as far as it is written.".into();
     }
     let number = book.chapters.len();
@@ -367,8 +404,13 @@ fn seen(book: &Book, is_whole: bool) -> String {
     } else {
         format!("chapter {number} \"{heading}\"")
     };
+    let place = if sight == Sight::Inside {
+        "in the middle"
+    } else {
+        "at the end"
+    };
     format!(
-        "You see the book as it stands at the end of {name}, and nothing after it. The questions are about this point of the story. What does not stand below has not happened yet: say then that it is not known at this point of the book, and never guess what comes later as if it were written."
+        "You see the book as it stands {place} of {name}, and nothing after it. The questions are about this point of the story. What does not stand below has not happened yet: say then that it is not known at this point of the book, and never guess what comes later as if it were written."
     )
 }
 
@@ -376,7 +418,7 @@ pub fn told_for(
     book: &Book,
     shared: &[Shared],
     talk: &[Arc<Piece>],
-    is_whole: bool,
+    sight: Sight,
     room: usize,
 ) -> Told {
     let limits = if book.is_adult { OPEN } else { MILD };
@@ -389,7 +431,7 @@ pub fn told_for(
         5. Do not go on with the story and do not write its next passage. A line as an example is fine if you are asked for one.\n\
         6. Questions that have nothing to do with the book are answered as well. Say it if you are not sure.\n\
         {limits} {LIMITS}\n\n{}\n",
-        seen(book, is_whole)
+        seen(book, sight)
     );
     if !book.title.is_empty() {
         text.push_str(&format!("The book is called {}.\n", book.title));
@@ -400,7 +442,7 @@ pub fn told_for(
     }
     let (law, ids) = lasting(book, LAW);
     text.push_str(&law);
-    text.push_str(&storyline(book, is_whole));
+    text.push_str(&storyline(book, sight));
     text.push_str(&cast(book, talk));
     let chapters = told(book);
     if !chapters.is_empty() {
@@ -425,12 +467,12 @@ pub fn told_for(
     }
 }
 
-pub fn turns(book: &Book, talk: &[Arc<Piece>], at: u32) -> Vec<Arc<Piece>> {
-    let is_all = is_whole(book, at);
-    let now = book.order(at);
+pub fn turns(book: &Book, talk: &[Arc<Piece>], ask: &Ask) -> Vec<Arc<Piece>> {
+    let now = book.reach(ask);
+    let is_all = is_whole(book, ask.chapter) && now.is_none_or(|(_, at)| at == usize::MAX);
     let is_fine = |piece: &&Arc<Piece>| {
-        let is_early = book.chapter(piece.chapter).is_some() && book.order(piece.chapter) <= now;
-        is_all || is_early
+        let own = || book.reach(&book.ask_of(piece));
+        is_all || own().is_some_and(|own| Some(own) <= now)
     };
     let mut left = TURNS;
     let fine: Vec<&Arc<Piece>> = talk.iter().filter(is_fine).collect();
@@ -561,8 +603,8 @@ mod tests {
         let chat = own.new_chat("");
         own.say(chat, By::Writer, words);
         let talk = own.chat(chat).unwrap().pieces.clone();
-        let then = view(book, at);
-        let told = told_for(&then, &[], &talk, is_whole(book, at), 350);
+        let (then, sight) = seen_from(book, &Ask::end_of(at));
+        let told = told_for(&then, &[], &talk, sight, 350);
         format!("{}\n{}", told.system, told.words)
     }
 
@@ -624,9 +666,9 @@ mod tests {
             })
             .collect();
         let talk = &own.chat(chat).unwrap().pieces;
-        assert_eq!(turns(&book, talk, ids[1]).len(), 2);
-        assert_eq!(turns(&book, talk, ids[0]).len(), 4);
-        assert_eq!(turns(&book, talk, 0).len(), 4);
+        assert_eq!(turns(&own, talk, &Ask::end_of(ids[1])).len(), 2);
+        assert_eq!(turns(&own, talk, &Ask::end_of(ids[0])).len(), 4);
+        assert_eq!(turns(&own, talk, &Ask::default()).len(), 4);
     }
 
     #[test]

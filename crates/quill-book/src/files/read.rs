@@ -1,6 +1,6 @@
 use super::disk::{self, trouble};
 use super::form::{More, loosely, parts, value};
-use super::lay::{EXPORT, Head, Rest, Row, SPELLING, TIMELINE, Told, folder};
+use super::lay::{ASKED, EXPORT, Head, Rest, Row, SPELLING, TAKEN, TIMELINE, Told, folder};
 use super::{ENDING, FORMAT, Files, Trouble, tree};
 use crate::book::{Book, By, Piece};
 use crate::cast::Card;
@@ -607,7 +607,9 @@ pub fn built(files: &Files, name: &str) -> Result<Built, Trouble> {
     cards(&mut reader, &std::mem::take(&mut rest.cast), book);
     notes(&mut reader, &std::mem::take(&mut rest.notes), book);
     chats(&mut reader, book);
+    book.take_asked(reader.json(ASKED).unwrap_or_default());
     pads(&mut reader, book);
+    book.take_taken(reader.json(TAKEN).unwrap_or_default());
     chapters(&mut reader, &head, &rows, &mut built);
     built.book.more = more;
     fill(&mut built.book, head, rest, name);

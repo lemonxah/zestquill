@@ -1,4 +1,4 @@
-use super::{Open, Paper};
+use super::{Open, Paper, Take};
 use crate::app::command::Command;
 use crate::app::popup::Target;
 use crate::app::project::Project;
@@ -18,12 +18,13 @@ use quill_book::Pad;
 use quill_book::pages::Pick;
 
 const WIDE: f32 = 760.0;
-const STATE: f32 = 940.0;
-const NAMES: f32 = 540.0;
-const WORDS: f32 = 690.0;
-const USED: f32 = 820.0;
+const STATE: f32 = 1000.0;
+const NAMES: f32 = 600.0;
+const WORDS: f32 = 750.0;
+const USED: f32 = 880.0;
 const TOOLS: f32 = 400.0;
 const SEND: &str = "The text becomes your turn at the place of the pad, and the other side answers";
+const ASK: &str = "Ask about the book as of the place of this pad. What is selected is quoted";
 const CHECK: &str = "Go to the next word that is not known (F4)";
 const HIGH: f32 = 40.0;
 const LEAST_PAGE: Size = Size::new(200.0, 110.0);
@@ -293,7 +294,12 @@ impl App {
         let id = pad.id;
         let has_text = !pad.is_empty();
         let does = |command: Command| has_text.then_some(Message::Do(command));
-        let put = does(Command::PutPad(id)).filter(|_| !project.is_waiting);
+        let (name, put) = if pad.passage.is_some() {
+            ("Back into the chapter", Command::Take(Take::Back(id)))
+        } else {
+            ("Put into the book", Command::PutPad(id))
+        };
+        let put = does(put).filter(|_| !project.is_waiting);
         let words = match own.words_selected() {
             0 => format!("{} words", number(own.words)),
             selected => format!("Selected: {} words", number(selected)),
@@ -315,8 +321,9 @@ impl App {
         };
         let more = || dots(Target::Pad(id), style.muted, 30.0);
         let foot = row![
-            text_button(style, "Put into the book", Look::Primary, put),
+            text_button(style, name, Look::Primary, put),
             self.send_button(id, size),
+            self.ask_button(size),
             self.check_button(has_text, size),
             tool("copy", "Copy the text", Command::CopyPad(id), has_text),
             space().width(Fill),
@@ -341,6 +348,16 @@ impl App {
         }
         let button = text_button(style, "Send to the role play", Look::Outlined, send);
         hinted(style, button, SEND, tooltip::Position::Top)
+    }
+
+    fn ask_button(&self, size: Size) -> Element<'_> {
+        let style = self.style;
+        let ask = Some(Message::Do(Command::Ask));
+        if !self.has_width(size, NAMES) {
+            return symbol_button(style, "message-circle-question-mark", ASK, false, ask);
+        }
+        let button = text_button(style, "Ask", Look::Outlined, ask);
+        hinted(style, button, ASK, tooltip::Position::Top)
     }
 
     fn check_button(&self, has_text: bool, size: Size) -> Element<'_> {

@@ -6,7 +6,7 @@ use super::*;
 use crate::book::{Book, By};
 use crate::cast::{Card, Owner, Relation};
 use crate::notes::{Kind, Note, State};
-use crate::{Desk, Stand};
+use crate::{Ask, Desk, Stand};
 use std::path::Path;
 
 fn full() -> Book {
@@ -86,6 +86,12 @@ fn padded() -> Book {
     book.new_pad(None, 8).unwrap();
     book.spelling.add("Aldmoor");
     book.spelling.pass("to edric then");
+    let ask = Ask::from_pad(&book, book.pads[0].id).unwrap();
+    let ids: Vec<u32> = book.chats[0].pieces.iter().map(|own| own.id).collect();
+    book.keep_ask(ids[0], &ask);
+    book.keep_ask(ids[1], &Ask::end_of(first));
+    let pad = book.take_passage(first, &(0..0), 9).unwrap();
+    book.pad_mut(pad).unwrap().text = "It rains.".into();
     book.checked()
 }
 
@@ -561,6 +567,39 @@ fn the_words_of_a_book_of_the_first_version_with_them_open() {
 }
 
 #[test]
+fn the_places_of_the_questions_of_the_first_version_with_them_open() {
+    let (_home, opened) = stored("format-1-asked", "The Mill");
+    let book = opened.book;
+    let asks: Vec<Ask> = book.chats[0]
+        .pieces
+        .iter()
+        .map(|own| book.ask_of(own))
+        .collect();
+    assert!(asks.iter().all(|ask| ask.chapter == 1));
+    assert_eq!(
+        [asks[0].pad, asks[1].pad, asks[2].pad],
+        [Some(9), Some(9), None]
+    );
+    let then = book.up_to(asks[0].pin.as_ref().unwrap()).unwrap();
+    assert_eq!(then.text(1), "The road to Aldmoor was dry.\n\nJem walks.");
+}
+
+#[test]
+fn the_passages_on_pads_of_the_first_version_with_them_open() {
+    let (_home, opened) = stored("format-1-taken", "The Mill");
+    let mut book = opened.book;
+    assert_eq!(book.passage_now(7).as_deref(), Some("Jem walks."));
+    assert!(!book.is_passage_changed(7) && book.is_passage_changed(8));
+    assert_eq!(
+        book.passage_now(8).as_deref(),
+        Some("It rains.\n\nAll day.")
+    );
+    book.put_back(7).unwrap();
+    let text = "The road to Aldmoor was dry.\n\nJem runs.\n\nIt rains.\n\nAll day.";
+    assert_eq!(book.text(1), text);
+}
+
+#[test]
 fn what_a_later_version_wrote_stays() {
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("a");
@@ -654,6 +693,18 @@ fn what_a_later_version_wrote_stays() {
             "\"words\"",
             "\"style\": \"later 22\",\n\"words\"",
         ),
+        (
+            "asked.json",
+            "\"questions\"",
+            "\"kind\": \"later 23\",\n\"questions\"",
+        ),
+        ("asked.json", "\"pad\"", "\"part\": \"later 24\",\n\"pad\""),
+        (
+            "taken.json",
+            "\"passages\"",
+            "\"kind\": \"later 25\",\n\"passages\"",
+        ),
+        ("taken.json", "\"pad\"", "\"part\": \"later 26\",\n\"pad\""),
     ];
     for (path, old, new) in changes {
         let own = text(&folder, path);
@@ -687,7 +738,7 @@ fn what_a_later_version_wrote_stays() {
         .values()
         .map(|bytes| String::from_utf8_lossy(bytes))
         .collect();
-    for count in 1..=22 {
+    for count in 1..=26 {
         let marks = [format!("\"later {count}\""), format!(" later:{count}")];
         assert!(
             marks.iter().any(|mark| all.contains(mark)),

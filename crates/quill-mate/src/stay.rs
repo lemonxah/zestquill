@@ -2,11 +2,17 @@ use super::checks;
 use super::guard;
 use super::style::telling;
 use quill_book::book::Book;
-use quill_book::notes::Kind;
-use quill_book::words::{has_words, plain, sentences};
+use quill_book::notes::{Kind, roots};
+use quill_book::words::{count, has_words, plain, sentences};
+use std::collections::BTreeSet;
 
 const LOOKS_BACK: usize = 4;
 const LEAST: usize = 4;
+const FEW: usize = 40;
+const PART: usize = 120;
+const STEP: usize = 40;
+const NEWEST: usize = 250;
+const SHARED: usize = 2;
 const CORE: [&str; 24] = [
     "moan",
     "thigh",
@@ -81,6 +87,47 @@ const LEAVES: [&str; 40] = [
     "end the scene",
 ];
 
+const WISHES: [&str; 14] = [
+    "smut",
+    "smutty",
+    "spicy",
+    "steamy",
+    "sexy",
+    "horny",
+    "fuck",
+    "fucks",
+    "fucking",
+    "bang",
+    "sex scene",
+    "love scene",
+    "in bed",
+    "to bed",
+];
+const ROUNDS: [&str; 22] = [
+    "afterglow",
+    "catch their breath",
+    "caught their breath",
+    "catching their breath",
+    "lay spent",
+    "lie spent",
+    "lies spent",
+    "first light",
+    "dawn breaks",
+    "dawn broke",
+    "sun rises",
+    "sun rose",
+    "sun came up",
+    "hours pass",
+    "hours passed",
+    "hours went by",
+    "drifting off",
+    "falling asleep",
+    "getting dressed",
+    "pulls away to leave",
+    "duty calls",
+    "duty called",
+];
+
 fn is_form_of(word: &str, root: &str) -> bool {
     let stem = root.strip_suffix('e').unwrap_or(root);
     let has_end = |root: &str, ends: &[&str]| {
@@ -97,20 +144,83 @@ fn found(words: &[String], known: &[&str]) -> usize {
 
 pub fn is_close(text: &str) -> bool {
     let words = plain(text);
-    let core = found(&words, &CORE);
-    guard::is_intimate(text) || core > 0 && core + found(&words, &WARM) >= LEAST
+    let least = if words.len() <= FEW { LEAST - 1 } else { LEAST };
+    let is_warm = |words: &[String]| {
+        let core = found(words, &CORE);
+        core > 0 && core + found(words, &WARM) >= least
+    };
+    let starts = (0..words.len()).step_by(STEP);
+    let mut near = starts.map(|at| &words[at..words.len().min(at + PART)]);
+    guard::is_intimate(text) || near.any(is_warm)
+}
+
+fn newest(book: &Book) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut words = 0;
+    for piece in book.pieces.iter().rev() {
+        for sentence in sentences(&piece.text).into_iter().rev() {
+            words += count(&sentence);
+            if words > NEWEST && !kept.is_empty() || leaves(&sentence) {
+                kept.reverse();
+                return kept.join(" ");
+            }
+            kept.push(sentence);
+        }
+    }
+    kept.reverse();
+    kept.join(" ")
 }
 
 pub fn leaves(text: &str) -> bool {
-    let words = plain(&telling(text));
-    let mut phrases = LEAVES.iter();
-    phrases.any(|phrase| has_words(&words, &plain(phrase)))
+    has_any(text, &LEAVES)
 }
 
-fn after_leaving(text: &str) -> Option<String> {
-    let sentences = sentences(text);
-    let place = sentences.iter().rposition(|sentence| leaves(sentence))?;
-    Some(sentences[place + 1..].join(" "))
+fn has_any(text: &str, known: &[&str]) -> bool {
+    let words = plain(&telling(text));
+    known.iter().any(|phrase| has_words(&words, &plain(phrase)))
+}
+
+pub struct Plot {
+    lines: Vec<BTreeSet<String>>,
+    before: Vec<String>,
+}
+
+impl Plot {
+    pub fn of(book: &Book) -> Self {
+        let names = book.stage.cast.iter();
+        let names: BTreeSet<String> = names.flat_map(|card| roots(&card.name)).collect();
+        let lines = book.notes.iter().filter(|note| {
+            let is_line = matches!(note.kind, Kind::Main | Kind::Side | Kind::Promise);
+            is_line && !is_close(&note.text) && !is_close(&note.name)
+        });
+        let lines = lines.map(|note| {
+            let words = roots(&format!("{} {}", note.name, note.text));
+            words.difference(&names).cloned().collect()
+        });
+        let last = book.pieces.iter().rev().take(LOOKS_BACK);
+        let before = last.map(|piece| format!("{} ", piece.text));
+        Self {
+            lines: lines.collect(),
+            before: plain(&before.collect::<String>()),
+        }
+    }
+
+    pub fn ends(&self, sentence: &str) -> bool {
+        let words = plain(&telling(sentence));
+        let mut phrases = LEAVES.iter().chain(&ROUNDS).map(|phrase| plain(phrase));
+        phrases.any(|phrase| has_words(&words, &phrase) && !has_words(&self.before, &phrase))
+    }
+
+    pub fn has(&self, sentence: &str) -> bool {
+        let words = roots(sentence);
+        let mut lines = self.lines.iter();
+        !is_close(sentence) && lines.any(|line| line.intersection(&words).count() >= SHARED)
+    }
+}
+
+pub fn strays(text: &str, book: &Book) -> bool {
+    let plot = Plot::of(book);
+    plot.ends(text) || sentences(text).iter().any(|sentence| plot.has(sentence))
 }
 
 pub fn is_plot(kind: Kind) -> bool {
@@ -130,24 +240,20 @@ pub fn without_plot(book: &Book) -> Book {
 }
 
 pub fn is_on(book: &Book, wishes: &[String]) -> bool {
-    if !book.is_adult || checks::bar(book, "").is_some() {
-        return false;
-    }
+    book.is_adult && checks::bar(book, "").is_none() && goes_on(book, wishes)
+}
+
+pub fn goes_on(book: &Book, wishes: &[String]) -> bool {
     if wishes.iter().any(|wish| leaves(wish)) {
         return false;
     }
-    if wishes.iter().any(|wish| is_close(wish)) {
+    if wishes
+        .iter()
+        .any(|wish| is_close(wish) || has_any(wish, &WISHES))
+    {
         return true;
     }
-    for piece in book.pieces.iter().rev().take(LOOKS_BACK) {
-        if let Some(rest) = after_leaving(&piece.text) {
-            return is_close(&rest);
-        }
-        if is_close(&piece.text) {
-            return true;
-        }
-    }
-    false
+    is_close(&newest(book))
 }
 
 #[cfg(test)]
@@ -191,6 +297,24 @@ mod tests {
     }
 
     #[test]
+    fn only_the_newest_text_and_words_that_stand_together_count() {
+        let plain_words =
+            "The road goes on past the mill and the river is loud under it. ".repeat(20);
+        let far = format!(
+            "He had no desire to go. {plain_words} The bread is warm. {plain_words} She touched the wall with one finger. {plain_words} His breath stood in the cold."
+        );
+        assert!(!is_close(&far));
+        assert!(is_close(&format!("{plain_words} {CLOSE} {plain_words}")));
+        assert!(is_close("She kisses her neck and pulls the sheet away."));
+        let mut book = open_book();
+        book.add(By::Mate, &format!("{CLOSE} {plain_words}"), Vec::new());
+        assert!(!is_on(&book, &[]));
+        book.add(By::Writer, CLOSE, Vec::new());
+        book.add(By::Mate, "\"Do not stop,\" Mara says.", Vec::new());
+        assert!(is_on(&book, &[]));
+    }
+
+    #[test]
     fn it_needs_a_book_for_adults_and_only_adults_in_the_scene() {
         let mut book = open_book();
         book.add(By::Writer, CLOSE, Vec::new());
@@ -202,6 +326,21 @@ mod tests {
         assert!(!is_on(&book, &[]));
         book.stage.cast[1].age = Some(17);
         assert!(!is_on(&book, &["they make love".into()]));
+    }
+
+    #[test]
+    fn a_scene_in_the_morning_is_not_ended_by_the_morning() {
+        let mut book = open_book();
+        let text = "The morning light lies on the bed. Mara shivers.";
+        assert!(strays(text, &book));
+        book.add(
+            By::Writer,
+            &format!("In the morning light, {CLOSE}"),
+            Vec::new(),
+        );
+        assert!(!strays(text, &book));
+        assert!(strays("Hours later they get up.", &book));
+        assert!(strays("They lay spent on the sheets.", &book));
     }
 
     #[test]

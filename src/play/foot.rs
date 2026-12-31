@@ -1,15 +1,19 @@
 use super::head::{Choice, SIDE};
 use super::lengths::LENGTHS;
 use super::minds::Need;
+use super::place::{NAME, pin_name};
 use super::seat::{AsOf, Seat, Tab};
 use super::sheets::{STYLES, length};
 use super::{DRAFT, FOOT, MEASURE, Message};
+use crate::app::command::Command;
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, Style, button_style, choice, clipped, fade, hinted, label, mix, small,
-    text_button,
+    Element, Look, ROW, SMALL, Style, button_style, choice, clipped, fade, hinted, label, mix,
+    sized_button, small, text_button,
 };
+use crate::pads::Take;
+use crate::spelling::{Where, asks};
 use crate::view::side::field_style;
 use iced::keyboard::key::{Key, Named};
 use iced::widget::text::Wrapping;
@@ -21,9 +25,12 @@ use quill_book::{Degree, Mode, Owner};
 const LINES: f32 = 5.0;
 const DRAFT_PART: f32 = 0.22;
 const BUTTON: f32 = 5.4;
+const TO_PAD: &str = "Write in a scratch pad. What stands in the field goes along";
 const NOTHING: &str = "Nothing of this gets into the book.";
 const PLACES: &str = "The answers know the book up to the end of this chapter and nothing that \
                       comes later";
+const PAD: &str = "The answers know the text of the pad and the book up to its place, and nothing \
+                   that comes later";
 
 pub(super) fn bound(press: KeyPress, is_draft: bool) -> Option<Binding<app::Message>> {
     let has_focus = matches!(press.status, text_editor::Status::Focused { .. });
@@ -56,16 +63,15 @@ pub(super) fn talk_ground(style: Style) -> Color {
 }
 
 impl App {
-    fn play_stand<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
+    fn play_stand<'a>(&'a self, project: &'a Project, seat: &'a Seat, tab: Tab) -> Element<'a> {
         let style = self.style;
-        let book = &project.book;
         let open = |name: &'static str| -> Element<'a> {
             let message = Some(app::Message::Play(Message::Minds));
             text_button(style, name, Look::Outlined, message).into()
         };
-        let ask = || self.play_button(project, seat);
-        let trouble = &seat.slate(book).trouble;
-        let stand = seat.stand(seat.desk(book));
+        let ask = || self.play_button(project, seat, tab);
+        let trouble = &seat.slate(tab).trouble;
+        let stand = seat.stand(seat.desk(tab));
         let need = self.partner.need(&self.settings);
         let (text, colour, button) = match (need, trouble, stand) {
             (Some(Need::Program), ..) => {
@@ -81,11 +87,16 @@ impl App {
                 (text.to_owned(), style.warning, open("Get one"))
             }
             (None, _, Some(stand)) => (stand, style.text, ask()),
+            (None, Some(trouble), None) if self.asks_ages(tab) => {
+                let message = Some(app::Message::Play(Message::Ages));
+                let button = text_button(style, "Set the age", Look::Outlined, message);
+                (trouble.clone(), style.warning, button.into())
+            }
             (None, Some(trouble), None) => (trouble.clone(), style.warning, ask()),
             (None, None, None) => {
                 let mind = self.partner.mind(&self.settings);
                 let name = mind.map_or("", |mind| mind.entry().name);
-                let text = match seat.tab(book) {
+                let text = match tab {
                     Tab::Story => format!("{name}, on this computer"),
                     Tab::Talk => format!("{NOTHING} {name}, on this computer"),
                 };
@@ -101,10 +112,14 @@ impl App {
             .into()
     }
 
-    fn play_hint(&self, project: &Project, seat: &Seat) -> String {
+    fn play_hint(&self, project: &Project, seat: &Seat, tab: Tab) -> String {
         let book = &project.book;
-        if seat.tab(book) == Tab::Talk {
-            return format!("Ask anything about the story. {NOTHING}");
+        if tab == Tab::Talk {
+            let what = match self.pad_asked() {
+                Some(_) => "about the text on the pad or anything in the story",
+                None => "anything about the story",
+            };
+            return format!("Ask {what}. {NOTHING}");
         }
         if seat.is_start(book) {
             return "How it begins: your first lines. Left empty, the other side begins.".into();
@@ -154,20 +169,42 @@ impl App {
             app::Message::Play(Message::Script(own.0))
         });
         let forms = container(hinted(self.style, forms, STYLES, above));
+        let to_pad = app::Message::Do(Command::Take(Take::Draft));
         row![
             turns.width(FillPortion(8)),
             space().width(6),
-            forms.width(FillPortion(7))
+            forms.width(FillPortion(7)),
+            space().width(6),
+            sized_button(
+                self.style,
+                "notebook-pen",
+                18.0,
+                TO_PAD,
+                false,
+                Some(to_pad),
+                above
+            ),
         ]
+        .align_y(Center)
         .into()
+    }
+
+    pub(crate) fn here_name(&self, project: &Project) -> String {
+        let book = &project.book;
+        let Some(pad) = self.pad_asked().and_then(|id| book.pad(id)) else {
+            let here = project.chapter_here();
+            let here = here.map_or("the whole book".into(), |id| book.heading(id));
+            return format!("{here} (where I am)");
+        };
+        let place = pad.pin.as_ref().map(|pin| pin_name(book, pin, NAME));
+        let place = place.unwrap_or("the end of the book".into());
+        format!("{}, {place}", pad.name)
     }
 
     fn talk_options<'a>(&'a self, project: &'a Project, seat: &'a Seat, wide: f32) -> Element<'a> {
         let style = self.small_style();
         let book = &project.book;
-        let here = project.chapter_here();
-        let here = here.map_or("the whole book".into(), |id| book.heading(id));
-        let mut places = vec![Choice(AsOf::Here, format!("{here} (where I am)"))];
+        let mut places = vec![Choice(AsOf::Here, self.here_name(project))];
         let chapters = book.chapters.iter();
         places.extend(chapters.map(|own| Choice(AsOf::Chapter(own.id), book.heading(own.id))));
         places.push(Choice(AsOf::Whole, "The whole book".into()));
@@ -177,23 +214,25 @@ impl App {
         let places = choice(style, places, now, |own| {
             app::Message::Play(Message::AsOf(own.0))
         });
-        hinted(self.style, places, PLACES, tooltip::Position::Top)
+        let is_pad = seat.as_of == AsOf::Here && self.pad_asked().is_some();
+        let hint = if is_pad { PAD } else { PLACES };
+        hinted(self.style, places, hint, tooltip::Position::Top)
     }
 
     pub(super) fn play_foot<'a>(
         &'a self,
         project: &'a Project,
         seat: &'a Seat,
+        tab: Tab,
         size: Size,
     ) -> Element<'a> {
         let style = self.style;
-        let tab = seat.tab(&project.book);
         let least = style.size * 1.3 * LINES + 14.0;
         let height = (size.height * DRAFT_PART).max(least).round();
         let wide = size.width.min(style.size * MEASURE) - 2.0 * SIDE;
-        let field = iced::widget::text_editor(seat.slate(&project.book).draft.content())
-            .id(DRAFT)
-            .placeholder(self.play_hint(project, seat))
+        let field = iced::widget::text_editor(seat.slate(tab).draft.content())
+            .id(tab.id(DRAFT))
+            .placeholder(self.play_hint(project, seat, tab))
             .size(style.size)
             .font(style.font)
             .padding([6, 10])
@@ -208,23 +247,27 @@ impl App {
                 }
                 look
             });
+        let own = Where::Draft(tab);
+        let field = asks(self.marked(field, &own), own, [6, 10]);
         let options = match tab {
             Tab::Story => self.story_options(project),
             Tab::Talk => self.talk_options(project, seat, wide),
         };
-        let foot = column![options, field, self.play_stand(project, seat)];
+        let high = ROW.max(self.small_style().size * 1.3 + 12.0);
+        let options = container(options).center_y(high);
+        let foot = column![options, field, self.play_stand(project, seat, tab)];
         let foot = foot.spacing(6).padding([6.0, SIDE]);
         container(foot.max_width(style.size * MEASURE))
-            .id(FOOT)
+            .id(tab.id(FOOT))
             .center_x(Fill)
             .into()
     }
 
-    fn play_button<'a>(&self, project: &Project, seat: &Seat) -> Element<'a> {
+    fn play_button<'a>(&self, project: &Project, seat: &Seat, tab: Tab) -> Element<'a> {
         let style = self.style;
         let book = &project.book;
-        let (tab, is_empty) = (seat.tab(book), seat.slate(book).draft.is_empty());
-        let is_busy = seat.is_busy_at(seat.desk(book));
+        let is_empty = seat.slate(tab).draft.is_empty();
+        let is_busy = seat.is_busy_at(seat.desk(tab));
         let is_open = seat.has_open_question(book);
         let has_words = tab == Tab::Story || !is_empty || is_open;
         let is_possible = is_busy || has_words && self.partner.mind(&self.settings).is_some();

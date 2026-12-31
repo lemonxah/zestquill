@@ -11,17 +11,24 @@ use quill_book::words::short;
 use quill_book::{Book, Pin};
 
 const NEXT: usize = 240;
-const NAME: usize = 48;
+pub(super) const NAME: usize = 48;
 const LEAD: &str = "Lead up to this";
 
-fn place_name(book: &Book) -> String {
-    let heading = book.heading(book.now);
-    let known = book.play.as_ref().filter(|_| book.is_inside());
-    let Some(pin) = known.map(|own| &own.pin) else {
-        return format!("{heading}, at the end");
-    };
+pub(super) fn pin_name(book: &Book, pin: &Pin, letters: usize) -> String {
+    let heading = book.heading(pin.chapter);
     let side = if pin.is_after { "after" } else { "before" };
-    format!("{heading}, {side}: {}", short(&unmarked(&pin.words), NAME))
+    match short(&unmarked(&pin.words), letters) {
+        words if words.is_empty() => heading,
+        words => format!("{heading}, {side}: {words}"),
+    }
+}
+
+fn place_name(book: &Book) -> String {
+    let known = book.play.as_ref().filter(|_| book.is_inside());
+    match known {
+        Some(own) => pin_name(book, &own.pin, NAME),
+        None => format!("{}, at the end", book.heading(book.now)),
+    }
 }
 
 impl Project {

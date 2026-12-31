@@ -53,20 +53,23 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - Every pad has a place in the book. It stands at the top of the pad and as a mark at the edge of the page, and a click on the mark opens the pad. "Show" goes to the place, "Move" waits for a click on the new place, "To the end of the book" puts it behind the last chapter.
 - The place stays with its paragraph when other text changes. If the paragraph is deleted, the place goes to the paragraph before it, and the pad says so. The text of the pad stays.
 - "Put into the book" writes the text at the place. The pad keeps its text, is marked as used, and its place moves behind the new text. Ctrl+Z takes it out of the book again.
+- "Take to a pad" in the menu of the page copies the selected paragraphs, or the paragraph that was clicked, to a new pad. The button with the notebook below a turn of the role play does the same with that turn. The chapter keeps its text. Such a pad has "Back into the chapter" in place of "Put into the book": it replaces the passage with the text of the pad. If the passage was changed in the chapter meanwhile, both versions are shown and one of them is chosen. A passage that is on a pad already opens that pad.
+- "Move" and "To the end of the book" end the tie between a pad and its passage. The pad then has "Put into the book" again. The tie also ends when the chapter is split inside the passage or deleted.
 - "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
+- "Ask" opens the side chat for questions as of the place of the pad. What is selected is quoted into the field. In a window of its own, the pad has the side chat beside it, and F8 opens and closes it there.
 - "Check" goes to the next word that is not known, see below.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
 ## Spelling
 
-Words that are not known have a wavy line below them, on the page and on the pads. The text is compared with a list of English words on this computer. Nothing is corrected by itself.
+Words that are not known have a wavy line below them, on the page and on the pads. In the fields of cards, pages of the world, ideas and the storyline, and in the field of the role play, they are red. The text is compared with a list of English words on this computer. Nothing is corrected by itself.
 
 - A right click on a marked word shows up to five similar words. A click puts one in its place.
-- F4 and Shift+F4 go to the next marked word and the one before, and open this menu. The arrow keys and Enter choose, Escape closes it.
-- "Add to the words of this book" and "Add to the words of all books" make a word known. A right click on such a word has "Take out of the words of this book". "Ignore here" removes the line only at this place.
+- F4 and Shift+F4 go to the next marked word on the page and the one before, and open this menu. The arrow keys and Enter choose, Escape closes it.
+- "Add to the words of this book" and "Add to the words of all books" make a word known. A right click on such a word has "Take out of the words of this book". "Ignore here" removes the mark only at this place.
 - The names of the characters, places and other pages of the world are known by themselves, also as "Mara's". On pages of the kind "Language", every word of the text is known.
 - The word at the cursor is marked when the cursor leaves it.
-- The button "A" with the tick above the page switches the lines off and on. "Settings" has the same switch, and the English of the book: British, American or both.
+- The button "A" with the tick above the page switches the marks off and on. "Settings" has the same switch, and the English of the book: British, American or both.
 - Books in other languages have no marks. The language is set in the export under "Front and back" and is English at first.
 
 ## Role play
@@ -77,21 +80,48 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
 - Your character is never moved by the other side. If an answer does so, it is written again.
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
-- Characters who come in get a card under Characters.
+- The button with the notebook above the field opens a scratch pad at the place of the role play and takes along what stands in the field. "Send to the role play" sends it from there.
 - The line below the tabs names the place where the role play goes on: the end of a chapter, or before or after a paragraph. The list changes the chapter. The button with the bent arrow goes on at the cursor in the text: before the paragraph if the cursor is in front of its first letter, else after it. The button with the arrow down leads to the end of the book.
 - In the middle of a chapter, turns and answers are put in one after the other, and the text behind them stays as it is. The model is told what is known at this place. With "Lead up to this", which is on at first, it also gets the paragraph behind it, up to 120 words, so that the scene leads there.
 - The buttons at the top of the panel put it on the other side of the page or into a window of its own. The button in that window, or closing it, brings the panel back. On the left side, it stands beside an open card if the window is wide enough. The choice and the size of the window are kept for each book.
 - The model knows the genre, the idea, the storyline, the cards, the relationships, the world and the story lines of the book, as far as they matter for the scene. It is told nothing that stands in later chapters.
 - "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it, and what is already in the book does not change.
 - "Answers" is the length that is asked for: short, medium or long. What each of them means is set in "How this book is written" (gear), 10 to 2000 words, for all books; at first 30, 60 and 140. From 80 words on, the AI goes on with its turn until about that length is reached or it has nothing new to tell. An answer can be shorter or longer.
-- "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, adult stories, sex scenes, and who writes.
+- "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, the pace, the planned length, adult stories, sex scenes, the phrases to avoid, whether notes are taken, and who writes.
+- "Pace" has fast, medium, slow and very slow. Fast: every answer moves the story on. Slow and very slow: more description, small steps, no jumps in time, and nothing is solved in passing. "By length" takes the pace from the planned length over all volumes: up to 120 pages fast, up to 380 medium, up to 1200 slow, above that very slow.
+- "Planned length" is the number of pages, the volume and the number of volumes. A page counts as 280 words. The model is told on which page of the plan the book is. Without a planned length, the pace is medium.
+- The model sees 16,384 tokens at a time, about 11,000 words with everything that is sent along. After every turn it writes down how things stand: who is where, clothes, wounds, what is open or in somebody's hands. This goes along with the next turn. Older text goes along as a summary.
 - A long answer is written in several steps. Sentences that repeat earlier text or break a rule are left out, and further steps follow until about nine tenths of the wanted words are there.
-- "Sex scenes: Stay in the scene" works in books with adult stories on. While a scene is intimate, the model gets no storylines, plans and events, and it is told not to end the scene and not to jump ahead. The scene ends with your own text or a wish, for example "the next morning". The program knows such a scene and its end by English words.
+- "Sex scenes: Stay in the scene", on at first, works in books with adult stories on. A scene stays where you put it: while it is intimate, the model gets no storylines, plans and events, it is told not to end the scene and not to jump ahead, and sentences that do so are left out. The scene ends with your own text or a wish, for example "the next morning". The model is also told not to begin such a scene by itself. The program knows such a scene and its end by English words. "Follow the story" switches this off.
+- "How they are told" sets how openly: hinted, like the text before, or with every detail. At first it is every detail. An answer that only hints at the scene or tells of something else is then asked for again.
+- In a book with the genre "erotica", such scenes are the main matter: the model takes them up when the text gives a reason. In all other genres it waits for you.
+- "Phrases to avoid" (gear, "Edit the list") is a list of worn-out phrases, for all books. At first it has 88. When an answer has one of them, the model is asked for another sentence in its place; if that fails twice, the sentence is left out, unless somebody speaks in it. One phrase stands on each line. Other forms of the words are found too: `trace` also finds "traced". `XX`, `YY` or `…` stand for up to five other words, `/` stands between words that mean the same: `XX finger/hand traces YY's spine/back`. A selected phrase on the page gets there with a right click, "Avoid this phrase". An empty list switches this off. Your own text is not changed.
+- In a sex scene, every step gets two suggestions for something particular that could happen, taken at random from a built-in list. The model may leave them out.
+- For somebody new, the model gets four names to choose from, taken at random from a built-in list.
+- If you name no place in co-writer mode, the first scene of a book gets a place from a built-in list that fits the genre. A new chapter, and a wish such as "the next morning", get a place as a suggestion too. A wish with a place, for example "they meet in the barn", or the place in the panel goes first.
+- In an intimate scene, the age of everybody has to be known. For characters that the AI brought in, it is taken from the story and put on the card. For characters that you brought in, the program asks once.
 - The newest answer has a coloured ground on the page until the next turn is sent.
 
 The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
+
+## Notes from the text
+
+The program fills the cards and the pages from the text of the book, no matter if you wrote it alone, with the co-writer or in a role play:
+
+- Characters: a card for everyone with a name who takes part, the relationships, and under "What the story did" what a scene changed for them.
+- World: places with "Where it is" (a room, the house, the town), history, rules, magic, peoples and groups, languages and things.
+- Events, story lines, and the genre if none is chosen.
+
+The local model reads the new text after each turn. It reads text that you write yourself, and text that was in the book before, after nothing was typed for 20 seconds. Each passage is read twice, once for the people and once for the world. "Take notes: Off" in "How this book is written" stops this. Without a model, nothing is read.
+
+- All of it can be edited, and you can add entries of your own. What you wrote on a card or a page is never changed. New facts stand below it as a list with the chapter they come from.
+- The x beside such a fact takes it out, and it is not noted again.
+- A character or a page that is named in the text cannot be deleted. It can be renamed and changed.
+- A fact belongs to the passage it comes from. If the passage is taken out, the fact goes too. Earlier in the book, the model is not told of it.
+- "Married" is only noted if the text says so.
+- Notes can be wrong or miss something, since a small model makes them.
 
 ## Side chat
 
@@ -99,9 +129,11 @@ The tab "Side chat" of the panel answers questions about the story: who knows wh
 
 - A book can have several side chats. The first question makes one. The buttons beside the list make a new one, rename it and delete it. A deleted chat comes back with undo.
 - "As of" sets how far the answers know the book: up to the end of the chapter where you are, of another chapter, or the whole book. With a chapter, nothing that comes later is given to the model.
+- From a scratch pad, a question is asked as of the place of the pad: the answers know the book up to the paragraph where the pad stands, and the text of the pad as a draft that has not happened yet. Of a pad with more than 500 words, the last 500 are given.
+- "Ask about this" in the menu of selected text, on the page and on a pad, quotes it into the field. Of a longer selection, the first 400 words are quoted.
 - An answer names the chapter or scene where something stands. The buttons below it go there.
 - Questions and answers can be corrected and taken out, and an answer can be written again. Every version stays.
-- "Keep in the notes" reads an answer, or the part of it that is selected, and proposes entries for the characters, the world, the events and the story lines. What is ticked is kept. "Put on the page" writes it at the cursor in the text.
+- "Keep in the notes" reads an answer, or the part of it that is selected, and proposes entries for the characters, the world, the events and the story lines. What is ticked is kept. "Put on the page" writes it at the cursor in the text, or "Put on the pad" at the cursor of the pad.
 - While the role play waits for an answer, a question waits until it is written, and the other way round.
 
 ## Export
@@ -145,7 +177,7 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | Ctrl++, Ctrl+-, Ctrl+0 | Size of the page |
 | F4, Shift+F4 | Next word that is not known, the one before |
 | F7 | Scratch pad, and back to the page |
-| F8 | Role play and side chat. If the panel has a window of its own: the other window |
+| F8 | Role play and side chat. If the panel has a window of its own: the other window. In the window of a pad: the side chat beside it |
 | Ctrl+Shift+Space | Change between story and side chat |
 | F9, F10, F11 | List, card, only the page |
 | Escape | Close what is open |
@@ -172,6 +204,8 @@ Folder of a book:
 | `pads/` | One file for each scratch pad |
 | `timeline.json` | Branches of the storylines, written when there are some |
 | `export.json` | Settings of the export |
+| `asked.json` | The place each question of a side chat was asked about, written when there are some |
+| `taken.json` | The passages that scratch pads were taken from, written when there are some |
 | `spelling.json` | Known words of this book and the places that are ignored, written when there are some |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
@@ -198,10 +232,11 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 - On Wayland, a program cannot place its windows or bring them to the front. Windows come back with their size and not with their place, and F8 only marks the other window in the task bar if the desktop does that.
 - What you write on a card holds for the whole book. A question as of an early chapter gets the whole card, even if a part of it happens later. Events and points of the storyline are only given from their chapter on. If they have no chapter, they are only given at the end of the book.
+- A question from a scratch pad gets the events of the chapter in which the pad stands, even if they happen after its place in the chapter.
 - A scene that is put into an earlier chapter does not change the chapters behind it, even if they no longer fit.
 - The place of the role play is not kept when the book is closed. It starts at the end of the chapter again.
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
-- Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Cards, notes and the field of the role play are not checked.
+- Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Names, ages and the entries that are offered for the cards are not checked.
 - No pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.

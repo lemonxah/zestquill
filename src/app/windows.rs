@@ -114,8 +114,8 @@ impl App {
             return space().into();
         };
         let content = match pane.what {
-            What::Play => self.play_panel(project, pane.size, self.play_tools(true)),
-            What::Pad(id) => self.pad_panel(project, id, pane.size, true),
+            What::Play => self.play_panel(project, pane.id, pane.size),
+            What::Pad(id) => self.pad_window(project, id, pane),
         };
         self.framed(pane.id, content)
     }
@@ -241,7 +241,7 @@ impl App {
                     | Message::Do(Command::Back | Command::Ahead | Command::Save | Command::Quit)
             ),
             Some(What::Pad(_)) => match &message {
-                Message::Escape | Message::Next(_) | Message::Shut => true,
+                Message::Escape | Message::Next(_) | Message::Shut | Message::Play(_) => true,
                 Message::Arrow(_) | Message::Enter => self.is_menu_in(window),
                 Message::Do(command) => is_for_pads(command),
                 _ => false,
@@ -301,9 +301,9 @@ impl App {
         Task::batch([raise(window), focus(self.first_field(window))])
     }
 
-    pub(super) fn first_field(&self, window: window::Id) -> Id {
+    pub(crate) fn first_field(&self, window: window::Id) -> Id {
         match self.what(window) {
-            Some(What::Play) => Id::new(DRAFT),
+            Some(What::Play) => self.tab_in(window).id(DRAFT),
             Some(What::Pad(id)) => Paper::Pad(id).id(),
             None => {
                 let pad = self.project.as_ref().and_then(Project::pad_in_use);

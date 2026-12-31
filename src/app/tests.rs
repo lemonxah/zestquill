@@ -1,13 +1,18 @@
+mod asking;
+mod avoiding;
 mod boards;
 mod export;
 mod flowing;
 mod lanes;
 mod lasting;
+mod marking;
 mod news;
 mod pads;
 mod place;
 mod play;
+mod records;
 mod spelling;
+mod taking;
 mod talk;
 mod windows;
 
@@ -445,14 +450,22 @@ fn cards_are_filled_renamed_and_deleted_with_undo() {
     rig.follow(Command::Undo);
     assert!(fields::card(rig.book(), "Jem").is_some());
     rig.follow(Command::RemoveCard("Jem".into()));
-    assert!(
-        fields::card(rig.book(), "Mara")
-            .unwrap()
-            .relations
-            .is_empty()
-    );
+    assert!(fields::card(rig.book(), "Jem").is_some());
+    let told = rig.app.told.as_ref().unwrap();
+    assert!(told.text.starts_with("Jem is part of the story"));
+    let ties = |rig: &Rig| fields::card(rig.book(), "Mara").unwrap().relations.len();
+    rig.follow(Command::NewCard);
+    rig.tell(Message::Type(Line::Name, "Odile".into()));
+    rig.follow(Command::TakeCardName);
+    rig.tell(Message::Choose(Chosen::Card("Mara".into())));
+    rig.tell(Message::Relate("Odile".into()));
+    assert_eq!(ties(&rig), 2);
+    rig.tell(Message::Choose(Chosen::Card("Odile".into())));
+    rig.follow(Command::RemoveCard("Odile".into()));
+    assert_eq!(ties(&rig), 1);
     assert_eq!(rig.project().chosen, Chosen::Nothing);
     rig.follow(Command::Undo);
+    assert_eq!(ties(&rig), 2);
     let jem = fields::card(rig.book(), "Jem").unwrap();
     assert_eq!(jem.field(Field::Age), "26");
     assert_eq!(rig.text(0), TEXT);
@@ -481,6 +494,11 @@ fn pages_of_the_world_are_filled_moved_and_deleted_with_undo() {
     assert_eq!((note.name.as_str(), note.kind), ("The post", Kind::Magic));
     assert_eq!(note.extra[0].1, "Nobody may read a letter aloud.");
     assert_eq!(note.page, "Long page.\n\nWith two paragraphs.");
+    rig.follow(Command::RemoveNote(id));
+    assert_eq!(fields::note(rig.book(), id), Some(&note));
+    rig.tell(Message::Choose(Chosen::Note(id)));
+    rig.put(&Key::Name, "The grey riders");
+    let note = fields::note(rig.book(), id).unwrap().clone();
     rig.follow(Command::RemoveNote(id));
     assert!(fields::note(rig.book(), id).is_none());
     rig.follow(Command::Undo);

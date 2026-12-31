@@ -2,6 +2,7 @@ mod again;
 mod edit;
 mod hear;
 mod longer;
+mod mend;
 mod place;
 mod talk;
 mod work;
@@ -10,15 +11,18 @@ use super::asides::{self, Order};
 use super::ask::Question;
 use super::checks::{self, Fault};
 use super::fellow;
+use super::gather::Part;
 use super::guard::{self, Bar};
 use super::lengths::Lengths;
 use super::moves::Mover;
 use super::pick::{self, Turn};
 use super::recall::{self, Chosen, Shared};
-use super::said;
+use super::stale::Stale;
 use super::start::Start;
+use super::{reading, said};
 use again::Again;
 use longer::Told;
+use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Field, Owner, Piece};
 use quill_book::chance::Chance;
 use quill_book::chats::Desk;
@@ -35,6 +39,8 @@ const WISH: usize = 600;
 pub struct Way {
     pub is_large: bool,
     pub is_staying: bool,
+    pub openness: Degree,
+    pub is_silent: bool,
     pub lengths: Lengths,
 }
 
@@ -63,6 +69,7 @@ enum Work {
     Card(String),
     Read(Vec<Arc<Piece>>, Vec<u32>),
     Tell,
+    Mend(String),
     Judge(Option<String>),
     Lines(Arc<Piece>),
     Shorten(u32, usize),
@@ -71,6 +78,7 @@ enum Work {
     Keep,
     NameChat(u32),
     Again(u32),
+    Gather(Vec<Arc<Piece>>, Part),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,7 +86,9 @@ struct Round {
     turn: Turn,
     is_judged: bool,
     is_ready: bool,
+    has_looked: bool,
     tries: u32,
+    mends: u32,
     faults: Vec<Fault>,
     first: String,
     told: Told,
@@ -89,6 +99,7 @@ pub struct Play {
     pub way: Way,
     pub trouble: Option<Trouble>,
     pub shared: Vec<Shared>,
+    pub stale: Stale,
     pub is_typing: bool,
     pub is_leading: bool,
     pub used: Vec<Chosen>,
@@ -117,6 +128,7 @@ impl Play {
             way,
             trouble: None,
             shared: Vec::new(),
+            stale: Stale::none(),
             is_typing: false,
             is_leading: true,
             used: Vec::new(),
@@ -154,6 +166,7 @@ impl Play {
                 let text = checks::shown(text, &self.wanted(&round.turn.lent, false));
                 round.told.with(&text)
             }
+            (Some(Work::Mend(text)), ..) => text.clone(),
             (Some(Work::Talk | Work::Again(_)), ..) => fellow::labelled(&self.book, text.trim()),
             _ => text.trim().to_owned(),
         }
@@ -192,7 +205,7 @@ impl Play {
 
     fn desk_of(&self, work: &Work) -> Option<Desk> {
         match work {
-            Work::Start | Work::Judge(_) | Work::Tell => Some(Desk::Story),
+            Work::Start | Work::Judge(_) | Work::Tell | Work::Mend(_) => Some(Desk::Story),
             Work::Talk => self.talks.first().copied().map(Desk::Chat),
             Work::Keep => {
                 let chat = self.keep.as_ref().and_then(|keep| keep.chat);
@@ -288,9 +301,21 @@ impl Play {
         }
         match checks::bar(&self.book, text) {
             Some(Bar::Young) => Some(Trouble::Young),
-            Some(Bar::Unclear(names)) if self.book.is_adult => Some(Trouble::Ages(names)),
+            Some(Bar::Unclear(names)) if self.book.is_adult => {
+                let asked = names.into_iter().filter(|name| !self.can_find_age(name));
+                let asked: Vec<String> = asked.collect();
+                (!asked.is_empty()).then_some(Trouble::Ages(asked))
+            }
             _ => None,
         }
+    }
+
+    fn can_find_age(&self, name: &str) -> bool {
+        let card = self.book.stage.card(name);
+        card.is_some_and(|card| {
+            let is_open = card.owner != Owner::Writer && !card.is_filled;
+            is_open && reading::is_hers(card, &self.book)
+        })
     }
 
     fn needs_judge(&self, text: &str) -> bool {
@@ -502,6 +527,9 @@ impl Play {
             return;
         }
         let desk = self.desk_now();
+        if self.keep_unmended() {
+            return;
+        }
         let is_keeping = matches!(self.now, Some(Work::Keep));
         self.now = None;
         match desk {

@@ -158,7 +158,7 @@ impl Project {
     pub fn set_pin(&mut self, id: u32, pin: Option<Pin>) {
         self.steps.note(&self.book);
         if let Some(pad) = self.book.pad_mut(id) {
-            (pad.pin, pad.is_moved) = (pin, false);
+            (pad.pin, pad.is_moved, pad.passage) = (pin, false, None);
         }
         self.moving = None;
         self.touch();
@@ -185,6 +185,15 @@ impl Project {
         let Some(pad) = self.book.pad(id) else {
             return String::new();
         };
+        if let Some(own) = &pad.passage {
+            let heading = self.book.heading(own.first.chapter);
+            let place = format!("Taken from \u{201c}{}\u{201d}, {heading}", own.quote());
+            return if pad.is_moved {
+                format!("Its paragraph was removed. {place}")
+            } else {
+                place
+            };
+        }
         let place = match &pad.pin {
             None => "at the end of the book".to_owned(),
             Some(pin) => {
@@ -214,7 +223,7 @@ impl Project {
         self.touch();
     }
 
-    fn change_pad(&mut self, id: u32, change: impl FnOnce(&mut Open) -> bool) {
+    pub(super) fn change_pad(&mut self, id: u32, change: impl FnOnce(&mut Open) -> bool) {
         if self.open_mut(id).is_some_and(change) {
             self.keep_pad(id);
         }

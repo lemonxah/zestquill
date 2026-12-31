@@ -2,6 +2,7 @@ use super::field::Field;
 use super::seat::{Seat, TOO_LONG, Tab, is_too_long};
 use super::slate::TURNS;
 use crate::app::project::Project;
+use crate::pads::Paper;
 use quill_book::mark::unmarked;
 use quill_book::pages::Place;
 use quill_book::{Book, Desk, Mode, Pin};
@@ -37,6 +38,13 @@ impl Seat {
     pub fn set_draft(&mut self, project: &mut Project, text: &str) {
         self.story.draft = Field::new(text);
         project.set(|book| book.set_draft(Desk::Story, text));
+    }
+
+    pub fn give_draft(&mut self, project: &mut Project, pad: u32) {
+        project.lay_out(&[pad]);
+        project.put_text(Paper::Pad(pad), &self.story.draft.text());
+        self.story.draft.clear();
+        self.note_draft(project, Tab::Story);
     }
 
     fn write(&mut self, project: &mut Project, words: &str) -> bool {
@@ -236,16 +244,16 @@ impl Seat {
         true
     }
 
-    pub fn edit(&mut self, project: &Project, id: u32) {
-        let desk = self.desk(&project.book);
+    pub fn edit(&mut self, project: &Project, tab: Tab, id: u32) {
+        let desk = self.desk(tab);
         let piece = project.book.leaf(desk).iter().find(|piece| piece.id == id);
         let edited = piece.map(|piece| (id, Field::new(&piece.text)));
-        self.slate_mut(&project.book).edited = edited;
+        self.slate_mut(tab).edited = edited;
     }
 
-    pub fn keep_edit(&mut self, project: &mut Project) -> bool {
-        let desk = self.desk(&project.book);
-        let slate = self.slate_mut(&project.book);
+    pub fn keep_edit(&mut self, project: &mut Project, tab: Tab) -> bool {
+        let desk = self.desk(tab);
+        let slate = self.slate_mut(tab);
         let Some((id, text)) = slate.edited.as_ref().map(|(id, own)| (*id, own.text())) else {
             return false;
         };
@@ -260,7 +268,7 @@ impl Seat {
         }
         if text.trim().is_empty() {
             slate.edited = None;
-            return self.take_out(project, id);
+            return self.take_out(project, desk, id);
         }
         let is_kept = known == text
             || match desk {
@@ -271,7 +279,7 @@ impl Seat {
                 Desk::Chat(chat) => self.edit_talk(project, chat, id, &text),
             };
         if is_kept {
-            let slate = self.slate_mut(&project.book);
+            let slate = self.slate_mut(tab);
             (slate.edited, slate.trouble) = (None, None);
         } else {
             self.note(desk);
@@ -279,8 +287,8 @@ impl Seat {
         false
     }
 
-    pub fn take_out(&mut self, project: &mut Project, id: u32) -> bool {
-        match self.desk(&project.book) {
+    pub fn take_out(&mut self, project: &mut Project, desk: Desk, id: u32) -> bool {
+        match desk {
             Desk::Story => {
                 let is_last = project.book.last_here() == Some((id, 0));
                 self.lend_book(project, is_last, |play| play.take_out(id))
@@ -293,12 +301,12 @@ impl Seat {
         }
     }
 
-    pub fn run_again(&mut self, project: &mut Project, ids: &[u32], wish: &str) {
-        let desk = self.desk(&project.book);
+    pub fn run_again(&mut self, project: &mut Project, tab: Tab, ids: &[u32], wish: &str) {
+        let desk = self.desk(tab);
         if self.lend(project, |play| play.run_again(desk, ids, wish)) {
             self.wake();
             let base = Self::base_of(&project.book);
-            let slate = self.slate_mut(&project.book);
+            let slate = self.slate_mut(tab);
             let is_at_end = slate.is_at_end;
             slate.begun();
             slate.is_at_end = is_at_end;
@@ -309,8 +317,8 @@ impl Seat {
         }
     }
 
-    pub fn copied(&self, book: &Book, id: u32) -> String {
-        if self.tab(book) == Tab::Talk {
+    pub fn copied(&self, book: &Book, tab: Tab, id: u32) -> String {
+        if tab == Tab::Talk {
             return unmarked(&self.taken(book, id));
         }
         let piece = book.pieces.iter().find(|piece| piece.id == id);
@@ -329,8 +337,7 @@ impl Seat {
         answers
     }
 
-    pub fn choose(&mut self, project: &mut Project, id: u32, take: usize) {
-        let desk = self.desk(&project.book);
+    pub fn choose(&mut self, project: &mut Project, desk: Desk, id: u32, take: usize) {
         if !self.is_busy_at(desk) {
             self.lend(project, |play| play.choose(desk, id, take));
         }

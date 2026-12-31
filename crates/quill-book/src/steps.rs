@@ -264,6 +264,10 @@ impl Steps {
         });
     }
 
+    pub fn rest(&mut self) {
+        (self.typed, self.filled) = (None, None);
+    }
+
     pub fn note_typing(&mut self, book: &Book, at: usize, now: Instant) {
         let is_going_on = self.typed.is_some_and(|(since, place)| {
             now.saturating_duration_since(since) < PAUSE && place.abs_diff(at) <= 1

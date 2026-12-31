@@ -1,4 +1,6 @@
-use super::seeds::{NUDGES, draw};
+use super::pacing;
+use super::seeds::{NAMES, NUDGES, draw};
+use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Owner};
 use quill_book::chance::Chance;
 use quill_book::words::{count, plain, told};
@@ -7,6 +9,7 @@ const MOST: usize = 3;
 const SHORT: usize = 30;
 const SILENT: usize = 8;
 const NUDGE: f32 = 0.15;
+const NEW_NAMES: usize = 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
@@ -15,7 +18,12 @@ pub struct Turn {
     pub lent: Vec<String>,
     pub nudge: String,
     pub ahead: String,
+    pub opening: String,
+    pub spark: String,
+    pub tired: Vec<String>,
+    pub names: Vec<String>,
     pub is_staying: bool,
+    pub openness: Degree,
 }
 
 fn is_free(card: &Card) -> bool {
@@ -64,7 +72,7 @@ pub fn speakers(book: &Book, chance: &mut Chance) -> Vec<String> {
 }
 
 pub fn nudge(book: &mut Book, speakers: &[String], chance: &mut Chance) -> String {
-    if chance.part() > NUDGE || book.pieces.len() < 2 {
+    if chance.part() > NUDGE * pacing::chance_of_turns(book) || book.pieces.len() < 2 {
         return String::new();
     }
     let own = book.stage.of(Owner::Writer).next();
@@ -74,9 +82,12 @@ pub fn nudge(book: &mut Book, speakers: &[String], chance: &mut Chance) -> Strin
     let is_other = |place: &usize| NUDGES[*place].needs > speakers.len();
     let others = (0..NUDGES.len()).filter(is_other);
     let others: Vec<usize> = others.collect();
-    if book.used.len() + others.len() >= NUDGES.len() {
-        let last = book.used.pop();
-        book.used = last.into_iter().collect();
+    let is_nudge = |place: &usize| *place < NUDGES.len();
+    let known = book.used.iter().filter(|place| is_nudge(place));
+    if known.count() + others.len() >= NUDGES.len() {
+        let last = book.used.iter().rev().copied().find(is_nudge);
+        book.used.retain(|place| !is_nudge(place));
+        book.used.extend(last);
     }
     let used: Vec<usize> = book.used.iter().copied().chain(others).collect();
     let place = draw(chance, NUDGES.len(), &used);
@@ -87,6 +98,22 @@ pub fn nudge(book: &mut Book, speakers: &[String], chance: &mut Chance) -> Strin
         .replace("{a}", name(0))
         .replace("{b}", name(1))
         .replace("{w}", &own)
+}
+
+pub fn names(book: &Book, chance: &mut Chance) -> Vec<String> {
+    let is_known = |name: &str| {
+        let words = plain(name);
+        book.stage.cast.iter().any(|card| card.is_named(&words))
+    };
+    let known = (0..NAMES.len()).filter(|place| is_known(NAMES[*place]));
+    let mut used: Vec<usize> = known.collect();
+    let mut names = Vec::new();
+    for _ in 0..NEW_NAMES {
+        let place = draw(chance, NAMES.len(), &used);
+        used.push(place);
+        names.push(NAMES[place].to_owned());
+    }
+    names
 }
 
 pub fn note_speakers(book: &mut Book) {
@@ -157,6 +184,19 @@ mod tests {
         }
         let own = heard.iter().filter(|known| *known == "Mara").count();
         assert!(own >= 25, "{own}");
+    }
+
+    #[test]
+    fn new_names_are_not_those_of_the_book() {
+        let mut book = crowd();
+        book.stage.add(Card::new("Una", Owner::Shared));
+        let mut chance = Chance::from(1);
+        for _ in 0..60 {
+            let names = names(&book, &mut chance);
+            assert_eq!(names.len(), NEW_NAMES);
+            let is_known = |name: &String| ["Odile", "Una"].contains(&name.as_str());
+            assert!(!names.iter().any(is_known), "{names:?}");
+        }
     }
 
     #[test]

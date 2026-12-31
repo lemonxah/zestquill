@@ -128,13 +128,18 @@ fn of_card(card: &mut Card) -> Vec<&mut String> {
         &mut card.arc,
         &mut card.page,
     ];
-    texts.extend(card.relations.iter_mut().map(|own| &mut own.text));
+    for own in &mut card.relations {
+        texts.push(&mut own.text);
+        texts.extend(own.steps.iter_mut().map(|step| &mut step.text));
+    }
+    texts.extend(card.steps.iter_mut().map(|step| &mut step.text));
     texts
 }
 
 fn of_note(note: &mut Note) -> Vec<&mut String> {
     let mut texts = vec![&mut note.text, &mut note.page];
     texts.extend(note.extra.iter_mut().map(|(_, text)| text));
+    texts.extend(note.steps.iter_mut().map(|step| &mut step.text));
     texts
 }
 
@@ -154,8 +159,10 @@ impl Book {
                     let fields = Field::ALL.into_iter().skip(1).map(|own| card.field(own));
                     let ties = card.relations.iter().map(|own| own.text.clone());
                     let page = std::iter::once(card.page.clone());
+                    let steps = card.steps.iter().map(|own| own.text.clone());
                     fields
                         .chain(ties)
+                        .chain(steps)
                         .chain(page)
                         .collect::<Vec<_>>()
                         .join("\n")
@@ -166,7 +173,8 @@ impl Book {
                 own.map_or(String::new(), |note| {
                     let more = note.extra.iter().map(|(_, text)| text.as_str());
                     let own = [note.text.as_str(), note.page.as_str()].into_iter();
-                    own.chain(more).collect::<Vec<_>>().join("\n")
+                    let steps = note.steps.iter().map(|own| own.text.as_str());
+                    own.chain(more).chain(steps).collect::<Vec<_>>().join("\n")
                 })
             }
             Entry::Point(id) => self

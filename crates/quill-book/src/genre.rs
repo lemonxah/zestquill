@@ -8,7 +8,8 @@ const MOST_MORE: usize = 2;
 const NAME: usize = 40;
 const GUIDE: usize = 20_000;
 
-pub const GUIDES: [(&str, &str); 19] = [
+pub const EROTICA: &str = "erotica";
+pub const GUIDES: [(&str, &str); 20] = [
     ("epic fantasy", include_str!("../genres/epic-fantasy.md")),
     ("urban fantasy", include_str!("../genres/urban-fantasy.md")),
     ("cosy fantasy", include_str!("../genres/cosy-fantasy.md")),
@@ -34,6 +35,7 @@ pub const GUIDES: [(&str, &str); 19] = [
     ("young readers", include_str!("../genres/young-readers.md")),
     ("fairy tale", include_str!("../genres/fairy-tale.md")),
     ("slice of life", include_str!("../genres/slice-of-life.md")),
+    (EROTICA, include_str!("../genres/erotica.md")),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -53,7 +53,7 @@ impl Rig {
         messages.into_iter().for_each(|message| self.tell(message));
     }
 
-    fn menu(&self) -> Vec<String> {
+    pub fn menu(&self) -> Vec<String> {
         match &self.app.popup {
             Some(Popup::Menu(target, _)) => {
                 let items = self.app.items(target).into_iter();
@@ -162,7 +162,7 @@ fn a_word_is_replaced_from_its_menu_and_undo_brings_it_back() {
     rig.act(Act::Undo);
     assert_eq!(rig.pad_text(), DRAFT);
     rig.right_click_on(pad.id(), "cellar", pad);
-    assert_eq!(rig.menu(), ["Copy"]);
+    assert_eq!(rig.menu(), ["Ask about this", "Copy", "Avoid this phrase"]);
 }
 
 #[test]
@@ -174,7 +174,15 @@ fn a_word_is_added_to_the_book_or_to_all_books_and_taken_out_again() {
     assert_eq!(rig.book().spelling.words, ["Vael"]);
     assert!(!rig.wrong(pad).contains(&"Vael".into()));
     rig.right_click_on(pad.id(), "Vael", pad);
-    assert_eq!(rig.menu(), ["Take out of the words of this book", "Copy"]);
+    assert_eq!(
+        rig.menu(),
+        [
+            "Take out of the words of this book",
+            "Ask about this",
+            "Copy",
+            "Avoid this phrase"
+        ]
+    );
     rig.show("spelling-known");
     rig.tell(Message::Escape);
     rig.follow(Command::Spell(Spell::Know("Vael".into(), false)));
@@ -208,7 +216,15 @@ fn a_word_is_ignored_at_one_place_only() {
     rig.right_click_on(pad.id(), "wommen", pad);
     rig.click("Ignore here");
     rig.right_click_on(pad.id(), "wommen", pad);
-    assert_eq!(rig.menu(), ["Mark this word again", "Copy"]);
+    assert_eq!(
+        rig.menu(),
+        [
+            "Mark this word again",
+            "Ask about this",
+            "Copy",
+            "Avoid this phrase"
+        ]
+    );
     rig.tell(Message::Escape);
     let project = rig.project();
     let page = project.sought(pad).1;

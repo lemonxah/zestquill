@@ -3,7 +3,7 @@ use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
 use iced::{Color, Element, Event, Length, Rectangle, Size};
 
-const WIDE: f32 = 7.0;
+pub const GRIP: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
@@ -49,8 +49,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
 
     fn size(&self) -> Size<Length> {
         match self.panel {
-            Panel::Below => Size::new(Length::Fill, Length::Fixed(WIDE)),
-            _ => Size::new(Length::Fixed(WIDE), Length::Fill),
+            Panel::Below => Size::new(Length::Fill, Length::Fixed(GRIP)),
+            _ => Size::new(Length::Fixed(GRIP), Length::Fill),
         }
     }
 
@@ -62,8 +62,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Grip<'_, Message>
     ) -> layout::Node {
         let most = limits.max();
         layout::Node::new(match self.panel {
-            Panel::Below => Size::new(most.width, WIDE),
-            _ => Size::new(WIDE, most.height),
+            Panel::Below => Size::new(most.width, GRIP),
+            _ => Size::new(GRIP, most.height),
         })
     }
 

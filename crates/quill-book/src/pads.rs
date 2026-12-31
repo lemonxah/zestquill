@@ -3,11 +3,12 @@ use crate::files::More;
 use crate::pins::Pin;
 use crate::splice::Cut;
 use crate::spot::Spot;
+use crate::taken::Passage;
 use crate::words::{cut, short};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-const MOST: usize = 2000;
+pub const MOST: usize = 2000;
 const NAME: usize = 200;
 const LONGEST: usize = 4_000_000;
 
@@ -22,6 +23,8 @@ pub struct Pad {
     pub changed: u64,
     pub pin: Option<Pin>,
     #[serde(skip)]
+    pub passage: Option<Passage>,
+    #[serde(skip)]
     pub text: String,
     #[serde(skip)]
     pub more: More,
@@ -31,6 +34,7 @@ pub struct Pad {
 pub(crate) struct Tie {
     id: u32,
     pin: Option<Pin>,
+    passage: Option<Passage>,
     is_used: bool,
     is_moved: bool,
 }
@@ -97,6 +101,11 @@ impl Book {
             if let Some(pin) = pad.pin.as_mut().filter(|pin| pin.chapter == chapter) {
                 pad.is_moved |= pin.carry(old, new, cut);
             }
+            let own = pad.passage.as_mut();
+            if let Some(own) = own.filter(|own| own.first.chapter == chapter) {
+                own.first.carry(old, new, cut);
+                own.last.carry_end(old, new, cut);
+            }
         }
         if let Some(spot) = self.play.as_mut().filter(|own| own.pin.chapter == chapter) {
             spot.pin.carry(old, new, cut);
@@ -106,6 +115,7 @@ impl Book {
     pub fn find_pads(&mut self) {
         let mut pads = std::mem::take(&mut self.pads);
         for pad in &mut pads {
+            pad.passage = pad.passage.take().and_then(|own| self.found_passage(own));
             let Some(pin) = &mut pad.pin else {
                 continue;
             };
@@ -125,11 +135,30 @@ impl Book {
         });
     }
 
+    fn found_passage(&self, mut own: Passage) -> Option<Passage> {
+        self.chapter(own.first.chapter)?;
+        let text = self.text(own.first.chapter);
+        for pin in own.pins() {
+            pin.find(&text);
+        }
+        own.is_in_one_chapter().then_some(own)
+    }
+
+    fn all_pins(&mut self) -> impl Iterator<Item = &mut Pin> {
+        let pads = self.pads.iter_mut().flat_map(|pad| {
+            let own = pad.passage.iter_mut().flat_map(Passage::pins);
+            own.chain(&mut pad.pin)
+        });
+        pads.chain(self.play.as_mut().map(|own| &mut own.pin))
+    }
+
     pub(crate) fn split_pads(&mut self, id: u32, at: usize, new: u32) {
-        let pins = self.pads.iter_mut().filter_map(|pad| pad.pin.as_mut());
-        let pins = pins.chain(self.play.as_mut().map(|own| &mut own.pin));
-        for pin in pins.filter(|pin| pin.chapter == id && pin.at >= at) {
+        let own = self.all_pins();
+        for pin in own.filter(|pin| pin.chapter == id && pin.at >= at) {
             (pin.chapter, pin.at) = (new, pin.at - at);
+        }
+        for pad in &mut self.pads {
+            pad.passage = pad.passage.take().filter(Passage::is_in_one_chapter);
         }
         if self.play.as_ref().is_some_and(|own| own.pin.chapter == new) {
             self.now = new;
@@ -137,9 +166,7 @@ impl Book {
     }
 
     pub(crate) fn join_pads(&mut self, gone: u32, into: u32, long: usize) {
-        let pins = self.pads.iter_mut().filter_map(|pad| pad.pin.as_mut());
-        let pins = pins.chain(self.play.as_mut().map(|own| &mut own.pin));
-        for pin in pins.filter(|pin| pin.chapter == gone) {
+        for pin in self.all_pins().filter(|pin| pin.chapter == gone) {
             (pin.chapter, pin.at) = (into, pin.at + long);
         }
     }
@@ -155,6 +182,10 @@ impl Book {
         for pad in self.pads.iter_mut().filter(own) {
             (pad.pin, pad.is_moved) = (pin.clone(), true);
         }
+        for pad in &mut self.pads {
+            let own = pad.passage.take();
+            pad.passage = own.filter(|own| own.first.chapter != id);
+        }
         self.play = self.play.take().filter(|own| own.pin.chapter != id);
     }
 
@@ -162,6 +193,7 @@ impl Book {
         let ties = self.pads.iter().map(|pad| Tie {
             id: pad.id,
             pin: pad.pin.clone(),
+            passage: pad.passage.clone(),
             is_used: pad.is_used,
             is_moved: pad.is_moved,
         });
@@ -171,7 +203,8 @@ impl Book {
     pub(crate) fn tie_again(&mut self, ties: Vec<Tie>) {
         for tie in ties {
             if let Some(pad) = self.pad_mut(tie.id) {
-                (pad.pin, pad.is_used, pad.is_moved) = (tie.pin, tie.is_used, tie.is_moved);
+                (pad.pin, pad.passage) = (tie.pin, tie.passage);
+                (pad.is_used, pad.is_moved) = (tie.is_used, tie.is_moved);
             }
         }
         self.find_pads();

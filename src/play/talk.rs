@@ -5,14 +5,23 @@ use crate::app::project::Project;
 use iced::widget::text_editor::{Action, Content};
 use quill_book::mark::unmarked;
 use quill_book::words::short;
-use quill_book::{Book, By, Desk, Piece};
+use quill_book::{Ask, Book, By, Desk, Piece};
 use quill_mate::{Job, without_sources};
 
 const TITLE: usize = 48;
+const QUOTE: usize = 400;
 
 fn has_words(book: &Book, chat: u32) -> bool {
     let chat = book.chat(chat);
     chat.is_some_and(|chat| !chat.pieces.is_empty() || !chat.draft.trim().is_empty())
+}
+
+fn quoted(text: &str) -> String {
+    let text = unmarked(text.trim());
+    let words: Vec<&str> = text.split_inclusive(char::is_whitespace).collect();
+    let end = if words.len() > QUOTE { " \u{2026}" } else { "" };
+    let text = words[..words.len().min(QUOTE)].concat();
+    format!("\u{201c}{}{end}\u{201d}", text.trim_end())
 }
 
 impl Seat {
@@ -43,8 +52,8 @@ impl Seat {
         id
     }
 
-    pub fn note_draft(&mut self, project: &mut Project) {
-        if self.tab(&project.book) == Tab::Story {
+    pub fn note_draft(&mut self, project: &mut Project, tab: Tab) {
+        if tab == Tab::Story {
             let text = self.story.draft.text();
             project.set(|book| book.set_draft(Desk::Story, &text));
             return;
@@ -57,12 +66,25 @@ impl Seat {
         project.set(|book| book.set_draft(desk, &text));
     }
 
-    pub fn as_of(&self, project: &Project) -> u32 {
-        let here = || project.chapter_here().unwrap_or(0);
+    pub fn quote(&mut self, project: &mut Project, text: &str) {
+        let gap = if self.talk.draft.is_empty() {
+            ""
+        } else {
+            "\n\n"
+        };
+        self.talk.draft.add(format!("{gap}{}\n\n", quoted(text)));
+        self.note_draft(project, Tab::Talk);
+    }
+
+    pub fn as_of(&self, project: &Project, pad: Option<u32>) -> Ask {
+        let book = &project.book;
         match self.as_of {
-            AsOf::Whole => 0,
-            AsOf::Chapter(id) if project.book.chapter(id).is_some() => id,
-            AsOf::Here | AsOf::Chapter(_) => here(),
+            AsOf::Whole => Ask::default(),
+            AsOf::Chapter(id) if book.chapter(id).is_some() => Ask::end_of(id),
+            AsOf::Here | AsOf::Chapter(_) => {
+                let own = pad.and_then(|pad| Ask::from_pad(book, pad));
+                own.unwrap_or_else(|| Ask::end_of(project.chapter_here().unwrap_or(0)))
+            }
         }
     }
 
@@ -71,7 +93,7 @@ impl Seat {
         last.is_some_and(|piece| piece.by == By::Writer)
     }
 
-    pub fn ask(&mut self, project: &mut Project) -> bool {
+    pub fn ask(&mut self, project: &mut Project, pad: Option<u32>) -> bool {
         let words = self.talk.draft.text();
         if is_too_long(&words) {
             self.talk.trouble = Some(TOO_LONG.into());
@@ -89,8 +111,8 @@ impl Seat {
         if is_empty {
             self.lend(project, |play| play.talk_on(chat));
         } else {
-            let at = self.as_of(project);
-            if !self.lend(project, |play| play.talk(chat, words.trim(), at)) {
+            let ask = self.as_of(project, pad);
+            if !self.lend(project, |play| play.talk_about(chat, words.trim(), &ask)) {
                 self.note(desk);
                 return false;
             }
@@ -186,7 +208,7 @@ impl Seat {
     pub fn settle(&mut self, book: &Book) {
         let desk = self.talk_desk();
         let pieces = book.leaf(desk);
-        if self.tab(book) == Tab::Story || pieces.is_empty() {
+        if pieces.is_empty() {
             return;
         }
         let from = pieces.len().saturating_sub(self.talk.many);

@@ -95,9 +95,9 @@ impl Rig {
         rig
     }
 
-    pub fn bounds(&self, id: &'static str) -> Rectangle {
+    pub fn bounds(&self, id: impl Into<iced::widget::Id>) -> Rectangle {
         let mut shown = self.simulator();
-        shown.find(selector::id(id)).unwrap().bounds()
+        shown.find(selector::id(id.into())).unwrap().bounds()
     }
 
     pub fn turns(&self) -> Vec<(By, String)> {

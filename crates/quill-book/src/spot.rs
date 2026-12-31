@@ -70,6 +70,7 @@ fn halves(whole: &Piece, at: usize, id: u32) -> (Piece, Piece) {
         take: 0,
         speakers: Vec::new(),
         happened: String::new(),
+        now: Vec::new(),
         is_checked: false,
         is_asking: false,
         is_read: true,

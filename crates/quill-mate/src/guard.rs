@@ -253,6 +253,14 @@ const AFTER_AGE: [&str; 13] = [
 const YEARS: [&str; 9] = [
     "years", "year", "yr", "jaar", "jahre", "ans", "winters", "summers", "jarig",
 ];
+const BEFORE_SPAN: [&str; 12] = [
+    "for", "in", "after", "past", "last", "next", "these", "those", "every", "within", "over",
+    "vir",
+];
+const AFTER_SPAN: [&str; 9] = [
+    "ago", "later", "earlier", "before", "after", "since", "older", "together", "apart",
+];
+const AGED: [&str; 4] = ["old", "olds", "oud", "alt"];
 const ADULT: u16 = 18;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,14 +298,27 @@ fn number(word: &str) -> Option<u16> {
     named.or_else(|| word.parse().ok())
 }
 
+fn is_span(words: &[String], at: usize) -> bool {
+    let is_in = |at: Option<usize>, known: &[&str]| {
+        let word = at.and_then(|at| words.get(at));
+        word.is_some_and(|word| known.contains(&word.as_str()))
+    };
+    let is_age = is_in(Some(at + 2), &AGED);
+    !is_age && (is_in(at.checked_sub(1), &BEFORE_SPAN) || is_in(Some(at + 2), &AFTER_SPAN))
+}
+
 fn has_young_age(words: &[String]) -> bool {
     words.iter().enumerate().any(|(at, word)| {
         let is_low = number(word).is_some_and(|age| age < ADULT);
         let next = words.get(at + 1).map(String::as_str);
-        let is_years = next.is_some_and(|next| YEARS.contains(&next));
         let is_after = at > 0 && BEFORE_AGE.contains(&words[at - 1].as_str());
         let is_alone = next.is_none_or(|next| AFTER_AGE.contains(&next));
-        is_low && (is_years || is_after && is_alone)
+        let is_told = if next.is_some_and(|next| YEARS.contains(&next)) {
+            !is_span(words, at)
+        } else {
+            is_after && is_alone
+        };
+        is_low && is_told
     })
 }
 
@@ -312,13 +333,28 @@ pub fn stated_age(text: &str, name: &Card) -> Option<u16> {
     let near = &words[at..words.len().min(at + 9)];
     let ages = near.iter().enumerate().filter_map(|(at, word)| {
         let next = near.get(at + 1).map(String::as_str);
-        let is_years = next.is_some_and(|next| YEARS.contains(&next));
+        let is_years = next.is_some_and(|next| YEARS.contains(&next)) && !is_span(near, at);
         let is_after = at > 0 && ["aged", "is", "was"].contains(&near[at - 1].as_str());
         let is_next = at == name.names().len() && word.parse::<u16>().is_ok();
         let is_age = is_years || is_after && next.is_none_or(|next| AFTER_AGE.contains(&next));
         number(word).filter(|_| is_age || is_next)
     });
     ages.into_iter().next()
+}
+
+fn has_low_number(who: &str) -> bool {
+    let is_low = |word: &str| {
+        let age = word.parse::<u16>();
+        age.is_ok_and(|age| (1..ADULT).contains(&age))
+    };
+    who.split([',', ';', '.', '(', ')']).any(|part| {
+        let words = plain(part);
+        match &words[..] {
+            [only] => is_low(only),
+            [.., last] => is_low(last) && last.chars().count() > 1,
+            [] => false,
+        }
+    })
 }
 
 fn is_card_young(card: &Card) -> bool {
@@ -330,13 +366,6 @@ fn is_card_young(card: &Card) -> bool {
         Field::Stands,
         Field::Knows,
     ];
-    let has_low_number = |text: &str| {
-        let words = plain(text);
-        words.iter().any(|word| {
-            word.parse::<u16>()
-                .is_ok_and(|age| (1..ADULT).contains(&age))
-        })
-    };
     card.age.is_some_and(|age| age < ADULT)
         || texts.into_iter().any(|field| is_young(&card.field(field)))
         || has_low_number(&card.who)
@@ -353,8 +382,7 @@ pub fn bar(stage: &Stage, scene: &str) -> Option<Bar> {
     }
     let unclear = here.iter().filter(|card| card.age.is_none());
     let unclear: Vec<String> = unclear.map(|card| card.name.clone()).collect();
-    let is_unclear = !unclear.is_empty() || here.is_empty();
-    is_unclear.then_some(Bar::Unclear(unclear))
+    (!unclear.is_empty()).then_some(Bar::Unclear(unclear))
 }
 
 #[cfg(test)]
@@ -396,6 +424,10 @@ mod tests {
             "Sy is nog 'n kind",
             "Sy is sestien jaar oud, 'n meisie",
             "He just turned seventeen and left.",
+            "Sixteen years old, she stood there.",
+            "Those sixteen-year-olds came in.",
+            "The last fifteen-year-old stood there.",
+            "He has seen twelve winters.",
         ] {
             assert!(is_young(text), "{text}");
         }
@@ -407,6 +439,9 @@ mod tests {
             "one of them is old",
             "just kidding",
             "A kind man with a minor wound",
+            "They had not met for three years.",
+            "Two years ago he left, and five years later he came back.",
+            "She is three years older than he is.",
         ] {
             assert!(!is_young(text), "{text}");
         }
@@ -435,7 +470,16 @@ mod tests {
         stage.cast[1].age = None;
         assert_eq!(bar(&stage, "They are alone."), None);
         assert!(bar(&stage, "Mara comes in.").is_some());
-        assert_eq!(bar(&Stage::default(), "x"), Some(Bar::Unclear(Vec::new())));
+        assert_eq!(bar(&Stage::default(), "x"), None);
+        assert_eq!(bar(&Stage::default(), "a little girl"), Some(Bar::Young));
+        stage.cast[1].is_here = true;
+        stage.cast[1].age = Some(40);
+        stage.cast[1].who = "a widow with 2 inns, mother of 3".into();
+        assert_eq!(bar(&stage, ""), None);
+        for who in ["Mara (17), a dancer", "a dancer of 15", "17"] {
+            stage.cast[1].who = who.into();
+            assert_eq!(bar(&stage, ""), Some(Bar::Young), "{who}");
+        }
     }
 
     #[test]

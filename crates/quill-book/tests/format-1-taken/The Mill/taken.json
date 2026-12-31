@@ -1,0 +1,36 @@
+{
+  "passages": [
+    {
+      "pad": 7,
+      "first": {
+        "chapter": 1,
+        "at": 30,
+        "words": "Jem walks.",
+        "is_after": false
+      },
+      "last": {
+        "chapter": 1,
+        "at": 30,
+        "words": "Jem walks.",
+        "is_after": true
+      },
+      "text": "Jem walks."
+    },
+    {
+      "pad": 8,
+      "first": {
+        "chapter": 1,
+        "at": 42,
+        "words": "It rains.",
+        "is_after": false
+      },
+      "last": {
+        "chapter": 1,
+        "at": 53,
+        "words": "All day.",
+        "is_after": true
+      },
+      "text": "It rains."
+    }
+  ]
+}

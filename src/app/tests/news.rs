@@ -108,13 +108,20 @@ fn a_long_answer_is_shown_whole_in_the_panel() {
 fn whether_the_ai_stays_in_a_close_scene_is_a_setting() {
     let mut rig = Rig::at_play();
     rig.answer(SWINGS);
+    rig.app.size.height = 1300.0;
     rig.tell(own(Own::Way));
     rig.show("play-stay-off");
     let places = rig.place_of("Who writes");
-    assert!(!rig.app.settings.is_staying);
+    assert!(rig.app.settings.is_scene_kept);
     rig.tell(own(Own::Adult(true)));
+    rig.click("Follow the story");
+    assert!(!rig.app.settings.is_scene_kept);
     rig.click("Stay in the scene");
-    assert!(rig.app.settings.is_staying);
+    rig.click("Like the text");
+    assert_eq!(rig.app.settings.openness, Degree::Middle);
+    rig.click("Every detail");
+    assert_eq!(rig.app.settings.openness, Degree::High);
+    assert!(rig.app.settings.is_scene_kept);
     assert_eq!(rig.place_of("Who writes"), places);
     rig.show("play-stay");
     rig.tell(Message::Escape);
@@ -128,15 +135,13 @@ fn whether_the_ai_stays_in_a_close_scene_is_a_setting() {
         question.system
     );
     rig.settle();
-    assert!(rig.again().app.settings.is_staying);
+    assert!(rig.again().app.settings.is_scene_kept);
 }
 
 #[test]
 fn in_a_low_window_the_sheet_of_the_way_can_be_scrolled() {
     let mut rig = Rig::at_play();
     rig.tell(own(Own::Way));
-    let whole = rig.place_of("Who writes");
-    assert!(whole.y + whole.height < rig.app.size.height);
     rig.app.size.height = 480.0;
     rig.show("play-way-low");
     let name = rig.place_of("How this book is written");

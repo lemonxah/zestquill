@@ -1,5 +1,6 @@
 use super::Play;
 use crate::checks::{self, Fault, Wanted};
+use crate::sparks;
 use crate::style::Style;
 use quill_book::book::{Book, By};
 use quill_book::words::count;
@@ -10,7 +11,7 @@ const LEAST: usize = 8;
 const SMALL: usize = 40;
 const TRIES: usize = 4;
 const NEAR: usize = 2;
-const REMEMBERED: usize = 700;
+const REMEMBERED: usize = 1500;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Told {
@@ -104,6 +105,9 @@ impl Play {
         told.parts += 1;
         round.faults.clear();
         (round.tries, round.first) = (0, String::new());
+        if round.turn.is_staying {
+            round.turn.spark = sparks::close(&mut self.book, &mut self.chance, true);
+        }
     }
 
     pub(super) fn hear_more(&mut self, text: &str) {
@@ -162,14 +166,14 @@ mod tests {
 
     #[test]
     fn the_end_of_what_was_told_begins_with_a_paragraph() {
-        let long = |word: &str| format!("{word} ").repeat(400).trim().to_owned();
+        let long = |word: &str| format!("{word} ").repeat(900).trim().to_owned();
         let text = [long("one"), long("two"), long("three")].join("\n\n");
         let told = Told {
             text,
             ..Told::default()
         };
         assert_eq!(told.end(), long("three"));
-        assert_eq!(told.count(), 1200);
+        assert_eq!(told.count(), 2700);
         assert_eq!(Told::default().end(), "");
     }
 }

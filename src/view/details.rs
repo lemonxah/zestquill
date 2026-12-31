@@ -4,8 +4,8 @@ use crate::app::popup::Target;
 use crate::app::project::Project;
 use crate::app::{App, Message, SIDE_POINT};
 use crate::kit::{
-    Element, SMALL, adder, calm, choice, clipped, label, muted, named, row_button, scroll, small,
-    symbol, tag,
+    Element, SMALL, adder, choice, clipped, label, muted, named, row_button, scroll, small, symbol,
+    tag,
 };
 use crate::view::list::face;
 use iced::widget::{Id, column, row, space};
@@ -141,10 +141,9 @@ impl App {
     ) -> Element<'a> {
         let style = self.style;
         let id = point.id;
-        let text: Element = match self.editor(project, &Key::Point(id), "What happens", false) {
-            Some(editor) => calm(editor.id(Id::new(SIDE_POINT))),
-            None => space().into(),
-        };
+        let text = self.editor(project, &Key::Point(id), "What happens", false);
+        let text = text.map(|own| own.id(Id::new(SIDE_POINT)));
+        let text = self.checked(text, Key::Point(id), false);
         let stands: Vec<_> = Stand::ALL.map(|own| named(own, own.name())).to_vec();
         let stand = stands.iter().find(|own| own.0 == point.stand).cloned();
         let stand = choice(style, stands, stand, move |own| {

@@ -11,12 +11,14 @@ pub enum Job {
     Card,
     Read,
     Tell,
+    Mend,
     Judge,
     Lines,
     Shorten,
     Title,
     Talk,
     Keep,
+    Gather,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,20 @@ pub struct Question {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Form {
     fields: Vec<(String, Value, String)>,
+}
+
+pub struct Column {
+    pub name: &'static str,
+    pub known: &'static [&'static str],
+    pub about: &'static str,
+}
+
+pub const fn column(name: &'static str, about: &'static str) -> Column {
+    Column {
+        name,
+        known: &[],
+        about,
+    }
 }
 
 impl Form {
@@ -68,6 +84,29 @@ impl Form {
         let item = json!({"type": "string"});
         let kind = json!({"type": "array", "items": item, "maxItems": most});
         self.with(name, kind, about)
+    }
+
+    pub fn table(self, name: &str, most: usize, columns: &[Column], about: &str) -> Self {
+        let kind = |known: &[&str]| match known {
+            [] => json!({"type": "string"}),
+            known => json!({"type": "string", "enum": known}),
+        };
+        let fields = columns.iter();
+        let fields: Map<String, Value> = fields
+            .map(|column| (column.name.to_owned(), kind(column.known)))
+            .collect();
+        let names: Vec<&str> = columns.iter().map(|column| column.name).collect();
+        let item = json!({
+            "type": "object",
+            "properties": fields,
+            "required": names,
+            "additionalProperties": false,
+        });
+        let own = json!({"type": "array", "items": item, "maxItems": most});
+        let parts = columns.iter();
+        let parts = parts.map(|column| format!("\n- {}: {}", column.name, column.about));
+        let about = format!("{about}. Each entry has:{}", parts.collect::<String>());
+        self.with(name, own, &about)
     }
 
     pub fn schema(&self) -> Value {
@@ -149,6 +188,10 @@ fn plain(text: &str) -> String {
 
 pub fn field(value: &Value, name: &str) -> String {
     plain(value[name].as_str().unwrap_or_default())
+}
+
+pub fn rows<'a>(value: &'a Value, name: &str) -> impl Iterator<Item = &'a Value> {
+    value[name].as_array().into_iter().flatten()
 }
 
 pub fn list(value: &Value, name: &str) -> Vec<String> {

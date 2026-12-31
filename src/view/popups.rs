@@ -89,9 +89,12 @@ impl App {
             Popup::Settings(size) => (self.settings_sheet(*size), None),
             Popup::About => (self.about_sheet(), None),
             Popup::Way => (self.way_sheet(), None),
+            Popup::Ages => (self.ages_sheet(), None),
+            Popup::Avoid => (self.avoid_sheet(), None),
             Popup::Minds => (self.minds_sheet(), None),
             Popup::Again(ids, wish) => (self.again_sheet(ids, wish), None),
             Popup::Entries => (self.entries_sheet(), None),
+            Popup::Both(both) => (self.both_sheet(both), None),
             Popup::Versions(versions) => (self.versions_sheet(versions.as_deref()), None),
             Popup::Trash(folder, title) => (
                 self.trash_sheet(title, Command::Trash(folder.clone())),

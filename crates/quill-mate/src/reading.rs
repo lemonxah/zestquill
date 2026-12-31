@@ -1,9 +1,10 @@
 use super::ask::{field, list};
 use super::guard;
+use super::known;
 use super::moves::pronoun_in;
 use super::prompts::MOODS;
 use super::seeds::SPEECHES;
-use quill_book::book::{Book, By, Card, Field, Owner, Pronoun, prose};
+use quill_book::book::{Book, By, Card, Field, Owner, Pronoun, STANDS, prose};
 use quill_book::chance::mixed;
 use quill_book::notes::{Kind, Note, roots};
 use quill_book::words::{cut, has_phrase, is_alike, plain, sentences, short, told};
@@ -46,10 +47,12 @@ const NOBODY: [&str; 32] = [
     "unknown",
 ];
 const PLACE: usize = 90;
+const STAND: usize = 220;
+const CLOTHES: &str = ", clothes";
 const MOST_NAMES: usize = 6;
 const MOST_THINGS: usize = 3;
 
-fn is_name(name: &str, text: &str) -> bool {
+pub fn is_name(name: &str, text: &str) -> bool {
     let words = plain(name);
     let is_fine = (1..=4).contains(&words.len()) && !NOBODY.contains(&words.join(" ").as_str());
     is_fine && has_phrase(text, name)
@@ -70,12 +73,40 @@ fn is_there(name: &str, value: &Value, text: &str) -> bool {
     list(value, "here").iter().any(is_listed) || sentences(&told(text)).iter().any(acts)
 }
 
-fn meet(book: &mut Book, from: usize, value: &Value, text: &str, is_last: bool) {
+fn is_proper(name: &str, text: &str) -> bool {
+    let name = name.trim();
+    let has_end = |rest: &str| !rest.starts_with(char::is_alphanumeric);
+    let mut found = text.match_indices(name);
+    name.starts_with(char::is_uppercase)
+        && found.any(|(at, _)| has_end(&text[at + name.len()..]))
+        && !has_words_of(text, &name.to_lowercase())
+}
+
+fn has_words_of(text: &str, name: &str) -> bool {
+    let parts: Vec<&str> = text
+        .split(|letter: char| !letter.is_alphanumeric())
+        .collect();
+    let name: Vec<&str> = name.split_whitespace().collect();
+    parts.windows(name.len().max(1)).any(|part| part == name)
+}
+
+fn met(value: &Value, text: &str) -> Vec<String> {
     let seen = told(text);
-    for name in &list(value, "new") {
-        if !is_name(name, &seen) || !is_there(name, value, text) {
-            continue;
+    let new = list(value, "new").into_iter();
+    let mut names: Vec<String> = new
+        .filter(|name| is_name(name, &seen) && is_there(name, value, text))
+        .collect();
+    let here = list(value, "here").into_iter().chain(list(value, "people"));
+    for name in here.filter(|name| is_name(name, &seen) && is_proper(name, &seen)) {
+        if !names.contains(&name) {
+            names.push(name);
         }
+    }
+    names
+}
+
+pub fn meet(book: &mut Book, from: usize, value: &Value, text: &str, is_last: bool) {
+    for name in &met(value, text) {
         if let Some(known) = book.stage.like(name) {
             let known = known.name.clone();
             if !has_phrase(&known, name) && !has_phrase(name, &known) {
@@ -186,11 +217,13 @@ fn remember(book: &mut Book, from: usize, place: usize, value: &Value, text: &st
         let kind = if is_place { Kind::Place } else { Kind::Thing };
         stage.push(Note::new(kind, name, about));
     }
-    stage.push(Note::open(&field(value, "open")));
     for note in stage {
         let from = source(book, from, place, &note);
-        book.learn(note, from);
+        book.note_fact(from, note);
     }
+    let open = Note::open(&field(value, "open"));
+    let from = source(book, from, place, &open);
+    book.learn(open, from);
 }
 
 fn settle(book: &mut Book, place: usize, value: &Value, open: &[u32], text: &str) {
@@ -211,6 +244,41 @@ fn settle(book: &mut Book, place: usize, value: &Value, open: &[u32], text: &str
             book.settle(*id, by);
         }
     }
+}
+
+fn stands(book: &Book, value: &Value, before: &[String]) -> Vec<String> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (list_name, end) in [("now", ""), ("clothes", CLOTHES)] {
+        for own in list(value, list_name) {
+            let split = own.split_once('=').or_else(|| own.split_once(':'));
+            let Some((name, about)) = split else {
+                continue;
+            };
+            let about = about.trim().trim_end_matches(['.', ';']);
+            let card = book.stage.card(name.trim());
+            let Some(card) = card.filter(|_| !about.is_empty()) else {
+                continue;
+            };
+            let name = format!("{}{end}", card.name);
+            if !found.iter().any(|(known, _)| *known == name) {
+                found.push((name, about.to_owned()));
+            }
+        }
+    }
+    let known = before.iter().filter_map(|own| own.split_once(": "));
+    for (name, about) in known {
+        let own = name.strip_suffix(CLOTHES).unwrap_or(name);
+        let is_here = book.stage.card(own).is_some_and(|card| card.is_here);
+        if is_here && !found.iter().any(|(new, _)| new == name) {
+            found.push((name.to_owned(), about.to_owned()));
+        }
+    }
+    found.sort_by(|one, two| one.0.cmp(&two.0));
+    found.truncate(STANDS);
+    let lines = found.into_iter();
+    lines
+        .map(|(name, about)| short(&format!("{name}: {about}"), STAND))
+        .collect()
 }
 
 pub fn apply(book: &mut Book, from: usize, place: usize, value: &Value, open: &[u32]) {
@@ -252,7 +320,12 @@ pub fn apply(book: &mut Book, from: usize, place: usize, value: &Value, open: &[
             }
         }
     }
+    let before = book.pieces[from].id;
+    let before = book.moment_before(before).map(|moment| book.at(moment));
+    let before = before.map_or_else(Vec::new, |before| known::stands(&before).to_vec());
+    let now = stands(book, value, &before);
     let piece = Arc::make_mut(&mut book.pieces[place]);
+    piece.now = now;
     piece.happened = short(&field(value, "happened"), 240);
     if piece.happened.is_empty() {
         piece.happened = short(&cut(&piece.text, 160), 120);
@@ -262,7 +335,7 @@ pub fn apply(book: &mut Book, from: usize, place: usize, value: &Value, open: &[
     }
 }
 
-fn is_hers(card: &Card, book: &Book) -> bool {
+pub fn is_hers(card: &Card, book: &Book) -> bool {
     let first = book
         .pieces
         .iter()
@@ -357,6 +430,27 @@ mod tests {
         let piece = &book.pieces[0];
         assert!(piece.is_read && piece.mood == "tense" && piece.happened == "Jem met Rook.");
         assert!(piece.here.contains(&"Rook".to_owned()));
+    }
+
+    #[test]
+    fn people_who_are_there_get_a_card_even_if_nobody_calls_them_new() {
+        let mut book = Book::new("a");
+        let text =
+            "Jenna stood in the castle library. Eldred closed the book and looked at the guards.";
+        book.add(By::Mate, text, Vec::new());
+        let value = json!({
+            "new": [], "named": [], "here": ["Jenna", "Eldred", "the guards", "Library", "Mira"],
+            "place": "The castle library",
+        });
+        apply(&mut book, 0, 0, &value, &[]);
+        assert_eq!(here(&book), ["Jenna", "Eldred"]);
+        assert!(
+            book.stage
+                .cast
+                .iter()
+                .all(|card| card.owner == Owner::Shared)
+        );
+        assert_eq!(book.pieces[0].here, ["Jenna", "Eldred"]);
     }
 
     #[test]

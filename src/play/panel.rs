@@ -7,9 +7,10 @@ use crate::app::{self, App};
 use crate::kit::{
     Element, Look, SMALL, calm, choice, heading, line, scroll, small, text_button, wrapped,
 };
+use crate::spelling::{Where, asks};
 use crate::view::side::field_style;
-use iced::widget::{Id, Row, column, container, keyed_column, scrollable, space};
-use iced::{Fill, Size};
+use iced::widget::{Id, column, container, keyed_column, scrollable, space};
+use iced::{Fill, Size, window};
 use quill_book::genre::GUIDES;
 use quill_book::{By, Desk, Mode};
 
@@ -23,7 +24,7 @@ const START: [(&str, &str); 4] = [
 const BEFORE: u32 = u32::MAX - 1;
 const NEXT: u32 = u32::MAX - 2;
 
-fn start_id(place: usize) -> Id {
+pub(crate) fn start_id(place: usize) -> Id {
     Id::from(format!("play start {place}"))
 }
 
@@ -31,22 +32,23 @@ impl App {
     pub(crate) fn play_panel<'a>(
         &'a self,
         project: &'a Project,
+        window: window::Id,
         size: Size,
-        tools: Row<'a, app::Message>,
     ) -> Element<'a> {
         let Some(seat) = &self.partner.seat else {
             return space().into();
         };
-        let body = match seat.tab(&project.book) {
-            Tab::Talk => self.play_talks(project, seat),
+        let tab = self.tab_in(window);
+        let body = match tab {
+            Tab::Talk => self.play_talks(project, seat, size.width),
             Tab::Story if seat.is_start(&project.book) => self.play_start(project, seat),
             Tab::Story => self.play_turns(project, seat),
         };
         column![
-            self.play_head(project, seat, size.width, tools),
+            self.play_head(project, seat, window, size.width),
             body,
             line(self.style),
-            self.play_foot(project, seat, size)
+            self.play_foot(project, seat, tab, size)
         ]
         .into()
     }
@@ -70,7 +72,9 @@ impl App {
                 .on_action(move |action| app::Message::Play(Message::Start(place, action)))
                 .key_binding(|press| bound(press, false))
                 .style(move |_, status| field_style(style, status, false));
-            parts = parts.push(column![small(style, title), calm(editor)].spacing(4));
+            let own = Where::Start(place);
+            let editor = calm(asks(self.marked(editor, &own), own, [6, 10]));
+            parts = parts.push(column![small(style, title), editor].spacing(4));
         }
         if project.book.genre.main.is_empty() {
             let names = GUIDES.iter().map(|(name, _)| (*name).to_owned()).collect();
@@ -94,6 +98,7 @@ impl App {
     pub(super) fn turn_list<'a>(
         &self,
         rows: Vec<(u32, Element<'a>)>,
+        tab: Tab,
         is_at_end: bool,
     ) -> Element<'a> {
         let style = self.style;
@@ -101,7 +106,7 @@ impl App {
         let turns = keyed_column(rows).spacing(10).padding([6, 10]);
         let turns = turns.max_width(style.size * MEASURE);
         let turns = scroll(style, container(turns).center_x(Fill))
-            .id(TURNS)
+            .id(tab.id(TURNS))
             .on_scroll(|seen: scrollable::Viewport| {
                 let (offset, view) = (seen.absolute_offset().y, seen.bounds().height);
                 let is_near = offset + view + NEAR >= seen.content_bounds().height;
@@ -148,6 +153,6 @@ impl App {
         if book.is_inside() {
             rows.push((NEXT, self.what_follows(&here.next)));
         }
-        self.turn_list(rows, seat.story.is_at_end)
+        self.turn_list(rows, Tab::Story, seat.story.is_at_end)
     }
 }

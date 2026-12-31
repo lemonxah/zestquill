@@ -1,13 +1,15 @@
 use super::flow::{Kind, flow};
-use super::seat::Seat;
-use super::slate::Slate;
+use super::seat::{Seat, Tab};
 use super::{EDITED, Message};
+use crate::app::command::Command;
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
     Element, Look, Style, calm, clipped, fade, label, muted, sized_button, small, text_button,
 };
 use crate::look::shade;
+use crate::pads::Take;
+use crate::spelling::{Where, asks};
 use crate::view::side::field_style;
 use iced::font::{Family, Style as Slant, Weight};
 use iced::keyboard::key::{Key, Named};
@@ -26,6 +28,8 @@ const WHOLE: usize = 24_000;
 pub(super) const LONG: usize = 3000;
 const MOST_NAMES: usize = 3;
 const TOOL: f32 = 15.0;
+const TO_PAD: &str =
+    "Take this to a scratch pad. The chapter keeps its text until the pad goes back";
 
 pub(super) fn size(style: Style) -> f32 {
     (style.size * 1.15).round()
@@ -52,7 +56,7 @@ pub(super) fn serif() -> Font {
     font(Marks::default())
 }
 
-pub(super) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
+pub(crate) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
     let size = size(style);
     let paragraphs = source.split("\n\n").filter(|own| !own.trim().is_empty());
     let parts = paragraphs.map(|own| -> Element<'a> {
@@ -174,6 +178,20 @@ impl App {
                 .push(tool("rotate-cw", again, Message::Again(id), is_possible))
                 .push(tool("copy", "Copy", Message::Copy(id), true));
         }
+        if !is_talk {
+            let message = app::Message::Do(Command::Take(Take::Turn(id)));
+            let message = (!is_busy).then_some(message);
+            let side = tooltip::Position::Bottom;
+            tools = tools.push(sized_button(
+                style,
+                "notebook-pen",
+                TOOL,
+                TO_PAD,
+                false,
+                message,
+                side,
+            ));
+        }
         let out = if is_talk {
             "Take this out of the side chat"
         } else {
@@ -211,17 +229,23 @@ impl App {
         .into()
     }
 
-    pub(super) fn turn_edit<'a>(&self, slate: &'a Slate, id: u32) -> Option<Element<'a>> {
+    pub(super) fn turn_edit<'a>(&self, seat: &'a Seat, tab: Tab, id: u32) -> Option<Element<'a>> {
         let style = self.style;
-        let (_, field) = slate.edited.as_ref().filter(|(own, _)| *own == id)?;
+        let (_, field) = seat
+            .slate(tab)
+            .edited
+            .as_ref()
+            .filter(|(own, _)| *own == id)?;
         let editor = text_editor(field.content())
-            .id(EDITED)
+            .id(tab.id(EDITED))
             .size(size(style))
             .font(serif())
             .padding([6, 8])
             .on_action(|action| app::Message::Play(Message::Edited(action)))
             .key_binding(bound)
             .style(move |_, status| field_style(style, status, false));
+        let own = Where::Turn(tab);
+        let editor = calm(asks(self.marked(editor, &own), own, [6, 8]));
         let button = |name: &'static str, look: Look, message: Message| {
             text_button(style, name, look, Some(app::Message::Play(message)))
         };
@@ -229,7 +253,7 @@ impl App {
             button("Keep", Look::Primary, Message::Keep),
             button("Cancel", Look::Outlined, Message::Leave),
         ];
-        let parts = column![calm(editor), buttons.spacing(6)];
+        let parts = column![editor, buttons.spacing(6)];
         Some(parts.spacing(6).padding([0, 4]).into())
     }
 
@@ -276,7 +300,7 @@ impl App {
             let wishes = small(style, format!("({})", piece.wishes.join("; ")));
             parts = parts.push(wishes.wrapping(text::Wrapping::WordOrGlyph));
         }
-        if let Some(edit) = self.turn_edit(&seat.story, piece.id) {
+        if let Some(edit) = self.turn_edit(seat, Tab::Story, piece.id) {
             return self.turn_box(ground, parts.push(edit).into());
         }
         let is_fresh = seat.fresh == Some(piece.id);

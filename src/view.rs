@@ -14,7 +14,7 @@ pub use popups::found_row;
 
 use crate::app::project::Project;
 use crate::app::{App, Message};
-use crate::kit::{Element, Panel, carry, filled, grip};
+use crate::kit::{Element, Panel, aimed, carry, filled, grip, hushed};
 use iced::widget::{column, container, opaque, row, space, stack};
 use iced::{Fill, Length, Size, window};
 
@@ -81,7 +81,12 @@ impl App {
         self.framed(self.home, parts.into())
     }
 
-    fn docked<'a>(&self, id: &'static str, width: f32, content: Element<'a>) -> Element<'a> {
+    pub(crate) fn docked<'a>(
+        &self,
+        id: &'static str,
+        width: f32,
+        content: Element<'a>,
+    ) -> Element<'a> {
         let style = self.style;
         container(content)
             .id(id)
@@ -93,12 +98,12 @@ impl App {
 
     fn play_docked<'a>(&'a self, project: &'a Project, width: f32) -> Element<'a> {
         let size = Size::new(width, self.size.height);
-        self.play_panel(project, size, self.play_tools(false))
+        self.play_panel(project, self.home, size)
     }
 
     pub(crate) fn framed<'a>(&'a self, window: window::Id, content: Element<'a>) -> Element<'a> {
         let style = self.style;
-        let mut layers = stack![content];
+        let mut layers = stack![hushed(content, self.is_menu_in(window))];
         if let Some(popup) = self.popup.as_ref().filter(|_| self.popup_at == window) {
             layers = layers.push(self.popup(popup));
         }
@@ -109,6 +114,7 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| filled(style.background));
-        carry(style, whole, self.lifted_label(), Message::Lift(None))
+        let whole = carry(style, whole, self.lifted_label(), Message::Lift(None));
+        aimed(whole, &self.aim)
     }
 }

@@ -1,18 +1,22 @@
+mod aim;
 mod calm;
 mod carry;
 mod fit;
 mod focus;
 mod grip;
 mod hint;
+mod hush;
 mod scatter;
 mod spot;
-mod wrap;
+pub mod wrap;
 
+pub use aim::aimed;
 pub use calm::calm;
 pub use carry::{Room, Way, carry, grab, land};
 pub use fit::fit;
 pub use focus::focus;
-pub use grip::{Panel, grip};
+pub use grip::{GRIP, Panel, grip};
+pub use hush::hushed;
 pub use scatter::scatter;
 pub use spot::spot;
 
@@ -258,7 +262,7 @@ pub fn sized_button<'a>(
 pub fn hinted<'a>(
     style: Style,
     content: impl Into<Element<'a>>,
-    hint: &'a str,
+    hint: impl text::IntoFragment<'a>,
     side: tooltip::Position,
 ) -> Element<'a> {
     let words = small(style, hint)

@@ -191,6 +191,8 @@ impl Book {
         (book.now, book.chats, book.kept) = (moment.chapter, Vec::new(), Vec::new());
         (book.pads, book.held, book.play) = (Vec::new(), None, None);
         book.stage = stage(self, &before, &after, moment);
+        book.stage
+            .grow_like(&self.stage, |from| ids.contains(&from));
         book.pieces = before;
         if is_end {
             return Cow::Owned(book);
@@ -207,6 +209,7 @@ impl Book {
         book.notes.retain(|note| is_known(note, &line, &ids));
         for note in &mut book.notes {
             note.over = note.over.filter(|by| ids.contains(by));
+            note.steps.retain(|step| ids.contains(&step.from));
         }
         book.points = points(&self.points, &line);
         (book.idea.middle, book.idea.end) = (String::new(), String::new());

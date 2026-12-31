@@ -526,17 +526,18 @@ impl Project {
         self.touch();
     }
 
-    pub fn put_text(&mut self, text: &str) {
+    pub fn put_text(&mut self, paper: Paper, text: &str) {
         let text = pasted(text.trim());
         if text.is_empty() {
             return;
         }
-        let mut at = self.page.at;
-        if self.page.pages.spot(at).para == 0 {
-            at.at = self.page.pages.sheets.get(at.sheet).map_or(0, Sheet::body);
+        let page = self.sought(paper).1;
+        let mut at = page.at;
+        if page.pages.spot(at).para == 0 {
+            at.at = page.pages.sheets.get(at.sheet).map_or(0, Sheet::body);
         }
-        let spot = self.page.pages.spot(at);
-        let para = self.page.pages.para(spot.sheet, spot.para);
+        let spot = page.pages.spot(at);
+        let para = page.pages.para(spot.sheet, spot.para);
         let long = para.map_or(0, |para| para.shown.text.len());
         let is_break = para.is_some_and(|para| para.is_break);
         let text = match spot.shown {
@@ -546,9 +547,9 @@ impl Project {
             _ if text.contains(GAP) => format!("{GAP}{text}{GAP}"),
             _ => text,
         };
-        self.page.select(at, at);
-        self.act(Act::Insert(text));
-        self.page.reveal();
+        page.select(at, at);
+        self.act_on(paper, Act::Insert(text));
+        self.sought(paper).1.reveal();
     }
 
     pub fn change(&mut self, change: impl FnOnce(&mut Book)) {

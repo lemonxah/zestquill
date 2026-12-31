@@ -4,6 +4,7 @@ use super::notes::Entry;
 use super::pace::Pace;
 use super::slate::Slate;
 use crate::app::project::Project;
+use iced::widget::Id;
 use iced::widget::text_editor::Content;
 use quill_book::book::{By, PIECE};
 use quill_book::chance::Chance;
@@ -24,6 +25,17 @@ pub enum Tab {
     #[default]
     Story,
     Talk,
+}
+
+impl Tab {
+    pub const ALL: [Self; 2] = [Self::Story, Self::Talk];
+
+    pub fn id(self, part: &'static str) -> Id {
+        match self {
+            Self::Story => Id::new(part),
+            Self::Talk => Id::from(format!("{part} of the side chat")),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,6 +75,7 @@ pub struct Seat {
     pub(super) places: HashMap<u32, String>,
     pub(super) sent: Option<(u32, String)>,
     pub(super) base: Option<Base>,
+    pub(super) ages: Vec<String>,
     text: String,
     asked: Option<Asked>,
     waits: Option<String>,
@@ -83,7 +96,7 @@ fn told(trouble: &Trouble) -> String {
         }
         Trouble::Ages(names) => {
             let names = names.join(", ");
-            format!("The age has to be clear before this goes on. It is missing on: {names}")
+            format!("An age is missing before this goes on: {names}")
         }
         Trouble::Full => "This book has as many turns as it can hold.".into(),
     }
@@ -116,6 +129,7 @@ impl Seat {
             places: HashMap::new(),
             sent: None,
             base: None,
+            ages: Vec::new(),
             text: String::new(),
             asked: None,
             waits: None,
@@ -131,22 +145,22 @@ impl Seat {
         }
     }
 
-    pub fn slate(&self, book: &Book) -> &Slate {
-        match self.tab(book) {
+    pub fn slate(&self, tab: Tab) -> &Slate {
+        match tab {
             Tab::Story => &self.story,
             Tab::Talk => &self.talk,
         }
     }
 
-    pub fn slate_mut(&mut self, book: &Book) -> &mut Slate {
-        match self.tab(book) {
+    pub fn slate_mut(&mut self, tab: Tab) -> &mut Slate {
+        match tab {
             Tab::Story => &mut self.story,
             Tab::Talk => &mut self.talk,
         }
     }
 
-    pub fn desk(&self, book: &Book) -> Desk {
-        match self.tab(book) {
+    pub fn desk(&self, tab: Tab) -> Desk {
+        match tab {
             Tab::Story => Desk::Story,
             Tab::Talk => self.talk_desk(),
         }
@@ -154,6 +168,10 @@ impl Seat {
 
     pub fn talk_desk(&self) -> Desk {
         Desk::Chat(self.chat.unwrap_or(0))
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.asked.is_none() && !self.is_busy()
     }
 
     pub fn is_busy(&self) -> bool {
@@ -212,6 +230,8 @@ impl Seat {
             Job::Card => "Thinks about a character",
             Job::Read => "Reads what happened",
             Job::Judge => "Checks the text",
+            Job::Mend => "Replaces worn-out phrases",
+            Job::Gather => "Takes notes",
             Job::Talk => "Writes the answer",
             Job::Keep => "Reads the text",
             _ => "Writes",
@@ -283,7 +303,8 @@ impl Seat {
 
     pub(super) fn is_telling(&self, job: Job, desk: Desk) -> bool {
         let asked = self.asked.as_ref();
-        asked.is_some_and(|own| own.job == job && own.desk == Some(desk))
+        let is_same = |own: Job| own == job || (own, job) == (Job::Mend, Job::Tell);
+        asked.is_some_and(|own| is_same(own.job) && own.desk == Some(desk))
     }
 
     pub(super) fn wake(&mut self) {
@@ -332,6 +353,10 @@ impl Seat {
 
     pub(super) fn note(&mut self, desk: Desk) {
         if let Some(trouble) = self.play.trouble.take() {
+            self.ages = match &trouble {
+                Trouble::Ages(names) => names.clone(),
+                _ => Vec::new(),
+            };
             self.worry(desk, told(&trouble));
         }
     }
@@ -361,7 +386,7 @@ impl Seat {
             return;
         };
         self.clear();
-        let is_story = matches!(question.job, Job::Tell);
+        let is_story = matches!(question.job, Job::Tell | Job::Mend);
         self.asked = Some(Asked {
             number: question.number,
             job: question.job,
@@ -436,7 +461,8 @@ impl Seat {
     fn ended(&mut self, project: &mut Project, number: u32, whole: &str) {
         let asked = self.asked.take();
         let is_told = asked.as_ref();
-        let is_told = is_told.is_some_and(|own| matches!(own.job, Job::Tell | Job::Talk));
+        let is_told =
+            is_told.is_some_and(|own| matches!(own.job, Job::Tell | Job::Mend | Job::Talk));
         if is_told && self.is_silent() {
             self.still();
         }

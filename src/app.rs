@@ -21,7 +21,7 @@ use crate::page::Act;
 use crate::play::{self, Partner};
 use crate::settings::{Dirs, Settings};
 use crate::shelf::Shelf;
-use crate::spelling::Words;
+use crate::spelling::{Where, Words};
 use carry::{Goal, Thing};
 use command::Command;
 use fields::{Chosen, Key};
@@ -32,6 +32,7 @@ use iced::{Point, Size, Task, window};
 use popup::Popup;
 use project::{Project, Section};
 use quill_book::{Audience, Degree, Shift, Side};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::{Pane, What};
@@ -70,6 +71,7 @@ pub enum Message {
     Do(Command),
     Act(Act),
     Field(Key, text_editor::Action),
+    Word(Where, Point, Point),
     Type(Line, String),
     Section(Section),
     Choose(Chosen),
@@ -99,7 +101,6 @@ pub enum Message {
     TextSize(f32),
     PageSize(f32),
     Light(Degree),
-    Pace(Degree),
     Detail(Degree),
     Audience(Audience),
     Genre(usize, String),
@@ -139,6 +140,8 @@ pub struct App {
     pub here: window::Id,
     pub(crate) partner: Partner,
     pub(crate) words: Words,
+    pub(crate) typed: Option<Where>,
+    pub(crate) aim: Cell<Option<Point>>,
     pub told: Option<Told>,
     pub lifted: Option<Thing>,
     pub size: Size,
@@ -161,6 +164,8 @@ impl App {
         let mut app = Self {
             partner: Partner::new(&dirs, news.clone()),
             words: Words::read(&dirs),
+            typed: None,
+            aim: Cell::new(None),
             shelf: Shelf::read(&dirs, &home),
             style: Style::new(true, settings.text_size),
             size: Size::new(settings.width, settings.height),
@@ -252,6 +257,9 @@ impl App {
             && project.is_due(now)
         {
             project.save();
+        }
+        if let Some(project) = &mut self.project {
+            self.partner.rest(project, &self.settings, now);
         }
         self.tick_press(now);
         self.keep_settings();
@@ -346,18 +354,36 @@ impl App {
         Task::none()
     }
 
+    fn number(&self) -> u64 {
+        self.project.as_ref().map_or(0, Project::number)
+    }
+
+    fn drop_old_undo(&mut self, known: Option<Instant>, number: u64) {
+        let is_changed = self.number() != number;
+        self.told.take_if(|told| {
+            let is_known = known == Some(told.since);
+            is_changed && is_known && told.way.is_some()
+        });
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let known = self.told.as_ref().map(|told| told.since);
+        let number = self.number();
         let task = self.take(message);
         let has_entries = self.popup == Some(Popup::Entries);
+        let has_talk = self.has_talk();
         let project = self.project.as_mut();
-        self.partner.settle(project, &self.settings, has_entries);
+        self.partner
+            .settle(project, &self.settings, has_entries, has_talk);
+        self.drop_old_undo(known, number);
         match self.arrange() {
             Some(windows) => Task::batch([task, windows]),
             None => task,
         }
     }
 
-    fn take(&mut self, message: Message) -> Task<Message> {
+    pub(crate) fn take(&mut self, message: Message) -> Task<Message> {
+        self.note_typing(&message);
         match message {
             Message::Nothing => {}
             Message::In(window, message) => return self.update_in(window, *message),
@@ -375,6 +401,10 @@ impl App {
                 if let Some(project) = &mut self.project {
                     project.type_into(&key, action);
                 }
+            }
+            Message::Word(place, inside, at) => {
+                let at = self.aim.take().unwrap_or(at);
+                return self.ask_word(place, inside, at);
             }
             Message::PointAct(id, action) => {
                 if let Some(project) = &mut self.project {
@@ -398,7 +428,10 @@ impl App {
             Message::Lift(thing) => self.lifted = thing,
             Message::Drop(goal, side) => self.dropped(&goal, side),
             Message::Menu(popup::Target::Text, at) => return self.open_text_menu(at),
-            Message::Menu(target, at) => return self.open_popup(Popup::Menu(target, at)),
+            Message::Menu(target, at) => {
+                let at = self.aim.take().unwrap_or(at);
+                return self.open_popup(Popup::Menu(target, at));
+            }
             Message::Close => self.popup = None,
             Message::Escape => return self.escape(),
             Message::Arrow(is_back) if self.is_menu_open() => self.step_menu(is_back),
@@ -493,7 +526,6 @@ impl App {
         };
         match message {
             Message::Light(degree) => project.set(|book| book.genre.light = degree),
-            Message::Pace(degree) => project.set(|book| book.genre.pace = degree),
             Message::Detail(degree) => project.set(|book| book.genre.detail = degree),
             Message::Audience(audience) => project.set(|book| book.set_audience(audience)),
             Message::Genre(place, name) => project.set(|book| {
@@ -590,7 +622,10 @@ impl App {
     }
 
     fn escape(&mut self) -> Task<Message> {
-        let first = focus(self.first_field(self.here));
+        let first = match &self.popup {
+            Some(Popup::Menu(popup::Target::Field(asked), _)) => focus(asked.place.id()),
+            _ => focus(self.first_field(self.here)),
+        };
         if self.popup_at == self.here && self.popup.take().is_some() {
             return first;
         }

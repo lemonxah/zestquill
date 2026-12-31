@@ -1,15 +1,18 @@
-use super::Message;
 use super::flow::{Kind, flow};
 use super::foot::talk_ground;
-use super::seat::Seat;
+use super::place::{NAME, pin_name};
+use super::seat::{Seat, Tab};
 use super::turn::{LEADING, line_height, serif, size};
+use super::{MEASURE, Message};
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, Style, button_style, calm, clipped, fade, label, small, symbol, wrapped,
+    Element, Look, SMALL, Style, button_style, calm, clipped, fade, fit, hinted, label, small,
+    symbol, wrapped,
 };
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Binding, KeyPress};
+use iced::widget::tooltip::Position;
 use iced::widget::{button, column, container, row, space, text};
 use iced::{Border, Center, Color, Fill, Right};
 use quill_book::Book;
@@ -22,6 +25,9 @@ const EMPTY: &str = "Ask about the story: who knows what, what happened where, w
                      where it stands.\n\nNothing of this gets into the book. Only \u{201c}Keep in \
                      the notes\u{201d} and \u{201c}Put on the page\u{201d} below an answer take \
                      something over.";
+
+const YOU: f32 = 2.6;
+const SIDES: f32 = 40.0;
 
 fn only_reads(press: KeyPress) -> Option<Binding<app::Message>> {
     let own = Binding::from_key_press(press)?;
@@ -39,10 +45,15 @@ fn only_reads(press: KeyPress) -> Option<Binding<app::Message>> {
 }
 
 fn as_of(book: &Book, piece: &Piece) -> String {
-    match book.chapter(piece.chapter) {
-        Some(chapter) => format!("as of {}", book.heading(chapter.id)),
-        None => "as of the whole book".into(),
-    }
+    let ask = book.ask_of(piece);
+    let chapter = book.chapter(ask.chapter);
+    let place = match (chapter, &ask.pin) {
+        (Some(_), Some(pin)) => pin_name(book, pin, NAME),
+        (Some(chapter), None) => book.heading(chapter.id),
+        (None, _) if ask.pad.is_some() => "the end of the book".into(),
+        (None, _) => "the whole book".into(),
+    };
+    format!("as of {place}")
 }
 
 impl App {
@@ -114,10 +125,10 @@ impl App {
                 .on_press(app::Message::Play(message))
                 .style(move |_, status| button_style(style, Look::Flat, status))
         };
-        let (notes, page) = if is_part {
-            ("Keep selection", "Put selection")
-        } else {
-            ("Keep in the notes", "Put on the page")
+        let (notes, page) = match (is_part, self.pad_asked()) {
+            (true, _) => ("Keep selection", "Put selection"),
+            (false, Some(_)) => ("Keep in the notes", "Put on the pad"),
+            (false, None) => ("Keep in the notes", "Put on the page"),
         };
         row![
             taker("notebook", notes, 10.8, Message::ToNotes(id)),
@@ -132,14 +143,21 @@ impl App {
         seat: &'a Seat,
         piece: &'a Piece,
         is_busy: bool,
+        wide: f32,
     ) -> Element<'a> {
         let style = self.style;
         let height = line_height(style);
-        let when = small(style, as_of(&project.book, piece));
+        let place = as_of(&project.book, piece);
+        let small_style = Style {
+            size: style.size * SMALL,
+            ..style
+        };
+        let when = small(style, fit(small_style, &place, wide - style.size * YOU));
+        let when = hinted(style, clipped(when).align_x(Right), place, Position::Top);
         let name = small(style, "You").font(style.strong);
-        let head = row![name, space().width(12), clipped(when).align_x(Right)];
+        let head = row![name, space().width(12), when];
         let mut parts = column![head.align_y(Center).height(height)];
-        if let Some(edit) = self.turn_edit(&seat.talk, piece.id) {
+        if let Some(edit) = self.turn_edit(seat, Tab::Talk, piece.id) {
             return self.turn_box(talk_ground(style), parts.push(edit).into());
         }
         parts = parts.push(self.plain(piece.text.as_str(), style.text));
@@ -162,7 +180,7 @@ impl App {
         let versions = container(self.turn_versions(piece, is_busy)).align_x(Right);
         let head = row![name, versions].align_y(Center).height(height);
         let mut parts = column![head];
-        if let Some(edit) = self.turn_edit(&seat.talk, piece.id) {
+        if let Some(edit) = self.turn_edit(seat, Tab::Talk, piece.id) {
             return self.turn_box(Color::TRANSPARENT, parts.push(edit).into());
         }
         let is_new = seat.again(desk).is_some_and(|(id, ..)| id == piece.id);
@@ -203,7 +221,13 @@ impl App {
         self.turn_box(Color::TRANSPARENT, parts.into())
     }
 
-    pub(super) fn play_talks<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
+    pub(super) fn play_talks<'a>(
+        &'a self,
+        project: &'a Project,
+        seat: &'a Seat,
+        wide: f32,
+    ) -> Element<'a> {
+        let wide = wide.min(self.style.size * MEASURE) - SIDES;
         let desk = seat.talk_desk();
         let own = project.book.leaf(desk);
         let from = own.len().saturating_sub(seat.talk.many);
@@ -217,7 +241,7 @@ impl App {
         }
         rows.extend(own[from..].iter().map(|piece| {
             let row = match piece.by {
-                By::Writer => self.talk_question(project, seat, piece, is_busy),
+                By::Writer => self.talk_question(project, seat, piece, is_busy, wide),
                 By::Mate => self.talk_answer(project, seat, piece, is_busy, has_mind),
             };
             (piece.id, row)
@@ -228,6 +252,6 @@ impl App {
         if rows.is_empty() {
             rows.push(self.nothing_yet(EMPTY));
         }
-        self.turn_list(rows, seat.talk.is_at_end)
+        self.turn_list(rows, Tab::Talk, seat.talk.is_at_end)
     }
 }

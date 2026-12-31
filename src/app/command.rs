@@ -1,7 +1,8 @@
-use super::fields::{Chosen, Key};
+use super::fields::{Chosen, Key, note};
 use super::popup::{Named, New, Popup, SHOWN, Seek, line_id};
 use super::project::{Finding, Project, Section};
 use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
+use crate::pads::Take;
 use crate::page::Act;
 use crate::settings::Split;
 use crate::spelling;
@@ -73,6 +74,7 @@ pub enum Command {
     NewCard,
     TakeCardName,
     RemoveCard(String),
+    RemoveStep(usize),
     RemoveRelation(usize),
     NewNote(Kind),
     RemoveNote(u32),
@@ -105,6 +107,7 @@ pub enum Command {
     NamePad(u32),
     PutPad(u32),
     SendPad(u32),
+    Take(Take),
     CopyPad(u32),
     EmptyPad(u32),
     UndoPad(u32),
@@ -115,6 +118,8 @@ pub enum Command {
     SplitPads(Split),
     CopyText,
     Spell(spelling::Act),
+    Ask,
+    Avoid,
 }
 
 const STEP: f32 = 1.1;
@@ -128,6 +133,10 @@ fn free_name(project: &Project, first: &str) -> String {
         count += 1;
     }
     name
+}
+
+fn told_of(name: &str) -> String {
+    format!("{name} is part of the story and stays. The page can be changed.")
 }
 
 fn add_card(project: &mut Project, name: &str, who: &str) {
@@ -328,6 +337,8 @@ impl App {
                 self.partner.undone(project, &self.settings);
             }
             Command::Save => project.save(),
+            Command::Ask => return self.ask_here(),
+            Command::Avoid => return self.avoid_here(),
             Command::Spell(act) => return self.follow_spelling(act),
             Command::Italic => project.act_on(paper, Act::Look(Pick::Italic)),
             Command::Bold => project.act_on(paper, Act::Look(Pick::Bold)),
@@ -412,19 +423,30 @@ impl App {
                 return Task::batch([focus(id.clone()), operation::select_all(id)]);
             }
             Command::TakeCardName => project.take_name(),
+            Command::RemoveCard(name) if project.book.is_card_told(&name) => {
+                self.tell(told_of(&name), None);
+            }
+            Command::RemoveNote(id) if project.book.is_note_told(id) => {
+                let own = note(&project.book, id);
+                let name = own.map(|own| own.name.clone()).unwrap_or_default();
+                self.tell(told_of(&name), None);
+            }
             Command::RemoveCard(name) => {
                 project.remove_card(&name);
                 self.tell(format!("{name} was deleted."), Some(Command::Undo));
             }
             Command::RemoveRelation(place) => {
                 if let Chosen::Card(name) = project.chosen.clone() {
-                    project.change_card(&name, |card| {
-                        if place < card.relations.len() {
-                            card.relations.remove(place);
-                        }
-                    });
+                    project.change_card(&name, |card| card.drop_relation(place));
                 }
             }
+            Command::RemoveStep(place) => match project.chosen.clone() {
+                Chosen::Card(name) => {
+                    project.change_card(&name, |card| card.drop_step(place));
+                }
+                Chosen::Note(id) => project.change_all(|book| book.drop_fact(id, place)),
+                _ => {}
+            },
             Command::NewNote(kind) => {
                 add_note(project, kind, "");
                 self.settings.side.is_open = true;
@@ -583,6 +605,7 @@ fn is_of_pads(command: &Command) -> bool {
             | Command::NamePad(_)
             | Command::PutPad(_)
             | Command::SendPad(_)
+            | Command::Take(_)
             | Command::CopyPad(_)
             | Command::EmptyPad(_)
             | Command::UndoPad(_)

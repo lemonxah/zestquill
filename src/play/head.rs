@@ -7,7 +7,7 @@ use crate::kit::{
     Element, Look, ROW, Style, button_style, choice, fit, hinted, label, muted, symbol_button,
 };
 use iced::widget::{Row, button, column, container, row, space, tooltip};
-use iced::{Center, Fill, border};
+use iced::{Center, Fill, border, window};
 use quill_book::{Chat, Desk, Mode};
 
 const DOT: f32 = 6.0;
@@ -58,21 +58,26 @@ impl App {
             .into()
     }
 
-    pub(crate) fn play_tools(&self, is_own: bool) -> Row<'_, app::Message> {
+    fn play_tools(&self, window: window::Id) -> Row<'_, app::Message> {
         let style = self.style;
         let tool = |symbol: &str, hint: &'static str, is_on: bool, message: app::Message| {
             symbol_button(style, symbol, hint, is_on, Some(message))
         };
-        let beside = app::Message::Beside(What::Play, !is_own);
-        if is_own {
-            return row![tool("app-window", "Back to the book", true, beside)];
-        }
         let own = |message: Message| app::Message::Play(message);
+        let close = tool("x", "Close (F8)", false, own(Message::Panel));
+        let beside = |is_own| app::Message::Beside(What::Play, is_own);
+        match self.what(window) {
+            Some(What::Play) => {
+                return row![tool("app-window", "Back to the book", true, beside(false))];
+            }
+            Some(What::Pad(_)) => return row![close],
+            None => {}
+        }
         let side = "To the other side of the page";
         row![
             tool("arrow-left-right", side, false, own(Message::Side)),
-            tool("app-window", "Own window", false, beside),
-            tool("x", "Close (F8)", false, own(Message::Panel)),
+            tool("app-window", "Own window", false, beside(true)),
+            close,
         ]
     }
 
@@ -158,27 +163,29 @@ impl App {
         &'a self,
         project: &'a Project,
         seat: &'a Seat,
+        window: window::Id,
         wide: f32,
-        tools: Row<'a, app::Message>,
     ) -> Element<'a> {
         let style = self.style;
-        let now = seat.tab(&project.book);
+        let now = self.tab_in(window);
         let is_alone = project.book.way.mode == Mode::Alone;
         let way = Some(app::Message::Play(Message::Way));
         let way = symbol_button(style, "settings", "How this book is written", false, way);
-        let first = row![
-            self.tab_button(seat, Tab::Story, now, is_alone),
-            self.tab_button(seat, Tab::Talk, now, is_alone),
-            space().width(Fill),
-            way,
-            tools,
-        ];
+        let tabs = if matches!(self.what(window), Some(What::Pad(_))) {
+            row![container(label(style, "Side chat").font(style.strong)).padding([6, 4])]
+        } else {
+            row![
+                self.tab_button(seat, Tab::Story, now, is_alone),
+                self.tab_button(seat, Tab::Talk, now, is_alone),
+            ]
+        };
+        let first = row![tabs, space().width(Fill), way, self.play_tools(window),];
         let second = match now {
             Tab::Story => self.place_line(project, wide - 2.0 * SIDE),
             Tab::Talk => self.chat_choice(project, seat, wide - 2.0 * SIDE),
         };
         let second = container(second).center_y((style.size * 1.3 + 12.0).max(32.0).ceil());
-        column![first.align_y(Center), second.id(HEAD)]
+        column![first.align_y(Center), second.id(now.id(HEAD))]
             .spacing(4)
             .padding([6.0, SIDE])
             .into()

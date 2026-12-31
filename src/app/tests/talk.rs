@@ -16,7 +16,7 @@ const ASKS: &str = "What does Mara know about the letter?";
 const OTHER: &str = "Nothing in the book says so. The post comes on Thursdays [1.1].";
 
 impl Rig {
-    fn talk(&mut self) {
+    pub fn talk(&mut self) {
         self.tell(own(Own::Tab(Tab::Talk)));
     }
 
@@ -24,7 +24,7 @@ impl Rig {
         self.tell(own(Own::Tab(Tab::Story)));
     }
 
-    fn hear_all(&mut self, question: &Question, text: &str) {
+    pub fn hear_all(&mut self, question: &Question, text: &str) {
         self.app
             .play_heard(question.number, Heard::End(text.into()));
         self.app.seat().fresh = None;
@@ -157,7 +157,10 @@ fn nothing_moves_when_the_side_is_changed_and_each_keeps_its_own() {
     assert!(rig.app.seat().story.draft.is_empty());
     rig.draft("I look at the clock");
     let ids = [HEAD, TURNS, DRAFT, FOOT];
-    let bounds = |rig: &Rig| ids.map(|id| rig.bounds(id));
+    let bounds = |rig: &Rig| {
+        let tab = rig.app.tab_in(rig.app.home);
+        ids.map(|id| rig.bounds(tab.id(id)))
+    };
     let (frames, own_bounds) = (rig.frames(), bounds(&rig));
     let shown = ["Story", "Side chat"].map(|name| rig.place_of(name));
     rig.show("talk-story");
@@ -420,8 +423,7 @@ fn the_panel_fits_from_the_least_width_to_a_whole_screen() {
         for tab in [Tab::Story, Tab::Talk] {
             rig.tell(own(Own::Tab(tab)));
             let project = rig.app.project.as_ref().unwrap();
-            let tools = rig.app.play_tools(name == "wide");
-            let view = rig.app.play_panel(project, size, tools);
+            let view = rig.app.play_panel(project, rig.app.home, size);
             let view = iced::widget::container(view).width(size.width);
             let shown = rig.simulated(size, view.into());
             rig.pictured(&format!("talk-{name}-{tab:?}").to_lowercase(), shown);

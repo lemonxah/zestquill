@@ -1,8 +1,9 @@
 use crate::look::Shade;
 use iced::Size;
+use quill_book::Degree;
 use quill_book::files::write_whole;
 use quill_local::Mind;
-use quill_mate::Lengths;
+use quill_mate::{Lengths, Stale, first_phrases};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,7 @@ pub struct Desk {
     pub is_play_left: bool,
     pub pad: u32,
     pub has_pad: bool,
+    pub talk_pad: Option<u32>,
     pub play: Beside,
     pub slips: Vec<Slip>,
 }
@@ -89,7 +91,11 @@ pub struct Settings {
     pub pads: Pads,
     pub mind: Option<Mind>,
     pub answers: [usize; 3],
-    pub is_staying: bool,
+    pub is_scene_kept: bool,
+    pub openness: Degree,
+    pub is_noting: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avoided: Option<String>,
     pub list: Panel,
     pub side: Panel,
     pub desks: BTreeMap<String, Desk>,
@@ -117,7 +123,10 @@ impl Default for Settings {
             pads: Pads::default(),
             mind: None,
             answers: Lengths::default().words(),
-            is_staying: false,
+            is_scene_kept: true,
+            openness: Degree::High,
+            is_noting: true,
+            avoided: None,
             list: Panel {
                 width: 250.0,
                 is_open: true,
@@ -134,6 +143,17 @@ impl Default for Settings {
 impl Settings {
     pub fn lengths(&self) -> Lengths {
         Lengths::new(self.answers)
+    }
+
+    pub fn avoided(&self) -> String {
+        self.avoided.clone().unwrap_or_else(first_phrases)
+    }
+
+    pub fn stale(&self) -> Stale {
+        match &self.avoided {
+            Some(own) => Stale::of(own),
+            None => Stale::default(),
+        }
     }
 }
 
@@ -264,7 +284,7 @@ mod tests {
         let desk = settings.desks.entry("a.book-1".into()).or_default();
         desk.play.is_own = true;
         desk.play.set_size(Size::new(500.0, 900.0));
-        (desk.pad, desk.has_pad) = (12, true);
+        (desk.pad, desk.has_pad, desk.talk_pad) = (12, true, Some(14));
         desk.slips = vec![Slip {
             id: 14,
             is_open: true,

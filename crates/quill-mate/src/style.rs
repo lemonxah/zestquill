@@ -1,4 +1,5 @@
 use super::lengths::Lengths;
+use quill_book::Degree;
 use quill_book::book::{Book, By};
 use quill_book::way::Mode;
 use quill_book::words::{acted, count, is_english, plain, told};
@@ -45,6 +46,7 @@ pub struct Style {
     pub is_first: bool,
     pub is_english: bool,
     pub is_staying: bool,
+    pub openness: Degree,
     pub length: usize,
 }
 
@@ -133,6 +135,7 @@ impl Style {
             is_first: is_first(&all),
             is_english: is_english(&all),
             is_staying: false,
+            openness: Degree::Middle,
             length,
         }
     }

@@ -1,10 +1,11 @@
 use crate::book::Book;
+use crate::cast::Step;
 use crate::files::More;
 use crate::words::{cut, is_alike, plain, root, short};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-const MOST: usize = 800;
+const MOST: usize = 6000;
 const MOST_ALL: usize = 20_000;
 const MOST_REFUSED: usize = 200;
 const NEGLECTED: usize = 3;
@@ -12,7 +13,9 @@ const NAME: usize = 120;
 const TEXT: usize = 20_000;
 const MOST_KNOW: usize = 1000;
 const MOST_EXTRA: usize = 200;
+const MOST_STEPS: usize = 400;
 const PAGE: usize = 2_000_000;
+pub const INSIDE: &str = "Where it is";
 const NOT: [&str; 10] = [
     "not", "no", "never", "nobody", "nothing", "none", "nicht", "nie", "kein", "keine",
 ];
@@ -56,6 +59,8 @@ pub struct Note {
     pub kind: Kind,
     pub name: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
     pub todo: String,
     pub knows: Vec<String>,
     pub state: State,
@@ -118,9 +123,9 @@ impl Kind {
     pub fn fields(self) -> &'static [&'static str] {
         match self {
             Self::Magic => &["Rules", "What it costs", "Limits", "Who can do it"],
-            Self::Place => &["What it looks and smells like", "Who lives there"],
+            Self::Place => &[INSIDE, "What it looks and smells like", "Who lives there"],
             Self::Group => &["What they believe", "Customs", "Who leads them"],
-            Self::Thing => &["Where it is", "What it can do"],
+            Self::Thing => &[INSIDE, "What it can do"],
             Self::Language => &["Sounds and names", "Words"],
             _ => &[],
         }
@@ -183,6 +188,7 @@ impl Note {
         self.knows.truncate(MOST_KNOW);
         self.when = short(&self.when, NAME);
         self.extra.truncate(MOST_EXTRA);
+        self.steps.truncate(MOST_STEPS);
         for (_, text) in &mut self.extra {
             *text = cut(text.trim(), TEXT);
         }
@@ -327,8 +333,11 @@ impl Book {
 
     pub fn forget(&mut self, pieces: &BTreeSet<u32>) {
         let has = |id: Option<u32>| id.is_some_and(|id| pieces.contains(&id));
-        self.notes
-            .retain(|note| note.is_own || note.is_pinned || !has(note.from));
+        self.forget_facts(pieces);
+        self.notes.retain(|note| {
+            note.is_own || note.is_pinned || !note.steps.is_empty() || !has(note.from)
+        });
+        self.stage.keep_steps(|from| !pieces.contains(&from));
         for note in &mut self.notes {
             if has(note.over) {
                 note.over = None;

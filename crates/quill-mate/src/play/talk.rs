@@ -1,6 +1,7 @@
 use super::{Change, Play, Trouble, Work};
 use crate::ask::{self, Form, Job, Question, Side};
 use crate::{checks, fellow, prompts};
+use quill_book::Ask;
 use quill_book::book::{By, Card, Field, Owner};
 use quill_book::chats::Desk;
 use quill_book::notes::{Kind, Note};
@@ -100,18 +101,21 @@ fn wants_ideas(asked: &str) -> bool {
 
 impl Play {
     pub fn talk(&mut self, chat: u32, words: &str, at: u32) -> bool {
-        let trouble = self.bar(words);
+        self.talk_about(chat, words, &Ask::end_of(at))
+    }
+
+    pub fn talk_about(&mut self, chat: u32, words: &str, ask: &Ask) -> bool {
+        let draft = fellow::draft(&self.book, ask);
+        let trouble = self.bar(words).or_else(|| self.bar(&draft));
         if trouble.is_some() || self.is_busy_at(Desk::Chat(chat)) {
             self.trouble = trouble;
             return false;
         }
         self.stop_idle();
-        let id = self.book.say(chat, By::Writer, words);
-        let piece = id.and_then(|id| self.book.leaf_mut(Desk::Chat(chat), id));
-        let Some(piece) = piece else {
+        let Some(id) = self.book.say(chat, By::Writer, words) else {
             return false;
         };
-        piece.chapter = at;
+        self.book.keep_ask(id, ask);
         self.talks.push(chat);
         self.touch(Change::Quiet);
         true
@@ -167,16 +171,16 @@ impl Play {
         let pieces = &self.book.chat(chat)?.pieces;
         let end = pieces.iter().position(|piece| Some(piece.id) == before);
         let at = end.or(pieces.len().checked_sub(1));
-        let at = at.map_or(0, |place| pieces[place].chapter);
-        let talk = fellow::turns(&self.book, &pieces[..end.unwrap_or(pieces.len())], at);
+        let ask = at.map_or(Ask::default(), |place| self.book.ask_of(&pieces[place]));
+        let talk = fellow::turns(&self.book, &pieces[..end.unwrap_or(pieces.len())], &ask);
         let room = if self.way.is_large {
             super::LARGE
         } else {
             super::ROOM
         };
-        let then = fellow::view(&self.book, at);
-        let is_whole = fellow::is_whole(&self.book, at);
-        let told = fellow::told_for(&then, &self.shared, &talk, is_whole, room);
+        let (then, sight) = fellow::seen_from(&self.book, &ask);
+        let mut told = fellow::told_for(&then, &self.shared, &talk, sight, room);
+        told.words.push_str(&fellow::draft(&self.book, &ask));
         let mut turns = prompts::turns(&talk);
         let last = turns.pop_if(|(side, _)| *side == Side::Asks);
         let asked = last.map_or_else(|| "Go on.".to_owned(), |(_, text)| text);
@@ -228,13 +232,12 @@ impl Play {
         let chat = self.talks.remove(0);
         match self.fine_talk(text) {
             Ok(text) => {
-                let at = self.book.leaf(Desk::Chat(chat)).last();
-                let at = at.map_or(0, |piece| piece.chapter);
+                let last = self.book.leaf(Desk::Chat(chat)).last();
+                let ask = last.map_or(Ask::default(), |piece| self.book.ask_of(piece));
                 self.touch(Change::Quiet);
                 let id = self.book.say(chat, By::Mate, &text);
-                let piece = id.and_then(|id| self.book.leaf_mut(Desk::Chat(chat), id));
-                if let Some(piece) = piece {
-                    piece.chapter = at;
+                if let Some(id) = id {
+                    self.book.keep_ask(id, &ask);
                 }
                 self.fresh = id;
                 (self.is_resting, self.trouble) = (false, None);
@@ -381,5 +384,80 @@ impl Play {
 
     pub fn owner_of(&self, name: &str) -> Option<Owner> {
         self.book.stage.card(name).map(|card| card.owner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::Way;
+    use quill_book::chance::Chance;
+    use quill_book::samples::{LATER, long};
+
+    const NEXT: &str = "Mara puts it behind the clock.";
+    const DRAFT: &str = "Jem holds the *letter* up to the lamp.\n\nIt smells of fish.";
+
+    fn all(question: &Question) -> String {
+        let turns = question.turns.iter().map(|(_, text)| text.as_str());
+        let turns: String = turns.collect::<Vec<_>>().join("\n");
+        [&question.system, &turns, &question.words]
+            .map(String::as_str)
+            .join("\n")
+    }
+
+    fn set() -> (Play, u32, u32) {
+        let mut book = long();
+        let chapter = book.chapters[1].id;
+        let at = book.text(chapter).find(NEXT).unwrap();
+        let text = book.text(chapter).replace(NEXT, &format!("\n\n{NEXT}"));
+        book.rewrite(chapter, &text);
+        let pin = book.pin(chapter, at + 2, false);
+        let pad = book.new_pad(pin, 1).unwrap();
+        book.pad_mut(pad).unwrap().text = DRAFT.into();
+        let chat = book.new_chat("");
+        let play = Play::new(book, Way::default(), Chance::from(2));
+        (play, chat, pad)
+    }
+
+    #[test]
+    fn a_question_from_a_pad_knows_the_draft_and_nothing_behind_its_place() {
+        let (mut play, chat, pad) = set();
+        assert!(play.talk(chat, "Where is the letter in the end?", 0));
+        let question = play.ask().unwrap();
+        let told = all(&question);
+        assert!(told.contains(NEXT) && !told.contains("<draft>"), "{told}");
+        play.answer(question.number, "Behind the clock [2.1].");
+        let ask = Ask::from_pad(&play.book, pad).unwrap();
+        assert!(play.talk_about(chat, "Does this fit?", &ask));
+        let question = play.ask().unwrap();
+        let told = all(&question);
+        assert!(told.contains("in the middle of Chapter 2"), "{told}");
+        assert!(told.contains("Jem holds the letter up to the lamp.\n\nIt smells of fish."));
+        assert!(told.contains("One of them has no name on it"));
+        assert!(!told.contains("behind the clock") && !told.contains("Behind the clock"));
+        assert!(!LATER.iter().any(|(_, words)| told.contains(words)));
+        play.answer(question.number, "It does [2.1].");
+        let pieces = &play.book.chat(chat).unwrap().pieces;
+        let asks: Vec<Ask> = pieces.iter().map(|own| play.book.ask_of(own)).collect();
+        assert_eq!(
+            asks.iter().map(|own| own.pad).collect::<Vec<_>>(),
+            [None, None, Some(pad), Some(pad)]
+        );
+        assert_eq!(asks[2].pin, asks[3].pin);
+        let last = pieces[3].id;
+        assert!(play.run_again(Desk::Chat(chat), &[last], ""));
+        let again = play.ask().unwrap();
+        assert_eq!(all(&again), told);
+    }
+
+    #[test]
+    fn a_long_draft_is_given_with_its_end() {
+        let (mut play, chat, pad) = set();
+        let text = format!("The first line. {}The last line.", "It rains. ".repeat(600));
+        play.book.pad_mut(pad).unwrap().text = text;
+        let ask = Ask::from_pad(&play.book, pad).unwrap();
+        assert!(play.talk_about(chat, "Is it too long?", &ask));
+        let told = play.ask().unwrap().words;
+        assert!(told.contains("The last line.\n</draft>") && !told.contains("The first line."));
     }
 }

@@ -12,7 +12,7 @@ impl Rig {
         self.book().pads.last().unwrap()
     }
 
-    fn pad_shown(&self) -> Option<u32> {
+    pub fn pad_shown(&self) -> Option<u32> {
         self.app.project.as_ref().and_then(Project::pad_shown)
     }
 
@@ -25,7 +25,7 @@ impl Rig {
         (self.text(0), self.text(1))
     }
 
-    fn go_to(&mut self, words: &str) {
+    pub fn go_to(&mut self, words: &str) {
         let project = self.project();
         let hits = project
             .page
@@ -54,7 +54,7 @@ impl Rig {
         places[0]
     }
 
-    fn frame_of(&self, id: &str) -> Rectangle {
+    pub fn frame_of(&self, id: &str) -> Rectangle {
         let own = self.frames().into_iter().find(|own| own.0 == id);
         own.unwrap_or_else(|| panic!("{id} is not shown")).1
     }

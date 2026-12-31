@@ -94,7 +94,13 @@ mod tests {
         ];
         for (hers, answer) in turns {
             assert!(lend(&mut play, &mut book, |play| play.write(hers)));
-            let question = asked(&mut play, &mut book);
+            let mut question = asked(&mut play, &mut book);
+            while question.job == Job::Read {
+                lend(&mut play, &mut book, |play| {
+                    play.answer(question.number, "{}")
+                });
+                question = asked(&mut play, &mut book);
+            }
             assert_eq!(question.job, Job::Tell);
             let told = all(&question);
             assert_eq!(told.matches(NEXT).count(), 1, "{told}");

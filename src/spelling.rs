@@ -1,3 +1,5 @@
+mod field;
+
 use crate::app::command::Command;
 use crate::app::popup::{Item, Popup, Target, item};
 use crate::app::project::Project;
@@ -5,6 +7,7 @@ use crate::app::{App, Message, focus};
 use crate::kit::Element;
 use crate::page::Found;
 use crate::settings::Dirs;
+pub use field::{Asked, Where, asks, new_text};
 use iced::{Point, Task};
 use quill_book::Spelling;
 use quill_book::files::write_whole;
@@ -27,6 +30,8 @@ pub enum Act {
     Next(bool),
     Switch,
     Kind(Kind),
+    In(Where, Box<Act>),
+    Swap(Asked, String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,21 +187,27 @@ impl App {
 
     pub(crate) fn known_items(&self, project: &Project) -> Vec<Item> {
         let page = project.page_of(self.paper_in_use());
-        let Some(found) = page.word_at(page.at).filter(|_| self.has_spelling()) else {
+        let found = page.word_at(page.at).filter(|_| self.has_spelling());
+        let items = found.map(|own| self.own_items(&own.text, &own.trace, Command::Spell));
+        items.unwrap_or_default()
+    }
+
+    fn own_items(&self, text: &str, trace: &str, does: impl Fn(Act) -> Command) -> Vec<Item> {
+        let Some(project) = &self.project else {
             return Vec::new();
         };
         let Spelling { words, passed, .. } = &project.book.spelling;
         let mut items = Vec::new();
         for (all, is_for_all) in [(words, false), (&self.words.all, true)] {
             let mut own = all.iter();
-            if let Some(word) = own.find(|word| root(word) == root(&found.text)) {
+            if let Some(word) = own.find(|word| root(word) == root(text)) {
                 let name = format!("Take out of {}", place(is_for_all));
                 let forget = Act::Forget(word.clone(), is_for_all);
-                items.push(item("minus", &name, Command::Spell(forget)));
+                items.push(item("minus", &name, does(forget)));
             }
         }
-        if passed.contains(&found.trace) {
-            let again = Command::Spell(Act::MarkAgain(found.trace));
+        if passed.iter().any(|own| own == trace) {
+            let again = does(Act::MarkAgain(trace.to_owned()));
             items.push(item("spell-check", "Mark this word again", again));
         }
         items
@@ -263,6 +274,17 @@ impl App {
     }
 
     pub(crate) fn follow_spelling(&mut self, act: Act) -> Task<Message> {
+        if let Act::In(place, act) = act {
+            return self.spell_in(&place, *act);
+        }
+        self.spell(act);
+        if self.popup.is_some() {
+            return Task::none();
+        }
+        focus(self.paper_in_use().id())
+    }
+
+    fn spell(&mut self, act: Act) {
         let paper = self.paper_in_use();
         match act {
             Act::Put(from, until, text) => {
@@ -291,26 +313,38 @@ impl App {
                     project.change_things(|book| kind.language().clone_into(&mut book.language));
                 }
             }
+            Act::In(..) | Act::Swap(..) => {}
         }
-        if self.popup.is_some() {
-            return Task::none();
-        }
-        focus(paper.id())
     }
 }
 
 pub(crate) fn items(word: &Word) -> Vec<Item> {
-    let Word { found, likes } = word;
-    let does = |symbol, name: &str, act| item(symbol, name, Command::Spell(act));
-    let put = |like: &String| does("", like, Act::Put(found.from, found.until, like.clone()));
-    let mut items: Vec<Item> = likes.iter().map(put).collect();
+    let Found {
+        from,
+        until,
+        text,
+        trace,
+    } = &word.found;
+    let put = |like: &str| Act::Put(*from, *until, like.to_owned());
+    word_items(text, trace, &word.likes, put, Command::Spell)
+}
+
+fn word_items(
+    text: &str,
+    trace: &str,
+    likes: &[String],
+    put: impl Fn(&str) -> Act,
+    does: impl Fn(Act) -> Command,
+) -> Vec<Item> {
+    let line = |symbol, name: &str, act| item(symbol, name, does(act));
+    let mut items: Vec<Item> = likes.iter().map(|like| line("", like, put(like))).collect();
     if items.is_empty() {
-        let nothing = does("", "No word is like it", Act::Next(false));
+        let nothing = line("", "No word is like it", Act::Next(false));
         items.push(nothing.only_if(false));
     }
-    let know = |is_for_all| Act::Know(root(&found.text).to_owned(), is_for_all);
-    items.push(does("plus", "Add to the words of this book", know(false)).apart());
-    items.push(does("library", "Add to the words of all books", know(true)));
-    items.push(does("check", "Ignore here", Act::Pass(found.trace.clone())));
+    let know = |is_for_all| Act::Know(root(text).to_owned(), is_for_all);
+    items.push(line("plus", "Add to the words of this book", know(false)).apart());
+    items.push(line("library", "Add to the words of all books", know(true)));
+    items.push(line("check", "Ignore here", Act::Pass(trace.to_owned())));
     items
 }

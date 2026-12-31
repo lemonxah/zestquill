@@ -37,12 +37,18 @@ fn paragraph_at(text: &str, at: usize) -> Range<usize> {
     own.unwrap_or_else(|| paragraphs(text).last().unwrap_or_default())
 }
 
-fn is_blank(text: &str, own: &Range<usize>) -> bool {
+pub(crate) fn is_blank(text: &str, own: &Range<usize>) -> bool {
     text[own.clone()].trim().is_empty()
 }
 
 fn first_words(text: &str) -> String {
     cut(text.trim(), WORDS)
+}
+
+pub(crate) fn quote(text: &str) -> String {
+    let words = unmarked(&first_words(text));
+    let is_mark = |letter: char| "\u{201c}\u{201d}\u{201e}\u{2018}\u{ab}\u{bb}\"".contains(letter);
+    short(words.trim_matches(is_mark), WORDS / 2)
 }
 
 fn fate(old: &str, new: &str, cut: &Cut, own: &Range<usize>) -> Fate {
@@ -81,10 +87,7 @@ impl Pin {
     }
 
     pub fn quote(&self) -> String {
-        let words = unmarked(&self.words);
-        let is_mark =
-            |letter: char| "\u{201c}\u{201d}\u{201e}\u{2018}\u{ab}\u{bb}\"".contains(letter);
-        short(words.trim_matches(is_mark), WORDS / 2)
+        quote(&self.words)
     }
 
     fn beside_what_is_left(&mut self, text: &str, at: usize) {
@@ -98,6 +101,9 @@ impl Pin {
     }
 
     pub(crate) fn carry(&mut self, old: &str, new: &str, cut: &Cut) -> bool {
+        if old.trim().is_empty() {
+            return self.find(new);
+        }
         match fate(old, new, cut, &paragraph_at(old, self.at)) {
             Fate::At(at) => {
                 let own = paragraph_at(new, at);
@@ -109,6 +115,20 @@ impl Pin {
                 true
             }
         }
+    }
+
+    pub(crate) fn carry_end(&mut self, old: &str, new: &str, cut: &Cut) {
+        let own = paragraph_at(old, self.at);
+        let is_inside = cut.from >= own.start && cut.from < own.end && cut.until <= own.end;
+        if is_inside {
+            let end = own.end - (cut.until - cut.from) + cut.new.len();
+            let last = paragraph_at(new, end);
+            if !is_blank(new, &last) {
+                *self = Self::on(self.chapter, new, &last, true);
+                return;
+            }
+        }
+        self.carry(old, new, cut);
     }
 
     pub(crate) fn find(&mut self, text: &str) -> bool {

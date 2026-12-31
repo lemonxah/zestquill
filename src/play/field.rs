@@ -1,4 +1,6 @@
-use iced::widget::text_editor::{Action, Content, Edit, Motion};
+use crate::spelling::new_text;
+use iced::widget::text_editor::{Action, Content, Cursor, Edit, Motion};
+use std::sync::Arc;
 
 const MOST_BACK: usize = 200;
 
@@ -13,6 +15,7 @@ enum Run {
 #[derive(Default)]
 pub struct Field {
     content: Content,
+    number: u64,
     past: Vec<String>,
     run: Run,
 }
@@ -27,6 +30,7 @@ impl Field {
     pub fn new(text: &str) -> Self {
         Self {
             content: content(text),
+            number: new_text(),
             ..Self::default()
         }
     }
@@ -35,9 +39,16 @@ impl Field {
         &self.content
     }
 
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    pub fn move_to(&mut self, cursor: Cursor) {
+        self.content.move_to(cursor);
+    }
+
     pub fn text(&self) -> String {
-        let text = self.content.text();
-        text.strip_suffix('\n').map_or(text.clone(), str::to_owned)
+        self.content.text()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -61,11 +72,22 @@ impl Field {
         is_edit
     }
 
+    pub fn add(&mut self, text: String) {
+        self.act(Action::Move(Motion::DocumentEnd));
+        self.act(Action::Edit(Edit::Paste(Arc::new(text))));
+    }
+
+    pub fn clear(&mut self) {
+        self.act(Action::SelectAll);
+        self.act(Action::Edit(Edit::Delete));
+    }
+
     pub fn back(&mut self) -> bool {
         let now = self.text();
         while let Some(text) = self.past.pop() {
             if text != now {
                 (self.content, self.run) = (content(&text), Run::Nothing);
+                self.number = new_text();
                 return true;
             }
         }
@@ -76,7 +98,6 @@ impl Field {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     fn type_into(field: &mut Field, text: &str) {
         for letter in text.chars() {
@@ -100,5 +121,14 @@ mod tests {
         assert!(!field.act(Action::Move(Motion::End)));
         type_into(&mut field, "s");
         assert_eq!(field.text(), "Shes");
+        field.add("\n\nAnd then\n\n".into());
+        assert_eq!(field.text(), "Shes\n\nAnd then\n\n");
+        field.add("He.".into());
+        assert!(field.back());
+        assert_eq!(field.text(), "Shes\n\nAnd then\n\n");
+        field.clear();
+        assert_eq!(field.text(), "");
+        assert!(field.back());
+        assert_eq!(field.text(), "Shes\n\nAnd then\n\n");
     }
 }

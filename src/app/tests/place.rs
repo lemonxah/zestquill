@@ -244,8 +244,7 @@ fn the_place_is_one_line_from_the_least_width_to_a_whole_screen() {
                 rig.tell(own(Own::Here));
             }
             let project = rig.app.project.as_ref().unwrap();
-            let tools = rig.app.play_tools(name == "wide");
-            let view = rig.app.play_panel(project, size, tools);
+            let view = rig.app.play_panel(project, rig.app.home, size);
             let view = iced::widget::container(view).width(size.width);
             let mut shown = rig.simulated(size, view.into());
             let head = shown.find(selector::id(HEAD)).unwrap().bounds();

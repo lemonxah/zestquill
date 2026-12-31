@@ -1,5 +1,6 @@
+use crate::spelling::new_text;
 use iced::widget::Id;
-use iced::widget::text_editor::{Action, Content, Edit};
+use iced::widget::text_editor::{Action, Content, Cursor, Edit};
 use quill_book::{Book, Card, Field, Note, Part};
 use quill_export::Choice;
 use std::collections::HashMap;
@@ -48,6 +49,7 @@ pub enum Chosen {
 struct Row {
     content: Content,
     known: String,
+    number: u64,
 }
 
 #[derive(Default)]
@@ -198,6 +200,7 @@ fn into_card(card: &mut Card, key: &Key, text: &str) {
         Key::Relation(place) => {
             if let Some(relation) = card.relations.get_mut(*place) {
                 text.clone_into(&mut relation.text);
+                relation.is_found = false;
             }
         }
         Key::Page => text.trim_end().clone_into(&mut card.page),
@@ -273,6 +276,7 @@ impl Fields {
             let row = known.unwrap_or_else(|| Row {
                 content: content_of(&text),
                 known: text,
+                number: new_text(),
             });
             rows.insert(key, row);
         }
@@ -285,6 +289,16 @@ impl Fields {
 
     pub fn content(&self, key: &Key) -> Option<&Content> {
         self.rows.get(key).map(|row| &row.content)
+    }
+
+    pub fn number(&self, key: &Key) -> u64 {
+        self.rows.get(key).map_or(0, |row| row.number)
+    }
+
+    pub fn move_to(&mut self, key: &Key, cursor: Cursor) {
+        if let Some(row) = self.rows.get_mut(key) {
+            row.content.move_to(cursor);
+        }
     }
 
     pub fn text(&self, key: &Key) -> String {

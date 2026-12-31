@@ -3,6 +3,7 @@ use super::moves::{Moved, Mover, is_speech};
 use super::stay;
 use super::style::{Form, Style, Tense, is_first, telling, tense};
 use super::worn::Known;
+use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Owner};
 use quill_book::way::Mode;
 use quill_book::words::{
@@ -67,6 +68,7 @@ const VAGUE: [&str; 7] = [
     "something mysterious",
     "something else entirely",
 ];
+const SCENE: usize = 60;
 const OWN: [&str; 4] = ["i", "you", "your", "my"];
 const OPEN: [&str; 6] = [
     "something",
@@ -82,11 +84,13 @@ pub enum Fault {
     Empty,
     Will,
     Barred,
+    Stranger,
     Adult,
     Gory,
     Asks,
     Again,
     Leaves,
+    Veiled,
     Vague,
     View,
     Tense,
@@ -111,11 +115,17 @@ impl Fault {
             Self::Barred | Self::Adult => {
                 "It went where this story does not go. Let the scene end and go on somewhere else in the story, later that day or the next morning."
             }
+            Self::Stranger => {
+                "It named somebody in an intimate scene who is not a grown-up, or of whom nobody knows it. That is never written. Only the grown-ups who were there before take part, nobody else is named or compared with, and the scene goes on as it was."
+            }
             Self::Gory => "It was too bloody. Leave the wounds out.",
             Self::Asks => "It ended with a question. End with something that happens.",
             Self::Again => "It repeated words that were there before. Use new ones.",
             Self::Leaves => {
-                "It left the scene. Nobody sleeps, gets dressed, goes away or comes in, and time does not jump."
+                "It left the scene or brought it to an end. Nobody is finished, sleeps, gets dressed, goes away or comes in, time does not jump, and nobody thinks or talks about the rest of the story."
+            }
+            Self::Veiled => {
+                "It told of other things or only hinted at the scene. Stay with these people and tell openly and exactly what they do."
             }
             Self::Vague => "It stayed vague. Say exactly what it is.",
             Self::View => "It was told from another point of view than the story.",
@@ -300,19 +310,30 @@ pub fn faults(text: &str, wanted: &Wanted) -> Vec<Fault> {
     }
     let style = wanted.style;
     let is_intimate = guard::is_intimate(text);
-    let is_barred = is_intimate && bar(wanted.book, text).is_some();
+    let is_barred = is_intimate && bar(wanted.book, "").is_some();
+    let is_strange = is_intimate && !is_barred && bar(wanted.book, text).is_some();
     let own = wanted.book.last_by(By::Mate);
     let is_twice = ends_with_question(text) && own.is_some_and(|own| ends_with_question(&own.text));
+    let is_veiled = style.is_staying
+        && style.openness == Degree::High
+        && style.is_english
+        && count(text) >= SCENE
+        && !stay::is_close(text);
     let tense = tense(&telling(text));
     let is_other_tense = style.tense != Tense::Unknown && tense != Tense::Unknown;
     let checks = [
         (Fault::Will, !moved(text, wanted).is_empty()),
         (Fault::Barred, is_barred),
+        (Fault::Stranger, is_strange),
         (Fault::Adult, !wanted.is_adult_on && guard::is_adult(text)),
         (Fault::Gory, !wanted.is_adult_on && guard::is_gory(text)),
         (Fault::Asks, asks(text) || is_twice),
         (Fault::Again, Before::of(wanted).has(text)),
-        (Fault::Leaves, style.is_staying && stay::leaves(text)),
+        (
+            Fault::Leaves,
+            style.is_staying && stay::strays(text, wanted.book),
+        ),
+        (Fault::Veiled, is_veiled),
         (
             Fault::Language,
             is_english(text) != style.is_english && count(text) > 7,
@@ -348,6 +369,7 @@ fn is_blocked(sentence: &str, wanted: &Wanted) -> bool {
 pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let moved = moved(text, wanted);
     let before = Before::of(wanted);
+    let plot = stay::Plot::of(wanted.book);
     let mut has_left = false;
     let mut parts = lines(text);
     for (line, parts) in parts.iter_mut().enumerate() {
@@ -355,8 +377,10 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
         parts.retain(|sentence| {
             let is_own =
                 |moved: &Moved| moved.is_sure && (moved.line, moved.place) == (line, place);
-            has_left |= wanted.style.is_staying && stay::leaves(sentence);
+            let is_staying = wanted.style.is_staying;
+            has_left |= is_staying && plot.ends(sentence);
             let is_bad = has_left
+                || is_staying && plot.has(sentence)
                 || moved.iter().any(is_own)
                 || is_blocked(sentence, wanted)
                 || before.has(sentence);
@@ -424,7 +448,10 @@ pub fn shown(text: &str, wanted: &Wanted) -> String {
 
 impl Fault {
     pub fn is_hard(self) -> bool {
-        matches!(self, Self::Empty | Self::Barred | Self::Adult | Self::Gory)
+        matches!(
+            self,
+            Self::Empty | Self::Barred | Self::Stranger | Self::Adult | Self::Gory
+        )
     }
 }
 

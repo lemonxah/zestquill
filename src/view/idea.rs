@@ -5,8 +5,8 @@ use crate::app::popup::{NO_GENRE, Target};
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, SMALL, Style, Way, button_style, calm, choice, heading, hinted, label, muted,
-    scroll, small, spot, symbol, symbol_button, text_button,
+    Element, Look, SMALL, Style, Way, button_style, choice, heading, hinted, label, muted, scroll,
+    small, spot, symbol, symbol_button, text_button,
 };
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, space, tooltip};
@@ -137,11 +137,10 @@ impl App {
             Message::Audience(own.0)
         });
         let mood = ["dark", "between", "light"];
-        let pace = ["slow", "between", "quick"];
         let detail = ["little", "between", "much"];
         let ways = row![
             self.degree("Mood", mood, genre.light, Message::Light),
-            self.degree("Pace", pace, genre.pace, Message::Pace),
+            self.titled("Pace", self.pace_choice(&project.book)),
             self.degree("Detail", detail, genre.detail, Message::Detail),
             self.titled("For", readers),
         ];
@@ -210,7 +209,7 @@ impl App {
             self.handle(Thing::Point(id), 28.0),
             fold,
             sign,
-            calm(self.point_field(project, id)),
+            self.point_field(project, id),
             self.link(project, own.chapter),
             spot(dots, true, move |at| Message::Menu(inside.clone(), at)),
         ]

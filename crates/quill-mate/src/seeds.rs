@@ -236,14 +236,22 @@ pub const NUDGES: [Nudge; 16] = [
     nudge("a small thing in this place turns out to be important", 0),
 ];
 
-pub const NAMES: [&str; 40] = [
+pub const NAMES: [&str; 120] = [
     "Runa", "Odile", "Wenna", "Mirel", "Selka", "Imke", "Fenna", "Juno", "Petra", "Livia", "Kaya",
     "Tilda", "Agathe", "Dorrit", "Marla", "Una", "Nessa", "Hanna", "Berta", "Rosalind", "Tamo",
     "Halvard", "Pim", "Corvin", "Jasper", "Ruben", "Bastian", "Lorenz", "Gregor", "Ivo", "Matthis",
-    "Quentin", "Bruno", "Edgar", "Nilo", "Osric", "Caspar", "Anselm", "Fritjof", "Yorick",
+    "Quentin", "Bruno", "Edgar", "Nilo", "Osric", "Caspar", "Anselm", "Fritjof", "Yorick", "Alma",
+    "Brida", "Clea", "Dagny", "Edda", "Femke", "Gisela", "Hedda", "Ilka", "Jorun", "Katrin",
+    "Lotte", "Maren", "Nadja", "Orla", "Paula", "Quirina", "Rieke", "Sunna", "Thea", "Ulla",
+    "Veda", "Wanda", "Yrsa", "Zita", "Anouk", "Birte", "Carlotta", "Doro", "Elspeth", "Flora",
+    "Greta", "Hester", "Ingrid", "Johanne", "Kit", "Leonie", "Mabel", "Noor", "Ottilie", "Arno",
+    "Bertil", "Cosmo", "Dirk", "Emil", "Falk", "Gunnar", "Hannes", "Ignaz", "Jorit", "Klaas",
+    "Leif", "Magnus", "Nils", "Otto", "Per", "Rasmus", "Sander", "Tjark", "Ulf", "Viggo", "Wim",
+    "Yannick", "Zeno", "Anton", "Bram", "Casimir", "Dario", "Ewan", "Felix", "Gerrit", "Hugo",
+    "Isak", "Joost", "Karel", "Ludo", "Milan", "Nico", "Olaf", "Pascal",
 ];
 
-pub const PLACES: [&str; 14] = [
+pub const PLACES: [&str; 12] = [
     "a harbour town in the evening",
     "an inn in very bad weather",
     "a night train that is late",
@@ -252,12 +260,10 @@ pub const PLACES: [&str; 14] = [
     "a theatre before the first night",
     "a ship with one passenger too many",
     "a mountain village that is packing its things",
-    "a library that closes in an hour",
     "a mine that was closed yesterday",
     "a border post in the snow",
     "a market on its last day",
     "a hospital at three in the morning",
-    "a castle that belongs to nobody any more",
 ];
 
 pub fn draw(chance: &mut Chance, count: usize, used: &[usize]) -> usize {

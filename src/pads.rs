@@ -1,8 +1,12 @@
+mod both;
 mod open;
 mod panel;
 mod pinned;
+mod take;
 
+pub use both::Both;
 pub use open::Open;
+pub use take::Take;
 
 use crate::app::command::Command;
 use crate::app::popup::{Named, Popup, line_id};
@@ -120,20 +124,22 @@ impl App {
         if project.split != Split::Whole {
             project.look_at_pin(id);
         }
-        focus(Paper::Pad(id).id())
+        Task::batch([self.raise_home(), focus(Paper::Pad(id).id())])
     }
 
     fn new_pad(&mut self, pin: Option<Pin>) -> Task<Message> {
         let new = self.project.as_mut().map(|project| project.new_pad(pin));
         match new {
             Some(Some(id)) => self.lay_pad(id, self.settings.pads.is_own),
-            Some(None) => {
-                let text = "There is no room for another scratch pad in this book.";
-                self.tell(text, None);
-                Task::none()
-            }
+            Some(None) => self.no_room(),
             None => Task::none(),
         }
+    }
+
+    fn no_room(&mut self) -> Task<Message> {
+        let text = "There is no room for another scratch pad in this book.";
+        self.tell(text, None);
+        Task::none()
     }
 
     pub(crate) fn close_pad(&mut self, id: u32) -> Task<Message> {
@@ -186,6 +192,7 @@ impl App {
         };
         match command {
             Command::Pads => return self.turn_pads(),
+            Command::Take(take) => return self.follow_take(take),
             Command::NewPad => {
                 let pin = project.pin_here();
                 return self.new_pad(pin);

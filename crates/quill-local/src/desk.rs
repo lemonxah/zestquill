@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const MEMORY: u32 = 8192;
+const MEMORY: u32 = 16_384;
 const REST: &str = "5m";
 const PATIENCE: Duration = Duration::from_mins(3);
 const UNUSED: Duration = Duration::from_mins(10);

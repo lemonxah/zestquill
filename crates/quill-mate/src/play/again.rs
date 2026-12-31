@@ -74,6 +74,7 @@ impl Play {
         let before = self.book.at(self.book.moment_before(id)?).into_owned();
         let mut play = Self::new(before, self.way, chance);
         play.shared.clone_from(&self.shared);
+        play.stale = self.stale.clone();
         play.older = vec![piece.text.clone()];
         (play.ahead, play.is_leading) = (self.ahead_of(id), self.is_leading);
         let wishes = piece.wishes.iter().cloned();

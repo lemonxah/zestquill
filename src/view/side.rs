@@ -7,6 +7,7 @@ use crate::kit::{
     Element, Named, SMALL, Style, adder, calm, choice, clipped, fade, input, input_style, label,
     muted, named, row_button, scroll, small, spot, symbol, symbol_button, wrapped,
 };
+use crate::spelling::{Where, asks};
 use crate::view::list::face;
 use crate::view::times::is_event;
 use iced::advanced::text::highlighter::PlainText;
@@ -14,7 +15,7 @@ use iced::keyboard::key::{Key as Pressed, Named as Press};
 use iced::widget::text_editor::{self, Binding, KeyPress, TextEditor};
 use iced::widget::{column, container, row, space};
 use iced::{Background, Border, Center, Color, Fill, Top};
-use quill_book::{Card, Field, Kind, Note, Shift, State};
+use quill_book::{Card, Field, Kind, Note, Shift, State, Step};
 
 const FIELDS: [(Field, &str, &str); 8] = [
     (Field::Age, "Age", ""),
@@ -55,6 +56,10 @@ pub fn field_style(style: Style, status: text_editor::Status, is_bare: bool) -> 
         value: style.text,
         selection: fade(style.accent, 0.35),
     }
+}
+
+fn inset(is_bare: bool) -> [u16; 2] {
+    if is_bare { [4, 6] } else { [6, 10] }
 }
 
 fn has_focus(press: &KeyPress) -> bool {
@@ -101,11 +106,26 @@ impl App {
             .placeholder(hint)
             .size(style.size)
             .font(style.font)
-            .padding(if is_bare { [4, 6] } else { [6, 10] })
+            .padding(inset(is_bare))
             .on_action(move |action| Message::Field(own.clone(), action))
             .key_binding(bound)
             .style(move |_, status| field_style(style, status, is_bare));
         Some(editor)
+    }
+
+    pub(super) fn checked<'a>(
+        &self,
+        editor: Option<TextEditor<'a, PlainText, Message>>,
+        key: Key,
+        is_bare: bool,
+    ) -> Element<'a> {
+        match editor {
+            Some(editor) => {
+                let own = Where::Field(key);
+                calm(asks(self.marked(editor, &own), own, inset(is_bare)))
+            }
+            None => space().into(),
+        }
     }
 
     pub(super) fn boxed<'a>(
@@ -114,10 +134,8 @@ impl App {
         key: &Key,
         hint: &'a str,
     ) -> Element<'a> {
-        match self.editor(project, key, hint, false) {
-            Some(editor) => calm(editor),
-            None => space().into(),
-        }
+        let editor = self.editor(project, key, hint, false);
+        self.checked(editor, key.clone(), false)
     }
 
     pub(crate) fn field<'a>(
@@ -140,10 +158,8 @@ impl App {
         key: Key,
         hint: &'a str,
     ) -> Element<'a> {
-        match self.editor(project, &key, hint, true) {
-            Some(editor) => calm(editor),
-            None => space().into(),
-        }
+        let editor = self.editor(project, &key, hint, true);
+        self.checked(editor, key, true)
     }
 
     pub(super) fn point_field<'a>(&'a self, project: &'a Project, id: u32) -> Element<'a> {
@@ -152,15 +168,14 @@ impl App {
             return space().width(Fill).into();
         };
         let is_empty = project.fields.text(&key).is_empty();
-        editor
-            .key_binding(move |press| {
-                let command = point_command(&press, id, is_empty).filter(|_| has_focus(&press));
-                match command {
-                    Some(command) => Some(Binding::Custom(Message::Do(command))),
-                    None => Binding::from_key_press(press),
-                }
-            })
-            .into()
+        let editor = editor.key_binding(move |press| {
+            let command = point_command(&press, id, is_empty).filter(|_| has_focus(&press));
+            match command {
+                Some(command) => Some(Binding::Custom(Message::Do(command))),
+                None => Binding::from_key_press(press),
+            }
+        });
+        self.checked(Some(editor), key, true)
     }
 
     pub(super) fn side<'a>(&'a self, project: &'a Project) -> Element<'a> {
@@ -226,6 +241,7 @@ impl App {
         }
         parts = parts
             .push(self.relations(project, card))
+            .push(self.steps(project, "What the story did", &card.steps))
             .push(self.field(project, Key::Page, "Free page", "Everything else"))
             .push(self.links(project))
             .push(self.places(project));
@@ -257,6 +273,31 @@ impl App {
         let hint = "Add a relation to \u{2026}";
         let add = adder(style, hint, others.collect(), Message::Relate);
         parts.push(add).into()
+    }
+
+    fn steps<'a>(&'a self, project: &'a Project, title: &'a str, steps: &'a [Step]) -> Element<'a> {
+        let style = self.style;
+        let mut parts = column![small(style, title)].spacing(6);
+        if steps.is_empty() {
+            parts = parts.push(muted(style, "Nothing yet"));
+        }
+        for (place, step) in steps.iter().enumerate() {
+            let drop = Some(Message::Do(Command::RemoveStep(place)));
+            let drop = symbol_button(style, "x", "This is not right", false, drop);
+            let own = project.book.place_of(step.from);
+            let own = own.map(|own| project.book.pieces[own].chapter);
+            let from = own.map(|own| project.book.heading(own)).unwrap_or_default();
+            let text = column![
+                wrapped(style, step.text.as_str()),
+                clipped(muted(style, from).size(style.size * SMALL)),
+            ];
+            parts = parts.push(
+                row![text.spacing(2).width(Fill), drop]
+                    .spacing(4)
+                    .align_y(Top),
+            );
+        }
+        parts.into()
     }
 
     fn places<'a>(&'a self, project: &'a Project) -> Element<'a> {
@@ -294,6 +335,9 @@ impl App {
             parts = parts.push(column![small(style, "State"), pick].spacing(4));
         }
         let id = own.id;
+        if Kind::WORLD.contains(&own.kind) {
+            parts = parts.push(self.steps(project, "Later in the story", &own.steps));
+        }
         if is_event(own) {
             let hint = "A date, a year, or \u{201c}before the war\u{201d}";
             let to = move |chapter| Command::NoteChapter(id, chapter);

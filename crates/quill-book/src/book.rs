@@ -1,3 +1,4 @@
+use crate::asked::Asked;
 use crate::branches::Branches;
 pub use crate::cast::{Card, Field, Owner, Pronoun, Stage, Tone};
 pub use crate::chapters::Chapter;
@@ -23,10 +24,11 @@ pub const RECENT: usize = 12;
 pub const PIECE: usize = 24_000;
 const WHOLE: usize = 5000;
 const LEAST: usize = 4;
+pub const STANDS: usize = 10;
 const MOST_PIECES: usize = 500_000;
 const MOST_HERE: usize = 80;
 const MOST_KEPT: usize = 8;
-const MOST_USED: usize = 16;
+const MOST_USED: usize = 120;
 const MOST_WISHES: usize = 6;
 const MOST_USES: usize = 8;
 const MOST_TAKES: usize = 20;
@@ -54,6 +56,8 @@ pub struct Piece {
     pub text: String,
     pub wishes: Vec<String>,
     pub happened: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub now: Vec<String>,
     pub here: Vec<String>,
     pub mood: String,
     pub speakers: Vec<String>,
@@ -61,6 +65,8 @@ pub struct Piece {
     pub take: usize,
     pub is_out: bool,
     pub is_read: bool,
+    #[serde(skip_serializing_if = "is_none")]
+    pub noted: u8,
     pub is_passed: bool,
     pub is_heard: bool,
     pub is_checked: bool,
@@ -128,6 +134,10 @@ pub struct Book {
     #[serde(skip)]
     pub spelling: Spelling,
     #[serde(skip)]
+    pub asked: Asked,
+    #[serde(skip)]
+    pub taken: Loose,
+    #[serde(skip)]
     pub idea: Idea,
     #[serde(skip)]
     pub thoughts: Vec<Thought>,
@@ -151,6 +161,10 @@ pub struct Book {
     pub state: Loose,
 }
 
+fn is_none(noted: &u8) -> bool {
+    *noted == 0
+}
+
 fn drop_first<T>(all: &mut Vec<T>, most: usize) {
     all.drain(..all.len().saturating_sub(most));
 }
@@ -166,6 +180,8 @@ impl Piece {
         };
         self.gap.retain(char::is_whitespace);
         self.happened = short(&self.happened, LINE);
+        self.now.truncate(STANDS);
+        self.now.iter_mut().for_each(|own| *own = short(own, LINE));
         self.wishes.truncate(MOST_WISHES);
         for wish in &mut self.wishes {
             *wish = short(wish, LINE);
@@ -236,7 +252,7 @@ impl Piece {
             (self.takes, self.take) = (vec![old], 0);
         }
         (self.is_read, self.is_passed, self.is_heard) = (false, false, false);
-        self.is_checked = false;
+        (self.is_checked, self.noted) = (false, 0);
         self.speakers.clear();
     }
 }
@@ -269,6 +285,7 @@ impl Book {
         self.spelling = std::mem::take(&mut self.spelling).checked();
         self.check_pads();
         self.genre = self.genre.checked();
+        self.way.plan = self.way.plan.checked();
         self.is_adult &= self.genre.is_for_adults();
         self.sections.truncate(MOST_SECTIONS);
         self.stage = self.stage.checked();
@@ -470,7 +487,7 @@ mod tests {
         book.add(By::Mate, &"x".repeat(PIECE * 2), Vec::new());
         book.add(By::Mate, " ", Vec::new());
         book.kept.push((99, Stage::default()));
-        for count in 0..190 {
+        for count in 0..490 {
             book.stage.cast.push(Card {
                 is_here: false,
                 ..Card::new(&format!("P{count}"), Owner::Shared)
@@ -480,7 +497,7 @@ mod tests {
         let book = book.checked();
         assert_eq!((book.pieces.len(), book.kept.len()), (1, 1));
         assert_eq!(book.pieces[0].text.chars().count(), PIECE);
-        assert_eq!(book.stage.cast.len(), 80);
+        assert_eq!(book.stage.cast.len(), 400);
         assert!(book.stage.card("Mara").unwrap().tone.pitch == 6);
     }
 

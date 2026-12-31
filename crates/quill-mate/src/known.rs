@@ -1,7 +1,9 @@
 use crate::prompts::{head, is_seen};
+use quill_book::Step;
 use quill_book::book::{Book, Card, Owner};
 use quill_book::genre::{Degree, Genre};
 use quill_book::notes::{Kind, Note, State};
+use quill_book::pace::Pace;
 use quill_book::points::{Point, walk};
 use quill_book::words::{count, listed, plain, root, sentences};
 use std::collections::BTreeSet;
@@ -18,7 +20,9 @@ const PLACE: usize = 60;
 const MOST_SHEETS: usize = 5;
 const MOST_AWAY: usize = 8;
 const STEP: usize = 6;
-const WHOLE: usize = 7500;
+const STEPS: usize = 4;
+const WHOLE: usize = 24_000;
+const MOST_WHOLE: usize = 36_000;
 const ENDS: [char; 6] = ['.', '!', '?', '\u{2026}', '"', '\u{201d}'];
 
 pub fn brief(text: &str, most: usize) -> String {
@@ -90,7 +94,6 @@ pub fn genre(book: &Book) -> String {
     }
     let degrees = [
         degree("Mood", genre.light, ["dark", "light"]),
-        degree("Pace", genre.pace, ["slow", "quick"]),
         degree("Detail", genre.detail, ["sparse", "rich"]),
     ];
     let degrees = degrees.concat();
@@ -139,6 +142,7 @@ pub fn plan(book: &Book) -> (Option<&Point>, Option<&Point>) {
 
 pub fn direction(book: &Book) -> String {
     let (here, next) = plan(book);
+    let next = next.filter(|_| here.is_none() || book.pace() != Pace::Slowest);
     if here.is_none() && next.is_none() {
         return String::new();
     }
@@ -151,6 +155,11 @@ pub fn direction(book: &Book) -> String {
     text
 }
 
+fn later(steps: &[Step]) -> impl Iterator<Item = &str> {
+    let last = steps.len().saturating_sub(STEPS);
+    steps[last..].iter().map(|step| step.text.as_str())
+}
+
 pub fn entry(note: &Note, most: usize) -> String {
     let state = match (note.kind.is_line(), note.state) {
         (true, State::Planned) => "(planned, not told yet)",
@@ -159,7 +168,9 @@ pub fn entry(note: &Note, most: usize) -> String {
     };
     let fields = note.extra.iter();
     let fields = fields.map(|(name, text)| (name.as_str(), text.as_str()));
+    let later: Vec<&str> = later(&note.steps).collect();
     let parts = std::iter::once(("", note.text.as_str()))
+        .chain(later.into_iter().map(|text| ("Later", text)))
         .chain(fields)
         .chain([
             ("Still has to happen", note.todo.as_str()),
@@ -290,6 +301,8 @@ pub fn sheet(book: &Book, card: &Card, has_secret: bool) -> String {
     ] {
         text.push_str(&field(name, own, most));
     }
+    let steps: Vec<String> = later(&card.steps).map(ended).collect();
+    text.push_str(&field("Since the beginning", &steps.join(" "), 60));
     let near = |name: &str| {
         let mut here = book.stage.here().filter(|other| other.name != card.name);
         let words = plain(name);
@@ -378,18 +391,31 @@ pub fn place(book: &Book) -> String {
 }
 
 pub fn window(book: &Book) -> usize {
-    let mut from = book.recent();
+    let mut best = book.recent();
     let mut long: usize = book.latest().iter().map(|piece| piece.text.len()).sum();
+    while long > MOST_WHOLE && best + 1 < book.pieces.len() {
+        long -= book.pieces[best].text.len();
+        best += 1;
+    }
     let now = book.order(book.now);
-    while !from.is_multiple_of(STEP) {
-        let before = &book.pieces[from - 1];
+    for from in (0..best).rev() {
+        let before = &book.pieces[from];
         long += before.text.len();
         if long > WHOLE || book.order(before.chapter) > now {
-            return book.recent();
+            break;
         }
-        from -= 1;
+        if from.is_multiple_of(STEP) {
+            best = from;
+        }
     }
-    from
+    best
+}
+
+pub fn stands(book: &Book) -> &[String] {
+    let own = book.pieces.iter().rev();
+    let mut own = own.take_while(|piece| piece.chapter == book.now);
+    own.find(|piece| !piece.now.is_empty())
+        .map_or(&[], |piece| &piece.now)
 }
 
 pub fn past(book: &Book) -> String {
@@ -563,18 +589,25 @@ mod tests {
     fn the_window_of_the_turns_moves_in_steps() {
         let mut book = book();
         let mut starts = BTreeSet::new();
+        let long = "Rain. ".repeat(250);
         for count in 0..40 {
-            book.add(By::Writer, &format!("Piece {count}."), Vec::new());
+            book.add(By::Writer, &format!("Piece {count}. {long}"), Vec::new());
             let place = book.pieces.len() - 1;
             book.piece_mut(place).unwrap().happened = format!("Thing {count}.");
             starts.insert(window(&book));
             assert!(window(&book) <= book.recent());
+            let told = book.pieces[window(&book)..].iter();
+            let told: usize = told.map(|piece| piece.text.len()).sum();
+            assert!(told <= WHOLE && (count < 16 || told > WHOLE / 2), "{told}");
         }
-        assert_eq!(starts.into_iter().collect::<Vec<_>>(), [0, 6, 12, 18, 24]);
-        assert!(past(&book).ends_with("Thing 23."));
-        for _ in 0..6 {
-            book.add(By::Writer, &"Rain. ".repeat(500), Vec::new());
+        assert_eq!(
+            starts.into_iter().collect::<Vec<_>>(),
+            [0, 6, 12, 18, 24, 30]
+        );
+        assert!(past(&book).ends_with("Thing 29."));
+        for _ in 0..4 {
+            book.add(By::Writer, &"Rain. ".repeat(2000), Vec::new());
         }
-        assert_eq!(window(&book), book.recent());
+        assert_eq!(book.recent() + 1, window(&book));
     }
 }

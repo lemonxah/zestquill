@@ -105,6 +105,7 @@ impl Part {
 
 fn whole(note: &Note) -> String {
     let fields = note.extra.iter().map(|(_, text)| text.as_str());
+    let fields = fields.chain(note.steps.iter().map(|step| step.text.as_str()));
     let parts = [note.name.as_str(), &note.text, &note.todo, &note.page].into_iter();
     parts.chain(fields).collect::<Vec<_>>().join(" ")
 }

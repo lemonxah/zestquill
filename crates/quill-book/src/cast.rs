@@ -2,7 +2,7 @@ use crate::files::{Loose, More};
 use crate::words::{cut, has_words, plain, short};
 use serde::{Deserialize, Serialize};
 
-const MOST_CAST: usize = 80;
+const MOST_CAST: usize = 400;
 const MOST_ALL: usize = 5000;
 const FIELD: usize = 20_000;
 const LINE: usize = 4000;
@@ -10,6 +10,7 @@ const NAME: usize = 120;
 const PLACE: usize = 120;
 const MOST_NAMES: usize = 60;
 const MOST_RELATIONS: usize = 1000;
+const MOST_STEPS: usize = 400;
 const SHADES: u8 = 12;
 const OLDEST: u16 = 9999;
 const PAGE: usize = 2_000_000;
@@ -41,9 +42,22 @@ pub struct Tone {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Step {
+    pub from: u32,
+    pub text: String,
+    #[serde(flatten)]
+    pub more: Loose,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Relation {
     pub to: String,
     pub text: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_found: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
     #[serde(flatten)]
     pub more: Loose,
 }
@@ -67,6 +81,10 @@ pub struct Card {
     pub history: String,
     pub arc: String,
     pub relations: Vec<Relation>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
     pub seen: Option<u32>,
     pub place: String,
     pub voice: String,
@@ -257,7 +275,10 @@ impl Card {
         for relation in &mut self.relations {
             relation.to = short(&relation.to, NAME);
             relation.text = cut(relation.text.trim(), LINE);
+            relation.steps.truncate(MOST_STEPS);
         }
+        self.steps.truncate(MOST_STEPS);
+        self.refused.truncate(MOST_STEPS);
         self.pictures.truncate(MOST_NAMES);
         self.page = cut(&self.page, PAGE);
         self.others.truncate(MOST_NAMES);

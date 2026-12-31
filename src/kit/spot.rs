@@ -7,23 +7,40 @@ struct Spot<F> {
     on_press: F,
 }
 
+impl<F> Spot<F> {
+    fn press<Message>(&self, heard: Heard<'_, '_, Message>) -> bool
+    where
+        F: Fn(Point) -> Message,
+    {
+        let Event::Mouse(mouse::Event::ButtonPressed(button)) = heard.event else {
+            return false;
+        };
+        let is_wanted = *button == Button::Right || self.is_left && *button == Button::Left;
+        let point = heard.cursor.position_over(heard.bounds);
+        let Some(point) = point.filter(|_| is_wanted) else {
+            return false;
+        };
+        heard.shell.publish((self.on_press)(point));
+        heard.shell.capture_event();
+        true
+    }
+}
+
 impl<Message, F: Fn(Point) -> Message> Care<Message> for Spot<F> {
     type State = ();
 
     fn hear(&self, (): &mut (), heard: Heard<'_, '_, Message>) -> Hearing {
-        let Event::Mouse(mouse::Event::ButtonPressed(button)) = heard.event else {
-            return Hearing::Pass;
-        };
-        let is_wanted = *button == Button::Right || self.is_left && *button == Button::Left;
-        let Some(point) = heard.cursor.position_over(heard.bounds) else {
-            return Hearing::Pass;
-        };
-        if !is_wanted {
-            return Hearing::Pass;
+        if self.is_left && self.press(heard) {
+            Hearing::Keep
+        } else {
+            Hearing::Pass
         }
-        heard.shell.publish((self.on_press)(point));
-        heard.shell.capture_event();
-        Hearing::Keep
+    }
+
+    fn end(&self, heard: Heard<'_, '_, Message>) {
+        if !self.is_left && !heard.shell.is_event_captured() {
+            self.press(heard);
+        }
     }
 }
 

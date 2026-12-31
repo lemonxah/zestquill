@@ -1,3 +1,6 @@
+mod ages;
+mod avoid;
+mod beside;
 mod chats;
 mod field;
 mod flow;
@@ -11,6 +14,7 @@ mod notes;
 mod pace;
 mod panel;
 mod place;
+pub mod plan;
 mod seat;
 mod sheets;
 mod slate;
@@ -23,20 +27,28 @@ mod turn;
 use crate::app::command::Command;
 use crate::app::popup::{Named, Popup};
 use crate::app::project::Project;
+use crate::app::windows::What;
 use crate::app::{self, App, focus};
+use crate::pads::Paper;
 use crate::settings::{Dirs, Settings};
+pub(crate) use field::Field;
 use iced::Task;
 use iced::futures::channel::mpsc::UnboundedSender;
 use iced::widget::operation;
 use iced::widget::text_editor::Action;
 use lengths::Typed;
 use line::Line;
+pub(crate) use panel::start_id;
 use quill_book::{Degree, Desk, Mode, Pin};
 use quill_local::{Mind, News, Places, Shelf, States, has_ollama};
 use quill_mate::{Lengths, Slot};
 use seat::Seat;
 pub use seat::{AsOf, Tab};
+use std::time::{Duration, Instant};
+pub(crate) use turn::prose;
 
+#[cfg(test)]
+pub use avoid::LIST as AVOIDED;
 pub const DRAFT: &str = "play draft";
 pub const EDITED: &str = "play edited";
 pub const TURNS: &str = "play turns";
@@ -46,6 +58,7 @@ const HEAD_GAP: f32 = 4.0;
 const LEAST: f32 = 300.0;
 const NEAR: f32 = 24.0;
 const MEASURE: f32 = 50.0;
+const CALM: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -100,6 +113,15 @@ pub enum Message {
     FirstWords,
     Adult(bool),
     Stay(bool),
+    Noting(bool),
+    Open(Degree),
+    Ages,
+    Age(String, String),
+    Avoid,
+    Avoided(Action),
+    FirstAvoided,
+    Pace(Option<quill_book::Pace>),
+    Plan(plan::Part, String),
     Minds,
     Mind(Mind),
     Get(Mind),
@@ -110,7 +132,9 @@ pub enum Message {
 
 pub struct Partner {
     pub seat: Option<Seat>,
+    calm: Calm,
     typed: Typed,
+    avoided: Field,
     states: States,
     card: Option<u32>,
     refused: Option<String>,
@@ -122,14 +146,48 @@ pub struct Partner {
     news: UnboundedSender<app::Message>,
 }
 
+#[derive(Default)]
+struct Calm {
+    number: u64,
+    since: Option<Instant>,
+}
+
 impl Partner {
+    pub fn rest(&mut self, project: &mut Project, settings: &Settings, now: Instant) {
+        let number = project.number();
+        let since = *self.calm.since.get_or_insert(now);
+        if number != self.calm.number {
+            self.calm = Calm {
+                number,
+                since: Some(now),
+            };
+            return;
+        }
+        if let Some(seat) = &mut self.seat {
+            seat.play.way.is_silent = !settings.is_noting;
+        }
+        let has_work = settings.is_noting
+            && now.saturating_duration_since(since) > CALM
+            && self.mind(settings).is_some()
+            && self
+                .seat
+                .as_ref()
+                .is_some_and(|seat| seat.is_idle() && seat.play.has_records_to_make(&project.book));
+        if let Some(seat) = self.seat.as_mut().filter(|_| has_work) {
+            seat.wake();
+            self.next(project, settings);
+        }
+    }
+
     pub fn new(dirs: &Dirs, news: UnboundedSender<app::Message>) -> Self {
         let places = Places::new(&dirs.data);
         let line = Line::new(places.clone(), news.clone());
         let shelf = Shelf::new(&places, line.ring());
         Self {
             seat: None,
+            calm: Calm::default(),
             typed: Typed::of(Lengths::default()),
+            avoided: Field::default(),
             states: shelf.states(),
             card: None,
             refused: None,
@@ -166,14 +224,20 @@ impl Partner {
         self.next(project, settings);
     }
 
-    pub fn settle(&mut self, project: Option<&mut Project>, settings: &Settings, is_kept: bool) {
+    pub fn settle(
+        &mut self,
+        project: Option<&mut Project>,
+        settings: &Settings,
+        is_kept: bool,
+        has_talk: bool,
+    ) {
         let (Some(project), Some(seat)) = (project, &mut self.seat) else {
             return;
         };
         if !is_kept && seat.drop_entries() {
             self.next(project, settings);
         }
-        if let Some(seat) = &mut self.seat {
+        if let Some(seat) = self.seat.as_mut().filter(|_| has_talk) {
             seat.settle(&project.book);
         }
     }
@@ -194,7 +258,10 @@ impl Partner {
         let mind = self.mind(settings);
         if let Some(seat) = &mut self.seat {
             seat.play.is_leading = settings.is_leading;
-            seat.play.way.is_staying = settings.is_staying;
+            seat.play.way.is_staying = settings.is_scene_kept;
+            seat.play.way.openness = settings.openness;
+            seat.play.stale = settings.stale();
+            seat.play.way.is_silent = !settings.is_noting;
             seat.set_lengths(settings.lengths());
             seat.next(project, &mut self.line, mind);
         }
@@ -210,8 +277,8 @@ impl Partner {
     }
 }
 
-fn to_end() -> Task<app::Message> {
-    operation::snap_to_end(TURNS)
+fn to_end(tab: Tab) -> Task<app::Message> {
+    operation::snap_to_end(tab.id(TURNS))
 }
 
 impl App {
@@ -233,8 +300,11 @@ impl App {
     }
 
     pub(crate) fn has_play(&self) -> bool {
-        let mode = self.mode();
-        mode.is_some_and(|mode| mode != Mode::Alone || self.settings.is_talk)
+        match self.mode() {
+            None => false,
+            Some(Mode::Alone) => self.settings.is_talk && self.talk_pad().is_none(),
+            Some(_) => true,
+        }
     }
 
     fn open_play(&mut self, is_open: bool) {
@@ -247,21 +317,19 @@ impl App {
     }
 
     pub fn to_draft(&self) -> Task<app::Message> {
-        focus(DRAFT)
+        focus(self.tab_in(self.here).id(DRAFT))
     }
 
-    fn to_turns(&self) -> Task<app::Message> {
-        let (Some(project), Some(seat)) = (&self.project, &self.partner.seat) else {
-            return Task::none();
-        };
-        match seat.slate(&project.book).offset() {
-            Some(offset) => operation::scroll_to(TURNS, offset),
-            None => to_end(),
+    fn to_turns(&self, tab: Tab) -> Task<app::Message> {
+        let seat = self.partner.seat.as_ref();
+        match seat.and_then(|seat| seat.slate(tab).offset()) {
+            Some(offset) => operation::scroll_to(tab.id(TURNS), offset),
+            None => to_end(tab),
         }
     }
 
-    fn to_panel(&self) -> Task<app::Message> {
-        Task::batch([self.to_draft(), self.to_turns()])
+    fn to_panel(&self, tab: Tab) -> Task<app::Message> {
+        Task::batch([focus(tab.id(DRAFT)), self.to_turns(tab)])
     }
 
     pub fn play(&mut self, message: Message) -> Task<app::Message> {
@@ -277,7 +345,24 @@ impl App {
             }
             Message::Words(turns, text) => self.set_words(turns, &text),
             Message::FirstWords => self.reset_words(),
-            Message::Stay(is_on) => self.settings.is_staying = is_on,
+            Message::Stay(is_on) => self.settings.is_scene_kept = is_on,
+            Message::Open(openness) => self.settings.openness = openness,
+            Message::Ages => return self.open_popup(Popup::Ages),
+            Message::Age(name, text) => self.set_age(&name, &text),
+            Message::Avoid => return self.open_avoided(),
+            Message::Avoided(action) => self.change_avoided(action),
+            Message::FirstAvoided => self.reset_avoided(),
+            Message::Noting(is_on) => self.settings.is_noting = is_on,
+            Message::Pace(pace) => {
+                if let Some(project) = &mut self.project {
+                    project.set(|book| book.set_pace(pace));
+                }
+            }
+            Message::Plan(part, text) => {
+                if let Some(project) = &mut self.project {
+                    project.set(|book| part.write(&mut book.way.plan, &text));
+                }
+            }
             Message::Minds => {
                 self.partner.look();
                 (self.partner.refused, self.partner.doomed) = (None, None);
@@ -345,15 +430,18 @@ impl App {
             return Task::none();
         };
         self.partner.hear(project, &self.settings, news);
-        let seat = self.partner.seat.as_ref();
-        if seat.is_some_and(|seat| seat.slate(&project.book).is_at_end) {
-            to_end()
-        } else {
-            Task::none()
-        }
+        let Some(seat) = &self.partner.seat else {
+            return Task::none();
+        };
+        let tabs = Tab::ALL.into_iter();
+        Task::batch(tabs.filter(|tab| seat.slate(*tab).is_at_end).map(to_end))
     }
 
     fn play_panel_on_off(&mut self) -> Task<app::Message> {
+        if let Some(What::Pad(pad)) = self.what(self.here) {
+            let is_open = self.talk_pad() == Some(pad);
+            return self.lay_talk((!is_open).then_some(pad));
+        }
         if self.is_play_own() {
             return self.change_places();
         }
@@ -366,24 +454,22 @@ impl App {
 
     pub(crate) fn show_play(&mut self) -> Task<app::Message> {
         self.open_play(true);
+        self.take_talk_home();
         if !self.has_room_for_both() && !self.desk().play.is_own {
             self.settings.side.is_open = false;
         }
         self.partner.look();
-        self.to_panel()
+        self.to_panel(self.tab_in(self.home))
     }
 
     fn play_switch(&mut self) -> Task<app::Message> {
+        if let Some(What::Pad(pad)) = self.what(self.here) {
+            return self.lay_talk(Some(pad));
+        }
         let is_shown = self.is_play_shown() || self.is_play_own();
-        if let Some(seat) = &mut self.partner.seat {
-            let is_story = is_shown && seat.tab == Tab::Talk;
-            seat.tab = if is_story { Tab::Story } else { Tab::Talk };
-        }
-        if is_shown {
-            self.to_panel()
-        } else {
-            self.show_play()
-        }
+        let is_talk = is_shown && self.tab_in(self.here) == Tab::Talk;
+        let shown = self.turn_tab(if is_talk { Tab::Story } else { Tab::Talk });
+        if is_shown { shown } else { self.show_play() }
     }
 
     fn play_mode(&mut self, mode: Mode) {
@@ -405,22 +491,23 @@ impl App {
     }
 
     fn play_seat(&mut self, message: Message) -> Task<app::Message> {
+        let tab = self.tab_in(self.here);
         let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
             return Task::none();
         };
-        let desk = seat.desk(&project.book);
-        let slate = seat.slate_mut(&project.book);
+        let slate = seat.slate_mut(tab);
         match message {
             Message::Draft(action) => {
                 if slate.draft.act(action) {
                     slate.trouble = None;
-                    seat.note_draft(project);
+                    self.partner.calm.since = None;
+                    seat.note_draft(project, tab);
                 }
             }
             Message::Back => {
                 if slate.draft.back() {
-                    seat.note_draft(project);
-                } else if desk == Desk::Story || project.is_talk_last() {
+                    seat.note_draft(project, tab);
+                } else if tab == Tab::Story || project.is_talk_last() {
                     return Task::done(app::Message::Do(Command::Undo));
                 }
             }
@@ -438,14 +525,14 @@ impl App {
             Message::At(offset, is_at_end) => {
                 slate.scrolled(offset, is_at_end);
                 if is_at_end && seat.is_flowing() {
-                    return to_end();
+                    return to_end(tab);
                 }
             }
             Message::Arrived => seat.arrived(),
             Message::Earlier => slate.many += slate::TURNS,
             Message::Edit(id) => {
-                seat.edit(project, id);
-                return focus(EDITED);
+                seat.edit(project, tab, id);
+                return focus(tab.id(EDITED));
             }
             Message::Leave => {
                 slate.edited = None;
@@ -459,21 +546,22 @@ impl App {
                 return self.open_popup(Popup::Again(ids, String::new()));
             }
             Message::Copy(id) => {
-                let text = seat.copied(&project.book, id);
+                let text = seat.copied(&project.book, tab, id);
                 self.tell("The text was copied.", None);
                 return iced::clipboard::write(text);
             }
-            message => return self.play_turn(message, desk),
+            message => return self.play_turn(message, tab),
         }
         Task::none()
     }
 
-    fn play_turn(&mut self, message: Message, desk: Desk) -> Task<app::Message> {
+    fn play_turn(&mut self, message: Message, tab: Tab) -> Task<app::Message> {
+        let pad = self.pad_asked();
         let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
             return Task::none();
         };
         let has_mind = minds::ready(&self.partner.states, &self.settings).is_some();
-        let slate = seat.slate(&project.book);
+        let (desk, slate) = (seat.desk(tab), seat.slate(tab));
         let (is_double, is_empty) = (slate.is_double(), slate.draft.is_empty());
         let is_busy = seat.is_busy_at(desk);
         let (mut is_followed, mut is_out) = (false, false);
@@ -490,7 +578,7 @@ impl App {
             Message::Enter | Message::Press if has_mind => {
                 is_followed = match desk {
                     Desk::Story => seat.send(project),
-                    Desk::Chat(_) => seat.ask(project),
+                    Desk::Chat(_) => seat.ask(project, pad),
                 };
             }
             Message::Chapter(id) => {
@@ -509,15 +597,15 @@ impl App {
                     is_followed = true;
                 }
             }
-            Message::Keep => is_out = seat.keep_edit(project),
-            Message::TakeOut(id) => is_out = seat.take_out(project, id),
-            Message::Again(id) if has_mind => seat.run_again(project, &[id], ""),
+            Message::Keep => is_out = seat.keep_edit(project, tab),
+            Message::TakeOut(id) => is_out = seat.take_out(project, desk, id),
+            Message::Again(id) if has_mind => seat.run_again(project, tab, &[id], ""),
             Message::AskSeveral if has_mind => {
                 if let Some(Popup::Again(ids, wish)) = self.popup.take() {
-                    seat.run_again(project, &ids, &wish);
+                    seat.run_again(project, tab, &ids, &wish);
                 }
             }
-            Message::Choose(id, take) => seat.choose(project, id, take),
+            Message::Choose(id, take) => seat.choose(project, desk, id, take),
             _ => {}
         }
         self.partner.next(project, &self.settings);
@@ -529,7 +617,7 @@ impl App {
             self.tell(text, Some(Command::Undo));
         }
         if is_followed {
-            Task::batch([self.to_draft(), to_end()])
+            Task::batch([self.to_draft(), to_end(tab)])
         } else {
             Task::none()
         }
@@ -550,7 +638,7 @@ impl App {
         seat.tab = Tab::Story;
         seat.play_from(project, pin, pad, text);
         self.partner.next(project, &self.settings);
-        Task::batch([self.show_play(), to_end()])
+        Task::batch([self.show_play(), to_end(Tab::Story)])
     }
 
     pub fn show_chat(&mut self, chat: u32, piece: u32) -> Task<app::Message> {
@@ -567,17 +655,15 @@ impl App {
     }
 
     fn play_talk(&mut self, message: Message) -> Task<app::Message> {
+        let paper = self.pad_asked().map_or(Paper::Page, Paper::Pad);
         let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
             return Task::none();
         };
         match message {
-            Message::Tab(tab) => {
-                seat.tab = tab;
-                return self.to_panel();
-            }
+            Message::Tab(tab) => return self.turn_tab(tab),
             Message::Chat(chat) => {
                 seat.open_chat(project, chat);
-                return self.to_panel();
+                return self.to_panel(Tab::Talk);
             }
             Message::NameChat => {
                 if let Some(chat) = seat.chat.and_then(|id| project.book.chat(id)) {
@@ -591,7 +677,7 @@ impl App {
                 if is_told {
                     self.tell("The side chat was deleted.", Some(Command::Undo));
                 }
-                return self.to_panel();
+                return self.to_panel(Tab::Talk);
             }
             Message::AsOf(as_of) => {
                 seat.as_of = as_of;
@@ -601,14 +687,21 @@ impl App {
             Message::Source(chapter, scene) => {
                 project.show_book();
                 project.go_to_scene(chapter, scene);
+                return self.raise_home();
             }
             Message::ToPage(id) => {
                 let text = seat.taken(&project.book, id);
                 if !text.is_empty() {
-                    project.show_book();
-                    project.put_text(&text);
-                    self.tell("It was put on the page.", Some(Command::Undo));
-                    return focus(app::PAGE);
+                    let (told, way) = match paper {
+                        Paper::Page => ("It was put on the page.", Command::Undo),
+                        Paper::Pad(id) => ("It was put on the pad.", Command::UndoPad(id)),
+                    };
+                    if paper == Paper::Page {
+                        project.show_book();
+                    }
+                    project.put_text(paper, &text);
+                    self.tell(told, Some(way));
+                    return focus(paper.id());
                 }
             }
             Message::ToNotes(id) => {

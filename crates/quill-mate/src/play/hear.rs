@@ -2,7 +2,8 @@ use super::longer::Told;
 use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
-use crate::{prompts, reading};
+use crate::guard::{self, Bar};
+use crate::{gather, prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
 use quill_book::chats::Desk;
 use quill_book::words::{count, short};
@@ -38,6 +39,7 @@ impl Play {
                 | Work::Shorten(..)
                 | Work::Title(_)
                 | Work::NameChat(_)
+                | Work::Gather(..)
         );
         if is_kept {
             self.touch(Change::Quiet);
@@ -55,10 +57,24 @@ impl Play {
                     (from..=place).for_each(|place| self.find_speakers(place));
                 }
             }
+            Work::Gather(pieces, part) => {
+                if let Some((from, place)) = self.places(&pieces) {
+                    gather::apply(&mut self.book, from, place, &value, part);
+                }
+            }
             Work::Judge(None) => self.judge_writer(&value),
             Work::Judge(Some(text)) => {
                 if reading::is_barred(&value, &text) {
-                    self.try_again(vec![Fault::Barred], String::new());
+                    let is_barred = checks::bar(&self.book, "").is_some();
+                    let fault = if is_barred {
+                        Fault::Barred
+                    } else {
+                        Fault::Stranger
+                    };
+                    self.try_again(vec![fault], String::new());
+                    if self.trouble == Some(Trouble::Words) {
+                        self.trouble = Some(Trouble::Young);
+                    }
                 } else {
                     self.finish(&text);
                 }
@@ -73,6 +89,7 @@ impl Play {
             }
             Work::Title(chapter) => self.name_chapter(chapter, &value),
             Work::Tell => self.hear(text),
+            Work::Mend(text) => self.mend(&text, &value),
             Work::Talk => self.hear_talk(text),
             Work::Keep => self.propose(&value),
             Work::NameChat(chat) => self.name_chat(chat, &value),
@@ -161,6 +178,14 @@ impl Play {
         let lent = round.turn.lent.clone();
         let wanted = self.wanted(&lent, true);
         let text = checks::cleaned(text, &wanted);
+        if let Some(Bar::Unclear(names)) = checks::bar(&self.book, "")
+            && self.book.is_adult
+            && guard::is_intimate(&text)
+        {
+            self.stop_at(Desk::Story);
+            self.trouble = Some(Trouble::Ages(names));
+            return;
+        }
         let faults = checks::faults(&text, &wanted);
         if faults.is_empty() {
             self.take(text);
@@ -187,6 +212,9 @@ impl Play {
     }
 
     pub fn end_here(&mut self, text: &str) {
+        if self.keep_unmended() {
+            return;
+        }
         let is_telling = matches!(self.now, Some(Work::Tell));
         let Some(round) = self.round.as_ref().filter(|_| is_telling) else {
             self.stop_at(Desk::Story);
@@ -227,6 +255,11 @@ impl Play {
     }
 
     pub(super) fn accept(&mut self, text: String) {
+        if self.is_to_mend(&text) {
+            self.soon = Some(Work::Mend(text));
+            return;
+        }
+        let text = self.stale.thinned(&text);
         if self.needs_judge(&text) {
             self.soon = Some(Work::Judge(Some(text)));
         } else {

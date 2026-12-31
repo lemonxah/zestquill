@@ -19,6 +19,8 @@ const LAST: usize = 160;
 pub const EXPORT: &str = "export.json";
 pub const TIMELINE: &str = "timeline.json";
 pub const SPELLING: &str = "spelling.json";
+pub const ASKED: &str = "asked.json";
+pub const TAKEN: &str = "taken.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -272,6 +274,14 @@ pub fn render(book: &Book, name: &str) -> Files {
     }
     if !book.spelling.is_empty() {
         files.insert(SPELLING.into(), json(&book.spelling));
+    }
+    let asked = book.all_asked();
+    if !asked.is_empty() {
+        files.insert(ASKED.into(), json(&asked));
+    }
+    let taken = book.all_taken();
+    if !taken.is_empty() {
+        files.insert(TAKEN.into(), json(&taken));
     }
     if !book.points.is_empty() {
         files.insert(

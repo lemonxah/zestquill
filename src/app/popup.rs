@@ -2,8 +2,8 @@ use super::command::Command;
 use super::project::Project;
 use super::windows::What;
 use super::{App, FOUND, Line, Message, focus};
-use crate::pads::Paper;
-use crate::spelling::{self, Word};
+use crate::pads::{Both, Paper, Take};
+use crate::spelling::{self, Asked, Word};
 use iced::widget::{Id, operation};
 use iced::{Task, window};
 use quill_book::find::Found;
@@ -24,6 +24,7 @@ pub enum Target {
     Pad(u32),
     Text,
     Word(Word),
+    Field(Asked),
     Book(PathBuf, bool),
     Lanes(crate::lanes::menu::Aim),
     Add,
@@ -65,9 +66,12 @@ pub enum Popup {
     Versions(Option<Vec<quill_book::files::Version>>),
     Trash(PathBuf, String),
     Way,
+    Ages,
+    Avoid,
     Minds,
     Again(Vec<u32>, String),
     Entries,
+    Both(Both),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -205,6 +209,19 @@ fn of_thought(id: u32) -> Vec<Item> {
 
 fn of_pad(project: &Project, id: u32, can_send: bool) -> Vec<Item> {
     let has_text = project.book.pad(id).is_some_and(|pad| !pad.is_empty());
+    let is_taken = project
+        .book
+        .pad(id)
+        .is_some_and(|pad| pad.passage.is_some());
+    let put = if is_taken {
+        item(
+            "book-down",
+            "Back into the chapter",
+            Command::Take(Take::Back(id)),
+        )
+    } else {
+        item("book-down", "Put into the book", Command::PutPad(id))
+    };
     let own = Item {
         symbol: "app-window",
         name: "Open in its own window".into(),
@@ -215,7 +232,7 @@ fn of_pad(project: &Project, id: u32, can_send: bool) -> Vec<Item> {
         item("square-pen", "Open", Command::OpenPad(id)),
         own,
         item("pencil", "Rename", Command::NamePad(id)),
-        item("book-down", "Put into the book", Command::PutPad(id)).only_if(has_text),
+        put.only_if(has_text),
         item("message", "Send to the role play", Command::SendPad(id)).only_if(can_send),
         item("copy", "Copy the text", Command::CopyPad(id)).only_if(has_text),
         item("eraser", "Empty", Command::EmptyPad(id)).only_if(has_text),
@@ -248,14 +265,26 @@ impl App {
         let paper = self.paper_in_use();
         let has_selection = project.page_of(paper).has_selection();
         let copy = item("copy", "Copy", Command::CopyText).only_if(has_selection);
+        let ask = item(
+            "message-circle-question-mark",
+            "Ask about this",
+            Command::Ask,
+        );
+        let ask = ask.only_if(has_selection);
+        let avoid = item("eraser", "Avoid this phrase", Command::Avoid);
+        let avoid = avoid.only_if(self.phrase_here().is_some());
         if paper != Paper::Page {
-            return vec![copy];
+            return vec![ask, copy, avoid];
         }
         let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
+        let take = item("notebook-pen", "Take to a pad", Command::Take(Take::Text));
         vec![
+            take.only_if(project.passage_here().is_some()),
             pad("Scratch pad before this", false),
             pad("Scratch pad after this", true),
-            copy.apart(),
+            ask.apart(),
+            copy,
+            avoid,
         ]
     }
 
@@ -327,6 +356,7 @@ impl App {
                 items.extend(more);
                 items
             }
+            Target::Field(asked) => self.field_items(asked),
             Target::Card(name) => {
                 vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).apart()]
             }

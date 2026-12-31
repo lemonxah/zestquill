@@ -258,12 +258,16 @@ impl Book {
         }
         for card in &self.stage.cast {
             let fields = crate::Field::ALL.map(|field| card.field(field)).join("\n");
-            let more = format!("{fields}\n{}", card.page);
+            let steps = card.steps.iter().map(|own| own.text.as_str());
+            let ties = card.relations.iter().map(|own| own.text.as_str());
+            let steps = steps.chain(ties).collect::<Vec<_>>().join("\n");
+            let more = format!("{fields}\n{}\n{steps}", card.page);
             seeker.look(What::Card(card.name.clone()), &card.name, &card.who, &more);
         }
         for note in self.notes.iter().filter(|note| !note.is_empty()) {
             let extra: Vec<&str> = note.extra.iter().map(|(_, text)| text.as_str()).collect();
-            let more = format!("{}\n{}", extra.join("\n"), note.page);
+            let steps: Vec<&str> = note.steps.iter().map(|own| own.text.as_str()).collect();
+            let more = format!("{}\n{}\n{}", extra.join("\n"), note.page, steps.join("\n"));
             seeker.look(What::Note(note.id), &note.name, &note.text, &more);
         }
         for (_, point) in crate::points::walk(&self.points) {

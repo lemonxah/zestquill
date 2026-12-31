@@ -1,0 +1,101 @@
+use super::{Play, Question, Work};
+use crate::ask::{self, Job, Side};
+use crate::{checks, prompts};
+use quill_book::book::By;
+use quill_book::words::{count, is_alike, is_ended, sentences};
+use serde_json::Value;
+
+const MENDS: u32 = 2;
+const LOOKS_AT: usize = 4;
+const TIRED: usize = 6;
+const LEAST: usize = 2;
+const ROOM: usize = 24;
+const TOKENS: usize = 3;
+const HOTTER: f32 = 0.95;
+
+impl Play {
+    pub(super) fn is_to_mend(&self, text: &str) -> bool {
+        let is_open = |mends: u32| mends < MENDS;
+        let round = self.round.as_ref();
+        round.is_some_and(|round| is_open(round.mends)) && !self.stale.hits(text).is_empty()
+    }
+
+    pub(super) fn tired(&self) -> Vec<String> {
+        let hers = self.book.pieces.iter().rev();
+        let hers = hers.filter(|piece| piece.by == By::Mate).take(LOOKS_AT);
+        let hits = hers.flat_map(|piece| self.stale.hits(&piece.text));
+        let mut tired: Vec<String> = Vec::new();
+        for hit in hits {
+            if !tired.contains(&hit.words) && tired.len() < TIRED {
+                tired.push(hit.words);
+            }
+        }
+        tired
+    }
+
+    pub(super) fn mending(&mut self, text: &str) -> Option<Question> {
+        let hits = self.stale.hits(text);
+        let is_begun = self.round.as_ref()?.told.is_begun();
+        let mut question = self.telling()?;
+        let (words, form) = prompts::mend(&hits);
+        let asked = std::mem::replace(&mut question.words, words);
+        if is_begun {
+            question.turns.pop();
+        } else {
+            question.turns.push((Side::Asks, asked));
+        }
+        question.turns.push((Side::Answers, text.to_owned()));
+        let long: usize = hits.iter().map(|hit| count(&hit.sentence) + ROOM).sum();
+        question.length = u32::try_from(long * TOKENS).unwrap_or(600);
+        (question.job, question.form) = (Job::Mend, Some(form));
+        question.heat = HOTTER;
+        Some(question)
+    }
+
+    pub(super) fn mend(&mut self, text: &str, value: &Value) {
+        let Some(round) = &mut self.round else {
+            return;
+        };
+        round.mends += 1;
+        let lent = round.turn.lent.clone();
+        let wanted = self.wanted(&lent, false);
+        let known = checks::faults(text, &wanted);
+        let mut mended = text.to_owned();
+        for (place, hit) in self.stale.hits(text).iter().enumerate().rev() {
+            let new = ask::field(value, &(place + 1).to_string());
+            let most = count(&hit.sentence) * 2 + ROOM;
+            let own = sentences(&mended);
+            let is_fine = (LEAST..=most).contains(&count(&new))
+                && is_ended(&new)
+                && self.stale.words(&new).is_none()
+                && !checks::is_refusal(&new)
+                && !own
+                    .iter()
+                    .any(|one| *one != hit.sentence && is_alike(one, &new));
+            if !is_fine {
+                continue;
+            }
+            let next = hit.put(&mended, &new);
+            let faults = checks::faults(&next, &wanted);
+            if faults.iter().all(|fault| known.contains(fault)) {
+                mended = next;
+            }
+        }
+        self.accept(mended);
+    }
+
+    pub(super) fn keep_unmended(&mut self) -> bool {
+        match self.now.take() {
+            Some(Work::Mend(text)) => {
+                let round = self.round.iter_mut();
+                round.for_each(|round| round.mends = MENDS);
+                self.accept(text);
+                true
+            }
+            now => {
+                self.now = now;
+                false
+            }
+        }
+    }
+}

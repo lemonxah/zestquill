@@ -1,0 +1,4 @@
+Means: sex is the main matter of the book, between grown-ups. The story is told through it: who wants what, who leads and who follows, what each one dares to ask for, and what changes between them.
+Pace: slow inside a scene and quick between two of them. A scene gets most of the room: it has a beginning, it grows, it turns, and every step is told. The plot is the reason why these people meet again.
+Readers expect: every detail told with direct words, bodies that differ from each other, voices, desire on both sides, scenes that are not alike, and a next scene that goes further than the last one.
+Avoid: a cut away at the door, a summary of what happened, the same three acts in the same order, flowery names for bodies, people without a will, a plot that interrupts.
