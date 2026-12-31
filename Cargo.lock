@@ -3891,7 +3891,7 @@ dependencies = [
 
 [[package]]
 name = "quill-book"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "rustix 1.1.7",
@@ -3905,7 +3905,7 @@ dependencies = [
 
 [[package]]
 name = "quill-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "comemo",
  "fontdb",
@@ -3925,7 +3925,7 @@ dependencies = [
 
 [[package]]
 name = "quill-files"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix 1.1.7",
  "sha2 0.11.3",
@@ -3934,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "quill-local"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quill-book",
  "quill-files",
@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "quill-mate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quill-book",
  "serde_json",
@@ -7039,7 +7039,7 @@ dependencies = [
 
 [[package]]
 name = "zestquill"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iced",
  "iced_test",
