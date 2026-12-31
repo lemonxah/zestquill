@@ -200,7 +200,7 @@ fn of_thought(id: u32) -> Vec<Item> {
     ]
 }
 
-fn of_pad(project: &Project, id: u32) -> Vec<Item> {
+fn of_pad(project: &Project, id: u32, can_send: bool) -> Vec<Item> {
     let has_text = project.book.pad(id).is_some_and(|pad| !pad.is_empty());
     let own = Item {
         symbol: "app-window",
@@ -213,6 +213,7 @@ fn of_pad(project: &Project, id: u32) -> Vec<Item> {
         own,
         item("pencil", "Rename", Command::NamePad(id)),
         item("book-down", "Put into the book", Command::PutPad(id)).only_if(has_text),
+        item("message", "Send to the role play", Command::SendPad(id)).only_if(can_send),
         item("copy", "Copy the text", Command::CopyPad(id)).only_if(has_text),
         item("eraser", "Empty", Command::EmptyPad(id)).only_if(has_text),
         item("trash-2", "Delete", Command::RemovePad(id)).last(),
@@ -263,7 +264,7 @@ impl App {
             Target::Chapter(id) => of_chapter(project, *id),
             Target::Point(id) => of_point(project, *id),
             Target::Thought(id) => of_thought(*id),
-            Target::Pad(id) => of_pad(project, *id),
+            Target::Pad(id) => of_pad(project, *id, self.can_send(*id)),
             Target::Text => of_text(project),
             Target::Card(name) => {
                 vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).last()]

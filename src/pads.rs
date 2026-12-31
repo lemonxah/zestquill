@@ -12,7 +12,7 @@ use crate::app::{App, Line, Message, PAGE, focus};
 use crate::settings::{Slip, Split};
 use iced::Task;
 use iced::widget::Id;
-use quill_book::Pin;
+use quill_book::{Desk, Mode, Pin};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Paper {
@@ -167,6 +167,18 @@ impl App {
         }
     }
 
+    pub(crate) fn can_send(&self, id: u32) -> bool {
+        let (Some(project), Some(seat)) = (&self.project, &self.partner.seat) else {
+            return false;
+        };
+        let has_text = project.book.pad(id).is_some_and(|pad| !pad.is_empty());
+        has_text
+            && !project.is_waiting
+            && !seat.is_busy_at(Desk::Story)
+            && project.book.way.mode != Mode::Alone
+            && self.partner.mind(&self.settings).is_some()
+    }
+
     pub(crate) fn follow_pads(&mut self, command: Command) -> Task<Message> {
         let Some(project) = &mut self.project else {
             return Task::none();
@@ -194,6 +206,16 @@ impl App {
                     self.tell(text, Some(Command::Undo));
                 }
                 return focus(Paper::Pad(id).id());
+            }
+            Command::SendPad(id) => {
+                if !self.can_send(id) {
+                    return Task::none();
+                }
+                let Some(pad) = self.project.as_ref().and_then(|own| own.book.pad(id)) else {
+                    return Task::none();
+                };
+                let (pin, text) = (pad.pin.clone(), pad.text.clone());
+                return self.play_from(pin.as_ref(), Some(id), &text);
             }
             Command::CopyPad(id) => {
                 let text = project.copy_pad(id);

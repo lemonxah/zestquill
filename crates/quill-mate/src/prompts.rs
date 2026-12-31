@@ -371,6 +371,12 @@ pub fn stage(
     if !turn.nudge.is_empty() {
         lines.push(format!("If it fits: {}.", turn.nudge));
     }
+    if !turn.ahead.is_empty() {
+        lines.push(format!(
+            "This comes next in the book, after your piece: \"\"\"{}\"\"\" Lead up to it. Do not tell it, do not hint at it and do not contradict it.",
+            turn.ahead
+        ));
+    }
     let taken = book.pieces.last();
     let taken = taken.filter(|piece| piece.is_taken && !is_help);
     if let Some(mine) = book.stage.own().filter(|_| taken.is_some()) {

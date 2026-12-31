@@ -58,7 +58,7 @@ impl Rig {
         rig
     }
 
-    fn chapter_files(&mut self) -> BTreeMap<String, Vec<u8>> {
+    pub fn chapter_files(&mut self) -> BTreeMap<String, Vec<u8>> {
         self.settle();
         let folder = self.project().folder.join("chapters");
         let files = std::fs::read_dir(folder).unwrap().map(Result::unwrap);
@@ -69,7 +69,7 @@ impl Rig {
         own.collect()
     }
 
-    fn tells(&self, text: &str) -> bool {
+    pub fn tells(&self, text: &str) -> bool {
         self.texts().iter().any(|(own, _)| own.contains(text))
     }
 }

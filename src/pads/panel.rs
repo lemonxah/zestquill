@@ -5,20 +5,23 @@ use crate::app::project::Project;
 use crate::app::windows::What;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, Panel, clipped, filled, grip, label, line, raised, row_button, scroll, small,
-    symbol, symbol_button, text_button, upright, wrapped,
+    Element, Look, Panel, clipped, filled, grip, hinted, label, line, raised, row_button, scroll,
+    small, symbol, symbol_button, text_button, upright, wrapped,
 };
 use crate::page::page;
 use crate::settings::Split;
 use crate::view::list::{head, number, two_lines, with_menu};
-use iced::widget::{column, container, opaque, responsive, row, space, stack};
+use iced::widget::{column, container, opaque, responsive, row, space, stack, tooltip};
 use iced::{Bottom, Center, Fill, Size};
 use quill_book::Pad;
 use quill_book::pages::Pick;
 
 const WIDE: f32 = 760.0;
-const WORDS: f32 = 490.0;
-const USED: f32 = 620.0;
+const STATE: f32 = 860.0;
+const NAMES: f32 = 460.0;
+const WORDS: f32 = 620.0;
+const USED: f32 = 750.0;
+const SEND: &str = "The text becomes your turn at the place of the pad, and the other side answers";
 const HIGH: f32 = 40.0;
 const LEAST_PAGE: Size = Size::new(200.0, 110.0);
 const LEAST_PAD: Size = Size::new(320.0, 220.0);
@@ -301,11 +304,18 @@ impl App {
         };
         let foot = row![
             text_button(style, "Put into the book", Look::Primary, put),
-            text_button(style, "Copy", Look::Outlined, does(Command::CopyPad(id))),
+            self.send_button(id, size),
+            self.tool(
+                "copy",
+                "Copy the text",
+                false,
+                Command::CopyPad(id),
+                has_text
+            ),
             space().width(Fill),
             slot(used.into(), 8.5, USED),
             slot(words, 11.0, WORDS),
-            is_own.then(|| slot(state.into(), 7.0, WIDE)),
+            is_own.then(|| slot(state.into(), 7.0, STATE)),
             self.tool(
                 "eraser",
                 "Empty the pad",
@@ -323,6 +333,18 @@ impl App {
         ];
         let foot = self.pad_band(foot.spacing(6).align_y(Center), 1.1);
         column![line(style), foot].into()
+    }
+
+    fn send_button(&self, id: u32, size: Size) -> Element<'_> {
+        let style = self.style;
+        let send = self
+            .can_send(id)
+            .then_some(Message::Do(Command::SendPad(id)));
+        if !self.has_width(size, NAMES) {
+            return symbol_button(style, "message", SEND, false, send);
+        }
+        let button = text_button(style, "Send to the role play", Look::Outlined, send);
+        hinted(style, button, SEND, tooltip::Position::Top)
     }
 
     pub(crate) fn pads_list<'a>(&'a self, project: &'a Project) -> Element<'a> {

@@ -103,6 +103,7 @@ pub enum Command {
     ClosePad(u32),
     NamePad(u32),
     PutPad(u32),
+    SendPad(u32),
     CopyPad(u32),
     EmptyPad(u32),
     UndoPad(u32),
@@ -573,6 +574,7 @@ fn is_of_pads(command: &Command) -> bool {
             | Command::ClosePad(_)
             | Command::NamePad(_)
             | Command::PutPad(_)
+            | Command::SendPad(_)
             | Command::CopyPad(_)
             | Command::EmptyPad(_)
             | Command::UndoPad(_)

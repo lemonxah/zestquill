@@ -45,7 +45,7 @@ pub(super) fn serif() -> Font {
     font(Marks::default())
 }
 
-fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
+pub(super) fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
     let size = (style.size * 1.15).round();
     let paragraphs = source.split("\n\n").filter(|own| !own.trim().is_empty());
     let parts = paragraphs.map(|own| -> Element<'a> {
@@ -65,7 +65,7 @@ fn prose<'a>(style: Style, source: &str, colour: Color) -> Element<'a> {
     column(parts).spacing(size * 0.5).width(Fill).into()
 }
 
-fn end_of(source: &str) -> (bool, &str) {
+pub(super) fn end_of(source: &str) -> (bool, &str) {
     if source.len() <= LONG {
         return (false, source);
     }

@@ -1,4 +1,5 @@
 use crate::book::{Book, Piece};
+use crate::branches::Branches;
 use crate::cast::{Card, Owner, Stage};
 use crate::notes::{Kind, Note};
 use crate::points::{Point, Stand};
@@ -89,7 +90,9 @@ fn is_known(note: &Note, line: &Line, told: &BTreeSet<u32>) -> bool {
 }
 
 fn stage(book: &Book, before: &[Arc<Piece>], after: &[Arc<Piece>], moment: Moment) -> Stage {
+    let is_live = moment == Moment::end_of(book.now);
     let next = after.iter().find(|piece| piece.chapter == moment.chapter);
+    let next = next.filter(|_| !is_live);
     let kept = next.and_then(|piece| book.kept.iter().find(|(id, _)| *id == piece.id));
     if let Some((_, stage)) = kept {
         return stage.clone();
@@ -136,18 +139,13 @@ impl Book {
     }
 
     pub fn play_in(&mut self, chapter: u32) -> bool {
-        if !self.go_to(chapter) {
+        if self.chapter(chapter).is_none() || self.now == chapter && self.play.is_none() {
             return false;
         }
-        let now = self.order(chapter);
-        let known = self.pieces.iter().filter(|piece| !piece.here.is_empty());
-        let known = known.filter(|piece| self.order(piece.chapter) <= now);
-        let last = known.max_by_key(|piece| self.order(piece.chapter));
-        if let Some(here) = last.map(|piece| piece.here.clone()) {
-            for card in &mut self.stage.cast {
-                card.is_here = card.owner == Owner::Writer || here.contains(&card.name);
-            }
-        }
+        self.go_to(chapter);
+        self.play = None;
+        self.kept.clear();
+        self.meet_here();
         self.stage.place.clear();
         true
     }
@@ -177,18 +175,21 @@ impl Book {
         let pieces = self.pieces.iter().enumerate();
         let (before, after): (Vec<_>, Vec<_>) =
             pieces.partition(|(place, piece)| is_told(*place, piece));
-        let is_end = after.is_empty() && line.now + 1 >= self.chapters.len();
+        let is_inside = !self.later().is_empty();
+        let is_end = after.is_empty() && !is_inside && line.now + 1 >= self.chapters.len();
         if is_end && moment.chapter == self.now {
             return Cow::Borrowed(self);
         }
         let bare = |pieces: Vec<(usize, &Arc<Piece>)>| -> Vec<Arc<Piece>> {
             pieces.into_iter().map(|(_, piece)| piece.clone()).collect()
         };
-        let (mut before, after) = (bare(before), bare(after));
+        let (mut before, mut after) = (bare(before), bare(after));
+        after.extend(self.later().iter().cloned());
         before.sort_by_key(|piece| line.orders.get(&piece.chapter).copied());
         let ids: BTreeSet<u32> = before.iter().map(|piece| piece.id).collect();
         let mut book = self.clone();
         (book.now, book.chats, book.kept) = (moment.chapter, Vec::new(), Vec::new());
+        (book.pads, book.held, book.play) = (Vec::new(), None, None);
         book.stage = stage(self, &before, &after, moment);
         book.pieces = before;
         if is_end {
@@ -210,6 +211,7 @@ impl Book {
         book.points = points(&self.points, &line);
         (book.idea.middle, book.idea.end) = (String::new(), String::new());
         (book.thoughts, book.remarks) = (Vec::new(), Vec::new());
+        book.branches = Branches::default();
         Cow::Owned(book)
     }
 }

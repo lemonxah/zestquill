@@ -110,13 +110,36 @@ impl Drop for Request {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::ErrorKind;
     use std::net::TcpListener;
     use std::sync::mpsc::channel;
+
+    const LIMIT: Duration = Duration::from_secs(20);
 
     fn listener() -> (TcpListener, u16) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         (listener, port)
+    }
+
+    fn taken(listener: &TcpListener) -> TcpStream {
+        listener.set_nonblocking(true).unwrap();
+        let until = Instant::now() + LIMIT;
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(LIMIT)).unwrap();
+                    stream.set_write_timeout(Some(LIMIT)).unwrap();
+                    return stream;
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < until, "nobody asks");
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
     }
 
     fn question(stream: &TcpStream) -> (String, String) {
@@ -138,7 +161,7 @@ mod tests {
     fn heard(answer: &'static str) -> (Vec<Order>, String, String) {
         let (listener, port) = listener();
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = taken(&listener);
             let asked = question(&stream);
             stream.write_all(answer.as_bytes()).unwrap();
             asked
@@ -148,7 +171,7 @@ mod tests {
         let (head, body) = server.join().unwrap();
         let mut heard = Vec::new();
         while !matches!(heard.last(), Some(Order::Ended(..))) {
-            heard.push(events.recv_timeout(Duration::from_secs(5)).unwrap());
+            heard.push(events.recv_timeout(LIMIT).unwrap());
         }
         drop(request);
         (heard, head, body)
@@ -186,14 +209,11 @@ mod tests {
         let (listener, port) = listener();
         let (told, events) = channel();
         let request = Request::start(port, 1, "{}".into(), &told);
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = taken(&listener);
         question(&stream);
         drop(request);
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
         assert_eq!(stream.read(&mut [0; 8]).unwrap(), 0);
-        let end = events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let end = events.recv_timeout(LIMIT).unwrap();
         assert!(matches!(end, Order::Ended(1, _)));
     }
 
@@ -205,11 +225,11 @@ mod tests {
         let _request = Request::start(port, 1, "{}".into(), &told);
         thread::sleep(Duration::from_millis(80));
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = taken(&listener);
         question(&stream);
         stream.write_all(b"HTTP/1.0 200 OK\r\n\r\nhi\n").unwrap();
         drop(stream);
-        let line = events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let line = events.recv_timeout(LIMIT).unwrap();
         assert!(matches!(line, Order::Line(1, line) if line == "hi"));
     }
 }

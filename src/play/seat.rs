@@ -12,7 +12,8 @@ use quill_mate::{Change, Job, Lengths, Play, Trouble, Way};
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const CHANGED: &str = "The end of the chapter was changed meanwhile, so the answer was put aside.";
+const CHANGED: &str =
+    "The text before the answer was changed meanwhile, so the answer was put aside.";
 pub(super) const TOO_LONG: &str =
     "This is longer than one turn can be. Longer text goes straight on the page.";
 
@@ -30,6 +31,8 @@ pub enum AsOf {
     Chapter(u32),
     Whole,
 }
+
+type Base = (u32, Option<(u32, usize)>);
 
 struct Asked {
     number: u32,
@@ -55,7 +58,7 @@ pub struct Seat {
     pub(super) answers: HashMap<u32, Answer>,
     pub(super) places: HashMap<u32, String>,
     pub(super) sent: Option<(u32, String)>,
-    pub(super) base: Option<(u32, Option<u32>)>,
+    pub(super) base: Option<Base>,
     text: String,
     asked: Option<Asked>,
     waits: Option<String>,
@@ -218,10 +221,43 @@ impl Seat {
         project: &mut Project,
         work: impl FnOnce(&mut Play) -> T,
     ) -> T {
+        self.lend_book(project, false, work)
+    }
+
+    pub(super) fn lend_here<T>(
+        &mut self,
+        project: &mut Project,
+        work: impl FnOnce(&mut Play) -> T,
+    ) -> T {
+        self.lend_book(project, true, work)
+    }
+
+    pub(super) fn lend_now<T>(
+        &mut self,
+        project: &mut Project,
+        work: impl FnOnce(&mut Play) -> T,
+    ) -> T {
+        let is_here = self.play.is_here();
+        self.lend_book(project, is_here, work)
+    }
+
+    pub(super) fn lend_book<T>(
+        &mut self,
+        project: &mut Project,
+        is_here: bool,
+        work: impl FnOnce(&mut Play) -> T,
+    ) -> T {
         self.play.book = project.book.clone();
+        if is_here {
+            self.play.book.hold();
+        }
         let told = work(&mut self.play);
         let change = self.play.take_change();
-        let put = |own: &mut Book| *own = self.play.book.clone();
+        let put = |own: &mut Book| {
+            let mut book = self.play.book.clone();
+            book.release();
+            *own = book;
+        };
         match change {
             Change::None => {}
             Change::Quiet => project.quietly(put),
@@ -231,9 +267,8 @@ impl Seat {
         told
     }
 
-    pub(super) fn base_of(book: &Book) -> (u32, Option<u32>) {
-        let last = book.pieces[book.range(book.now)].last();
-        (book.now, last.map(|piece| piece.id))
+    pub(super) fn base_of(book: &Book) -> Base {
+        (book.now, book.last_here())
     }
 
     pub(super) fn is_unchanged(&self, project: &Project) -> bool {
@@ -282,7 +317,7 @@ impl Seat {
         let is_wanted = self.is_busy() || self.is_awake;
         let desk = self.play.again_now().map_or(Desk::Story, |(desk, ..)| desk);
         let question = if is_wanted {
-            self.lend(project, Play::ask)
+            self.lend_now(project, Play::ask)
         } else {
             None
         };
@@ -318,7 +353,7 @@ impl Seat {
     fn fail(&mut self, project: &mut Project, number: u32, is_declined: bool, why: Option<String>) {
         let desk = self.asked.take().and_then(|asked| asked.desk);
         self.clear();
-        self.lend(project, |play| play.fail(number, is_declined));
+        self.lend_now(project, |play| play.fail(number, is_declined));
         self.take_entries();
         let Some(desk) = desk else {
             self.play.trouble = None;
@@ -367,7 +402,7 @@ impl Seat {
         if is_story {
             self.hear_story(project, number, whole);
         } else {
-            self.lend(project, |play| play.answer(number, whole));
+            self.lend_now(project, |play| play.answer(number, whole));
             self.play.take_fresh();
             self.take_entries();
         }

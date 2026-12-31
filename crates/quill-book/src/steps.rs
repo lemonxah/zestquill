@@ -9,6 +9,7 @@ use crate::notes::Note;
 use crate::pads::{Pad, Tie};
 use crate::points::Point;
 use crate::remarks::Remark;
+use crate::spot::Spot;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,6 +26,7 @@ struct Step {
     idea: Idea,
     remarks: Vec<Remark>,
     ties: Vec<Tie>,
+    play: Option<Spot>,
     now: u32,
 }
 
@@ -155,6 +157,7 @@ impl Step {
             idea: book.idea.clone(),
             remarks: book.remarks.clone(),
             ties: book.pad_ties(),
+            play: book.play.clone(),
             now: book.now,
         }
     }
@@ -197,6 +200,7 @@ impl Step {
         book.go_back(&gone);
         book.kept.retain(|(id, _)| new.contains(id));
         book.arrange();
+        book.play = self.play;
         book.tie_again(self.ties);
     }
 }

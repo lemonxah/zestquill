@@ -24,25 +24,12 @@ impl Book {
     }
 
     fn first_after(&mut self, id: u32, at: usize) -> usize {
-        let mut start = 0;
-        for place in self.range(id) {
-            let piece = &self.pieces[place];
-            if piece.is_out {
-                continue;
-            }
-            let from = start + piece.gap.len();
-            let end = from + piece.text.len();
-            let inside = at.clamp(from, end) - from;
-            if piece.text[..inside].trim().is_empty() {
-                return place;
-            }
-            if !piece.text[inside..].trim().is_empty() {
-                self.halve(place, inside);
-                return place + 1;
-            }
-            start = end;
+        let (place, inside) = self.cut_at(id, at);
+        if inside == 0 {
+            return place;
         }
-        self.range(id).end
+        self.halve(place, inside);
+        place + 1
     }
 
     pub fn split_chapter(&mut self, id: u32, at: usize) -> Option<u32> {

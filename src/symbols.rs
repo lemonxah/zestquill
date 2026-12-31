@@ -95,5 +95,8 @@ pub fn logo() -> Handle {
 }
 
 pub fn find(name: &str) -> Option<Handle> {
-    HANDLES.get(name).cloned()
+    let found = HANDLES.get(name).cloned();
+    let is_known = name.is_empty() || found.is_some();
+    debug_assert!(is_known, "there is no symbol {name}");
+    found
 }

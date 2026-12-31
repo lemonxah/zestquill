@@ -7,6 +7,7 @@ mod line;
 mod minds;
 mod notes;
 mod panel;
+mod place;
 mod seat;
 mod sheets;
 mod slate;
@@ -27,7 +28,7 @@ use iced::widget::operation;
 use iced::widget::text_editor::Action;
 use lengths::Typed;
 use line::Line;
-use quill_book::{Degree, Desk, Mode};
+use quill_book::{Degree, Desk, Mode, Pin};
 use quill_local::{Mind, News, Places, Shelf, States, has_ollama};
 use quill_mate::{Lengths, Slot};
 use seat::Seat;
@@ -38,6 +39,7 @@ pub const EDITED: &str = "play edited";
 pub const TURNS: &str = "play turns";
 pub const FOOT: &str = "play foot";
 pub const HEAD: &str = "play head";
+const HEAD_GAP: f32 = 4.0;
 const LEAST: f32 = 300.0;
 const NEAR: f32 = 24.0;
 const MEASURE: f32 = 50.0;
@@ -56,6 +58,9 @@ pub enum Message {
     Press,
     Start(usize, Action),
     Chapter(u32),
+    Here,
+    End,
+    Lead(bool),
     Edit(u32),
     Edited(Action),
     Keep,
@@ -183,6 +188,7 @@ impl Partner {
     fn next(&mut self, project: &mut Project, settings: &Settings) {
         let mind = self.mind(settings);
         if let Some(seat) = &mut self.seat {
+            seat.play.is_leading = settings.is_leading;
             seat.set_lengths(settings.lengths());
             seat.next(project, &mut self.line, mind);
         }
@@ -271,6 +277,7 @@ impl App {
                 return self.open_popup(Popup::Minds);
             }
             Message::Mode(mode) => self.play_mode(mode),
+            Message::Lead(is_on) => self.settings.is_leading = is_on,
             Message::Mind(mind) => self.settings.mind = Some(mind),
             Message::Get(mind) => {
                 self.partner.refused = self.partner.shelf.get(mind).err();
@@ -477,6 +484,18 @@ impl App {
                 seat.go_to(project, id);
                 is_followed = true;
             }
+            Message::Here => {
+                if let Some(pin) = project.play_here() {
+                    seat.play_at(project, &pin, None);
+                    is_followed = true;
+                }
+            }
+            Message::End => {
+                if let Some(last) = project.book.last_chapter() {
+                    seat.go_to(project, last);
+                    is_followed = true;
+                }
+            }
             Message::Keep => is_out = seat.keep_edit(project),
             Message::TakeOut(id) => is_out = seat.take_out(project, id),
             Message::Again(id) if has_mind => seat.run_again(project, &[id], ""),
@@ -501,6 +520,24 @@ impl App {
         } else {
             Task::none()
         }
+    }
+
+    pub fn play_from(
+        &mut self,
+        pin: Option<&Pin>,
+        pad: Option<u32>,
+        text: &str,
+    ) -> Task<app::Message> {
+        let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
+            return Task::none();
+        };
+        if project.book.way.mode == Mode::Alone {
+            return Task::none();
+        }
+        seat.tab = Tab::Story;
+        seat.play_from(project, pin, pad, text);
+        self.partner.next(project, &self.settings);
+        Task::batch([self.show_play(), to_end()])
     }
 
     pub fn show_chat(&mut self, chat: u32, piece: u32) -> Task<app::Message> {

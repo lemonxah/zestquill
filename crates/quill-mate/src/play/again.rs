@@ -75,6 +75,7 @@ impl Play {
         let mut play = Self::new(before, self.way, chance);
         play.shared.clone_from(&self.shared);
         play.older = vec![piece.text.clone()];
+        (play.ahead, play.is_leading) = (self.ahead_of(id), self.is_leading);
         let wishes = piece.wishes.iter().cloned();
         let wish = Some(wish.to_owned()).filter(|wish| !wish.is_empty());
         play.begin_round(wishes.chain(wish).collect());

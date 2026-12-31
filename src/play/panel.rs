@@ -19,6 +19,9 @@ const START: [(&str, &str); 4] = [
     ("Where and when", "An inn at the ford, rain"),
 ];
 
+const BEFORE: u32 = u32::MAX - 1;
+const NEXT: u32 = u32::MAX - 2;
+
 fn start_id(place: usize) -> Id {
     Id::from(format!("play start {place}"))
 }
@@ -112,7 +115,8 @@ impl App {
         let book = &project.book;
         let is_help = book.way.mode == Mode::Help;
         let has_mind = self.partner.mind(&self.settings).is_some();
-        let own = book.pieces[book.range(book.now)].iter();
+        let here = book.here();
+        let own = here.before.iter();
         let own = own.filter(|piece| !piece.is_out && (!is_help || piece.by == By::Mate));
         let own: Vec<_> = own.collect();
         let from = own.len().saturating_sub(seat.story.many);
@@ -122,6 +126,9 @@ impl App {
         }
         let turns = own[from..].iter();
         rows.extend(turns.map(|piece| (piece.id, self.turn(project, seat, piece, has_mind))));
+        if !here.part.is_empty() {
+            rows.push((BEFORE, self.text_before(here.part)));
+        }
         if seat.is_answering(Desk::Story) {
             rows.push((u32::MAX, self.coming_turn(project, seat)));
         }
@@ -132,6 +139,9 @@ impl App {
             } else {
                 "The turns of this chapter come here. They are the text of the page."
             }));
+        }
+        if book.is_inside() {
+            rows.push((NEXT, self.what_follows(&here.next)));
         }
         self.turn_list(rows)
     }

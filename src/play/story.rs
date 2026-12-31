@@ -4,7 +4,7 @@ use super::slate::TURNS;
 use crate::app::project::Project;
 use quill_book::mark::unmarked;
 use quill_book::pages::Place;
-use quill_book::{Book, Desk, Mode};
+use quill_book::{Book, Desk, Mode, Pin};
 use quill_mate::{Job, is_script};
 
 fn place_of(project: &Project, id: Option<u32>) -> Option<Place> {
@@ -12,7 +12,11 @@ fn place_of(project: &Project, id: Option<u32>) -> Option<Place> {
     let sheet = project.page.pages.order(book.now)?;
     let own = &project.page.pages.sheets[sheet];
     let at = match id {
-        None => own.end(),
+        None => {
+            let own_place = book.play.as_ref().filter(|_| book.is_inside());
+            let at = own_place.and_then(|own| book.spot(&own.pin));
+            at.map_or_else(|| own.end(), |at| own.body() + at)
+        }
         Some(id) => {
             let seams = book.seams(book.now);
             let seam = seams.into_iter().find(|(_, known, _)| *known == id)?;
@@ -36,13 +40,14 @@ impl Seat {
 
     fn write(&mut self, project: &mut Project, words: &str) -> bool {
         let last = Self::base_of(&project.book).1;
-        let is_taken = self.lend(project, |play| play.write(words));
+        let is_taken = self.lend_here(project, |play| play.write(words));
         if !is_taken {
             self.note(Desk::Story);
             return false;
         }
         let new = Self::base_of(&project.book).1;
-        self.sent = new.filter(|_| new != last).map(|id| (id, words.to_owned()));
+        let new = new.filter(|_| new != last);
+        self.sent = new.map(|(id, _)| (id, words.to_owned()));
         true
     }
 
@@ -75,7 +80,7 @@ impl Seat {
         if is_written {
             self.set_draft(project, "");
         } else {
-            self.lend(project, |play| play.go_on(""));
+            self.lend_here(project, |play| play.go_on(""));
         }
         self.begun(project);
         self.note(Desk::Story);
@@ -95,7 +100,7 @@ impl Seat {
             return false;
         }
         if project.book.way.mode == Mode::Help || words.trim().is_empty() {
-            self.lend(project, |play| play.go_on(&words));
+            self.lend_here(project, |play| play.go_on(&words));
         } else if !self.write(project, &words) {
             return false;
         }
@@ -110,7 +115,7 @@ impl Seat {
     pub(super) fn hear_story(&mut self, project: &mut Project, number: u32, whole: &str) {
         let end = place_of(project, None);
         let is_seen = end.is_some_and(|end| project.page.is_in_sight(end));
-        self.lend(project, |play| play.answer(number, whole));
+        self.lend_now(project, |play| play.answer(number, whole));
         if let Some(text) = self.play.take_returned() {
             self.set_draft(project, &text);
             self.sent = None;
@@ -127,7 +132,7 @@ impl Seat {
         let is_telling = self.is_telling(Job::Tell, Desk::Story);
         if is_telling && self.is_answering(Desk::Story) && self.is_unchanged(project) {
             let shown = std::mem::take(&mut self.shown);
-            self.lend(project, |play| play.end_here(&shown));
+            self.lend_here(project, |play| play.end_here(&shown));
             self.play.take_fresh();
         } else {
             self.lend(project, |play| {
@@ -157,7 +162,8 @@ impl Seat {
     pub fn go_to(&mut self, project: &mut Project, chapter: u32) {
         self.play.stop_at(Desk::Story);
         let (now, place) = (project.book.now, project.book.stage.place.clone());
-        if now != chapter && !place.is_empty() {
+        let is_end = project.book.play.is_none();
+        if now != chapter && is_end && !place.is_empty() {
             self.places.insert(now, place);
         }
         let known = self.places.get(&chapter).cloned().unwrap_or_default();
@@ -166,10 +172,60 @@ impl Seat {
                 book.stage.place = known;
             }
         });
+        self.show_place(project);
+    }
+
+    fn show_place(&mut self, project: &mut Project) {
         if let Some(end) = place_of(project, None) {
             project.page.show(end);
         }
         (self.story.many, self.story.is_at_end) = (TURNS, true);
+    }
+
+    pub fn play_at(&mut self, project: &mut Project, pin: &Pin, pad: Option<u32>) -> bool {
+        self.play.stop_at(Desk::Story);
+        let mut is_there = false;
+        project.quietly(|book| is_there = book.play_at(pin, pad));
+        self.show_place(project);
+        is_there
+    }
+
+    pub fn play_from(
+        &mut self,
+        project: &mut Project,
+        pin: Option<&Pin>,
+        pad: Option<u32>,
+        text: &str,
+    ) -> bool {
+        if is_too_long(text) {
+            self.worry(Desk::Story, TOO_LONG);
+            return false;
+        }
+        match pin {
+            Some(pin) => {
+                if !self.play_at(project, pin, pad) {
+                    return false;
+                }
+            }
+            None => {
+                if let Some(last) = project.book.last_chapter() {
+                    self.go_to(project, last);
+                }
+            }
+        }
+        if self.is_start(&project.book) {
+            self.set_draft(project, text);
+            return true;
+        }
+        if !self.write(project, text) {
+            return false;
+        }
+        if let Some(pad) = pad.and_then(|id| project.book.pad_mut(id)) {
+            pad.is_used = true;
+        }
+        self.begun(project);
+        self.note(Desk::Story);
+        true
     }
 
     pub fn edit(&mut self, project: &Project, id: u32) {
@@ -217,7 +273,10 @@ impl Seat {
 
     pub fn take_out(&mut self, project: &mut Project, id: u32) -> bool {
         match self.desk(&project.book) {
-            Desk::Story => self.lend(project, |play| play.take_out(id)),
+            Desk::Story => {
+                let is_last = project.book.last_here() == Some((id, 0));
+                self.lend_book(project, is_last, |play| play.take_out(id))
+            }
             Desk::Chat(chat) => {
                 let mut is_out = false;
                 project.change_leaf(chat, id, |book| is_out = book.take_from_chat(chat, id));

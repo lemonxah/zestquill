@@ -3,6 +3,7 @@ mod export;
 mod lanes;
 mod lasting;
 mod pads;
+mod place;
 mod play;
 mod talk;
 mod windows;

@@ -116,6 +116,7 @@ impl Play {
             is_adult_on: self.book.is_adult,
             lent,
             older: &self.older,
+            ahead: self.ahead(),
             is_cut,
         }
     }

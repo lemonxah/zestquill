@@ -14,6 +14,7 @@ pub struct Turn {
     pub wishes: Vec<String>,
     pub lent: Vec<String>,
     pub nudge: String,
+    pub ahead: String,
 }
 
 fn is_free(card: &Card) -> bool {

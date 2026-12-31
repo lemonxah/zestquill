@@ -96,6 +96,7 @@ pub struct Wanted<'a> {
     pub is_adult_on: bool,
     pub lent: &'a [String],
     pub older: &'a [String],
+    pub ahead: String,
     pub is_cut: bool,
 }
 
@@ -231,7 +232,9 @@ fn is_again(text: &str, wanted: &Wanted) -> bool {
     let pieces = wanted.book.pieces.iter().rev().take(LOOKS_BACK);
     let known: Vec<&str> = pieces.map(|piece| piece.text.as_str()).collect();
     let older = wanted.older.iter().map(String::as_str);
-    let known: Vec<&str> = known.into_iter().chain(older).collect();
+    let known = known.into_iter().chain(older);
+    let known = known.chain(std::iter::once(wanted.ahead.as_str()));
+    let known: Vec<&str> = known.collect();
     let own = sentences(text);
     let runs = runs(text);
     known.into_iter().any(|known| {
@@ -415,6 +418,7 @@ mod tests {
             is_adult_on: false,
             lent: &[],
             older: &[],
+            ahead: String::new(),
             is_cut: false,
         }
     }

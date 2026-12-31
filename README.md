@@ -53,6 +53,7 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - Every pad has a place in the book. It stands at the top of the pad and as a mark at the edge of the page, and a click on the mark opens the pad. "Show" goes to the place, "Move" waits for a click on the new place, "To the end of the book" puts it behind the last chapter.
 - The place stays with its paragraph when other text changes. If the paragraph is deleted, the place goes to the paragraph before it, and the pad says so. The text of the pad stays.
 - "Put into the book" writes the text at the place. The pad keeps its text, is marked as used, and its place moves behind the new text. Ctrl+Z takes it out of the book again.
+- "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
 ## Role play
@@ -64,6 +65,8 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - Your character is never moved by the other side. If an answer does so, it is written again.
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
 - Characters who come in get a card under Characters.
+- The line below the tabs names the place where the role play goes on: the end of a chapter, or before or after a paragraph. The list changes the chapter. The button with the bent arrow goes on at the cursor in the text: before the paragraph if the cursor is in front of its first letter, else after it. The button with the arrow down leads to the end of the book.
+- In the middle of a chapter, turns and answers are put in one after the other, and the text behind them stays as it is. The model is told what is known at this place. With "Lead up to this", which is on at first, it also gets the paragraph behind it, up to 120 words, so that the scene leads there.
 - The buttons at the top of the panel put it on the other side of the page or into a window of its own. The button in that window, or closing it, brings the panel back. On the left side, it stands beside an open card if the window is wide enough. The choice and the size of the window are kept for each book.
 - The model knows the genre, the idea, the storyline, the cards, the relationships, the world and the story lines of the book, as far as they matter for the scene. It is told nothing that stands in later chapters.
 - "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it, and what is already in the book does not change.
@@ -176,6 +179,8 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 - On Wayland, a program cannot place its windows or bring them to the front. Windows come back with their size and not with their place, and F8 only marks the other window in the task bar if the desktop does that.
 - What you write on a card holds for the whole book. A question as of an early chapter gets the whole card, even if a part of it happens later. Events and points of the storyline are only given from their chapter on. If they have no chapter, they are only given at the end of the book.
+- A scene that is put into an earlier chapter does not change the chapters behind it, even if they no longer fit.
+- The place of the role play is not kept when the book is closed. It starts at the end of the chapter again.
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
 - No spell check, no pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.

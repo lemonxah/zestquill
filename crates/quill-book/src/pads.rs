@@ -2,6 +2,7 @@ use crate::book::Book;
 use crate::files::More;
 use crate::pins::Pin;
 use crate::splice::Cut;
+use crate::spot::Spot;
 use crate::words::{cut, short};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -97,6 +98,9 @@ impl Book {
                 pad.is_moved |= pin.carry(old, new, cut);
             }
         }
+        if let Some(spot) = self.play.as_mut().filter(|own| own.pin.chapter == chapter) {
+            spot.pin.carry(old, new, cut);
+        }
     }
 
     pub fn find_pads(&mut self) {
@@ -112,17 +116,29 @@ impl Book {
             }
         }
         self.pads = pads;
+        let spot = self.play.take();
+        let is_known =
+            |own: &Spot| own.pin.chapter == self.now && self.order(self.now) < self.chapters.len();
+        self.play = spot.filter(is_known).map(|mut own| {
+            own.pin.find(&self.text(self.now));
+            own
+        });
     }
 
     pub(crate) fn split_pads(&mut self, id: u32, at: usize, new: u32) {
         let pins = self.pads.iter_mut().filter_map(|pad| pad.pin.as_mut());
+        let pins = pins.chain(self.play.as_mut().map(|own| &mut own.pin));
         for pin in pins.filter(|pin| pin.chapter == id && pin.at >= at) {
             (pin.chapter, pin.at) = (new, pin.at - at);
+        }
+        if self.play.as_ref().is_some_and(|own| own.pin.chapter == new) {
+            self.now = new;
         }
     }
 
     pub(crate) fn join_pads(&mut self, gone: u32, into: u32, long: usize) {
         let pins = self.pads.iter_mut().filter_map(|pad| pad.pin.as_mut());
+        let pins = pins.chain(self.play.as_mut().map(|own| &mut own.pin));
         for pin in pins.filter(|pin| pin.chapter == gone) {
             (pin.chapter, pin.at) = (into, pin.at + long);
         }
@@ -139,6 +155,7 @@ impl Book {
         for pad in self.pads.iter_mut().filter(own) {
             (pad.pin, pad.is_moved) = (pin.clone(), true);
         }
+        self.play = self.play.take().filter(|own| own.pin.chapter != id);
     }
 
     pub(crate) fn pad_ties(&self) -> Vec<Tie> {
@@ -181,6 +198,7 @@ impl Book {
         pads.sort_by_key(|pad| pad.id);
         self.next = self.next.max(old.next);
         self.pads = pads;
+        self.play.clone_from(&old.play);
         self.find_pads();
     }
 }

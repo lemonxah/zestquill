@@ -1,5 +1,5 @@
 use super::seat::{Seat, Tab};
-use super::{HEAD, Message};
+use super::{HEAD, HEAD_GAP, Message};
 use crate::app::project::Project;
 use crate::app::windows::What;
 use crate::app::{self, App};
@@ -11,7 +11,6 @@ use iced::{Center, Fill, border};
 use quill_book::{Chat, Desk, Mode};
 
 const DOT: f32 = 6.0;
-const GAP: f32 = 4.0;
 pub(super) const SIDE: f32 = 10.0;
 const NEW: &str = "New chat";
 
@@ -127,18 +126,6 @@ impl App {
         hinted(style, button, hint, tooltip::Position::Bottom)
     }
 
-    fn story_choice<'a>(&'a self, project: &'a Project, wide: f32) -> Element<'a> {
-        let book = &project.book;
-        let chapters = book.chapters.iter();
-        let chapters = chapters.map(|own| Choice(own.id, book.heading(own.id)));
-        let chapters: Vec<Choice<u32>> = chapters.collect();
-        let now = chapters.iter().find(|own| own.0 == book.now).cloned();
-        let now = now.map(|own| own.fit(self.style, wide));
-        choice(self.style, chapters, now, |own| {
-            app::Message::Play(Message::Chapter(own.0))
-        })
-    }
-
     fn chat_choice<'a>(&'a self, project: &'a Project, seat: &'a Seat, wide: f32) -> Element<'a> {
         let style = self.style;
         let mut chats: Vec<&Chat> = project.book.chats.iter().collect();
@@ -147,7 +134,7 @@ impl App {
         let chats: Vec<Choice<u32>> = chats.map(|chat| Choice(chat.id, title(chat))).collect();
         let now = chats.iter().find(|own| Some(own.0) == seat.chat).cloned();
         let now = now.unwrap_or_else(|| Choice(0, NEW.into()));
-        let now = now.fit(style, wide - GAP - 3.0 * ROW);
+        let now = now.fit(style, wide - HEAD_GAP - 3.0 * ROW);
         let is_open = seat.chat.is_some();
         let tool = |symbol: &str, hint: &'static str, message: Message| {
             let message = is_open.then_some(app::Message::Play(message));
@@ -158,7 +145,7 @@ impl App {
         });
         row![
             container(chats).width(Fill),
-            space().width(GAP),
+            space().width(HEAD_GAP),
             tool("plus", "New side chat", Message::Chat(None)),
             tool("pencil", "Rename", Message::NameChat),
             tool("trash-2", "Delete", Message::RemoveChat),
@@ -187,7 +174,7 @@ impl App {
             tools,
         ];
         let second = match now {
-            Tab::Story => self.story_choice(project, wide - 2.0 * SIDE),
+            Tab::Story => self.place_line(project, wide - 2.0 * SIDE),
             Tab::Talk => self.chat_choice(project, seat, wide - 2.0 * SIDE),
         };
         let second = container(second).center_y((style.size * 1.3 + 12.0).max(32.0).ceil());

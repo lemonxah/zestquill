@@ -10,6 +10,7 @@ use crate::notes::Note;
 use crate::pads::Pad;
 use crate::points::Point;
 use crate::remarks::Remark;
+use crate::spot::{Held, Spot};
 use crate::way::Way;
 use crate::words::{count, cut, is_ended, short};
 use serde::{Deserialize, Serialize};
@@ -137,6 +138,10 @@ pub struct Book {
     pub chats: Vec<Chat>,
     #[serde(skip)]
     pub pieces: Vec<Arc<Piece>>,
+    #[serde(skip)]
+    pub play: Option<Spot>,
+    #[serde(skip)]
+    pub held: Option<Box<Held>>,
     #[serde(skip)]
     pub more: More,
     #[serde(skip)]

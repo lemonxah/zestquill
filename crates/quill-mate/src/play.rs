@@ -2,6 +2,7 @@ mod again;
 mod edit;
 mod hear;
 mod longer;
+mod place;
 mod talk;
 mod work;
 
@@ -88,6 +89,7 @@ pub struct Play {
     pub trouble: Option<Trouble>,
     pub shared: Vec<Shared>,
     pub is_typing: bool,
+    pub is_leading: bool,
     pub used: Vec<Chosen>,
     pub proposals: Vec<Proposal>,
     chance: Chance,
@@ -100,6 +102,7 @@ pub struct Play {
     soon: Option<Work>,
     number: u32,
     older: Vec<String>,
+    ahead: Option<String>,
     fresh: Option<u32>,
     returned: Option<String>,
     change: Change,
@@ -114,6 +117,7 @@ impl Play {
             trouble: None,
             shared: Vec::new(),
             is_typing: false,
+            is_leading: true,
             used: Vec::new(),
             proposals: Vec::new(),
             chance,
@@ -126,6 +130,7 @@ impl Play {
             soon: None,
             number: 0,
             older: Vec::new(),
+            ahead: None,
             fresh: None,
             returned: None,
             change: Change::None,

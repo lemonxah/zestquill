@@ -1,6 +1,7 @@
 use super::{Change, Play, Work, longer};
 use crate::asides::{self, Order};
 use crate::ask::{self, Form, Job, Question};
+use crate::pick::Turn;
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::{LONGER, Style};
 use crate::{known, pick, prompts, recall};
@@ -316,7 +317,11 @@ impl Play {
         let faults: &[_] = if more.is_some() { &[] } else { &round.faults };
         let memory = recall::told(&used);
         let wish = first.wish();
-        let stage = prompts::stage(book, &round.turn, &memory, &wish, faults, &self.older);
+        let turn = Turn {
+            ahead: self.ahead(),
+            ..round.turn.clone()
+        };
+        let stage = prompts::stage(book, &turn, &memory, &wish, faults, &self.older);
         let mut turns = prompts::turns(&book.pieces[known::window(book)..]);
         let last = turns.pop_if(|(side, _)| *side == ask::Side::Asks);
         let mut words = last.map_or(stage.clone(), |(_, text)| format!("{text}\n\n{stage}"));
