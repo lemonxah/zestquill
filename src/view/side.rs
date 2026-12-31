@@ -4,14 +4,15 @@ use crate::app::popup::{Target, line_id};
 use crate::app::project::{Project, Section, labels};
 use crate::app::{App, Line, Message};
 use crate::kit::{
-    Element, SMALL, Style, calm, choice, clipped, fade, input, input_style, label, menu_style,
-    muted, row_button, scroll, small, spot, symbol, symbol_button, wrapped,
+    Element, Named, SMALL, Style, adder, calm, choice, clipped, fade, input, input_style, label,
+    muted, named, row_button, scroll, small, spot, symbol, symbol_button, wrapped,
 };
 use crate::view::list::face;
+use crate::view::times::is_event;
 use iced::advanced::text::highlighter::PlainText;
-use iced::keyboard::key::{Key as Pressed, Named};
+use iced::keyboard::key::{Key as Pressed, Named as Press};
 use iced::widget::text_editor::{self, Binding, KeyPress, TextEditor};
-use iced::widget::{column, container, pick_list, row, space};
+use iced::widget::{column, container, row, space};
 use iced::{Background, Border, Center, Color, Fill, Top};
 use quill_book::{Card, Field, Kind, Note, Shift, State};
 
@@ -29,15 +30,6 @@ const FIELDS: [(Field, &str, &str); 8] = [
         "How this person changes",
     ),
 ];
-
-#[derive(Clone, PartialEq)]
-struct Shown<T>(T, &'static str);
-
-impl<T> std::fmt::Display for Shown<T> {
-    fn fmt(&self, text: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        text.write_str(self.1)
-    }
-}
 
 pub fn field_style(style: Style, status: text_editor::Status, is_bare: bool) -> text_editor::Style {
     let has_focus = matches!(status, text_editor::Status::Focused { .. });
@@ -70,7 +62,7 @@ fn has_focus(press: &KeyPress) -> bool {
 }
 
 fn bound(press: KeyPress) -> Option<Binding<Message>> {
-    if has_focus(&press) && press.key == Pressed::Named(Named::Tab) {
+    if has_focus(&press) && press.key == Pressed::Named(Press::Tab) {
         return Some(Binding::Custom(Message::Next(press.modifiers.shift())));
     }
     Binding::from_key_press(press)
@@ -82,20 +74,20 @@ fn point_command(press: &KeyPress, id: u32, is_empty: bool) -> Option<Command> {
     };
     let keys = press.modifiers;
     Some(match key {
-        Named::Enter => Command::NewPoint(Some(id)),
-        Named::Tab if keys.shift() => Command::ShiftPoint(id, Shift::Out),
-        Named::Tab => Command::ShiftPoint(id, Shift::In),
-        Named::ArrowUp if keys.alt() => Command::ShiftPoint(id, Shift::Up),
-        Named::ArrowDown if keys.alt() => Command::ShiftPoint(id, Shift::Down),
-        Named::ArrowUp if keys.is_empty() => Command::Beside(id, true),
-        Named::ArrowDown if keys.is_empty() => Command::Beside(id, false),
-        Named::Backspace if is_empty => Command::RemovePoint(id),
+        Press::Enter => Command::NewPoint(Some(id)),
+        Press::Tab if keys.shift() => Command::ShiftPoint(id, Shift::Out),
+        Press::Tab => Command::ShiftPoint(id, Shift::In),
+        Press::ArrowUp if keys.alt() => Command::ShiftPoint(id, Shift::Up),
+        Press::ArrowDown if keys.alt() => Command::ShiftPoint(id, Shift::Down),
+        Press::ArrowUp if keys.is_empty() => Command::Beside(id, true),
+        Press::ArrowDown if keys.is_empty() => Command::Beside(id, false),
+        Press::Backspace if is_empty => Command::RemovePoint(id),
         _ => return None,
     })
 }
 
 impl App {
-    fn editor<'a>(
+    pub(super) fn editor<'a>(
         &'a self,
         project: &'a Project,
         key: &Key,
@@ -128,7 +120,7 @@ impl App {
         }
     }
 
-    pub(super) fn field<'a>(
+    pub(crate) fn field<'a>(
         &'a self,
         project: &'a Project,
         key: Key,
@@ -179,11 +171,15 @@ impl App {
                 own.map(|card| self.card(project, card))
             }
             Chosen::Note(id) => note(&project.book, *id).map(|note| self.note(project, note)),
+            Chosen::Point(id) => {
+                let own = project.book.point(*id);
+                own.map(|point| self.point_details(project, point))
+            }
         };
         content.unwrap_or_else(|| space().into())
     }
 
-    fn side_head<'a>(&'a self, title: Element<'a>, target: Target) -> Element<'a> {
+    pub(super) fn side_head<'a>(&'a self, title: Element<'a>, target: Target) -> Element<'a> {
         let style = self.style;
         let dots = container(symbol("ellipsis", 18.0, style.text))
             .center_x(28)
@@ -231,6 +227,7 @@ impl App {
         parts = parts
             .push(self.relations(project, card))
             .push(self.field(project, Key::Page, "Free page", "Everything else"))
+            .push(self.links(project))
             .push(self.places(project));
         let head = self.side_head(title.into(), Target::Card(card.name.clone()));
         let body = scroll(style, parts.padding([0, 14])).height(Fill);
@@ -256,41 +253,23 @@ impl App {
             other.name != card.name && !known.any(|own| own.to == other.name)
         };
         let others = project.book.stage.cast.iter().filter(is_free);
-        let others: Vec<String> = others.map(|other| other.name.clone()).collect();
-        if others.is_empty() {
-            return parts.into();
-        }
-        let add = pick_list(others, None::<String>, Message::Relate)
-            .placeholder("Add a relation to \u{2026}")
-            .width(Fill)
-            .text_size(style.size)
-            .padding([6, 10])
-            .style(move |_, _| pick_list::Style {
-                text_color: style.text,
-                placeholder_color: style.muted,
-                handle_color: style.muted,
-                background: Background::Color(Color::TRANSPARENT),
-                border: Border {
-                    color: style.border,
-                    width: 1.0,
-                    radius: style.radius.into(),
-                },
-            })
-            .menu_style(move |_| menu_style(style));
+        let others = others.map(|other| named(other.name.clone(), other.name.as_str()));
+        let hint = "Add a relation to \u{2026}";
+        let add = adder(style, hint, others.collect(), Message::Relate);
         parts.push(add).into()
     }
 
     fn places<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let style = self.style;
         let mut parts = column![small(style, "In the text")].spacing(1);
-        if project.places.is_empty() {
+        if project.around.places.is_empty() {
             parts = parts.push(muted(style, "Not named yet"));
         }
-        for (chapter, count, place) in &project.places {
-            let count = muted(style, format!("{count}\u{d7}")).size(style.size * SMALL);
-            let name = clipped(label(style, project.book.heading(*chapter)));
+        for own in &project.around.places {
+            let count = muted(style, format!("{}\u{d7}", own.count)).size(style.size * SMALL);
+            let name = clipped(label(style, project.book.heading(own.chapter)));
             let content = row![name, count].align_y(Center);
-            let go = Message::Do(Command::GoTo(*place));
+            let go = Message::Do(Command::GoTo(own.first));
             parts = parts.push(row_button(style, content, false, go));
         }
         parts.push(space().height(20)).into()
@@ -299,11 +278,9 @@ impl App {
     fn note<'a>(&'a self, project: &'a Project, own: &'a Note) -> Element<'a> {
         let style = self.style;
         let kinds = Section::of(own.kind).kinds().iter();
-        let kinds: Vec<Shown<Kind>> = kinds.map(|kind| Shown(*kind, kind.name())).collect();
+        let kinds: Vec<Named<Kind>> = kinds.map(|kind| named(*kind, kind.name())).collect();
         let kind = kinds.iter().find(|kind| kind.0 == own.kind).cloned();
-        let title = choice(style, kinds, kind, |kind: Shown<Kind>| {
-            Message::Kind(kind.0)
-        });
+        let title = choice(style, kinds, kind, |kind| Message::Kind(kind.0));
         let hint = "What matters most, in a few sentences";
         let mut parts = column![
             self.field(project, Key::Name, "Name", ""),
@@ -311,16 +288,22 @@ impl App {
         ]
         .spacing(12);
         if own.kind.is_line() || own.kind == Kind::Promise {
-            let states = State::ALL.map(|state| Shown(state, state.name())).to_vec();
+            let states = State::ALL.map(|state| named(state, state.name())).to_vec();
             let state = states.iter().find(|state| state.0 == own.state).cloned();
-            let pick = choice(style, states, state, |state: Shown<State>| {
-                Message::State(state.0)
-            });
+            let pick = choice(style, states, state, |state| Message::State(state.0));
             parts = parts.push(column![small(style, "State"), pick].spacing(4));
         }
-        if matches!(own.kind, Kind::Event | Kind::Minor | Kind::History) {
+        let id = own.id;
+        if is_event(own) {
             let hint = "A date, a year, or \u{201c}before the war\u{201d}";
-            parts = parts.push(self.field(project, Key::When, "When", hint));
+            let to = move |chapter| Command::NoteChapter(id, chapter);
+            parts = parts
+                .push(self.field(project, Key::When, "When", hint))
+                .push(self.chapter_choice(project, "Comes up in", own.chapter, to));
+        }
+        if is_event(own) || own.kind == Kind::Promise {
+            let to = move |name, is_in| Command::Knows(id, name, is_in);
+            parts = parts.push(self.people(project, "Who knows it", &own.knows, to));
         }
         for name in labels(own) {
             let title = wrapped(style, name.clone())
@@ -331,6 +314,7 @@ impl App {
         }
         parts = parts
             .push(self.field(project, Key::Page, "Free page", "Everything else"))
+            .push(self.links(project))
             .push(self.places(project));
         let head = self.side_head(title, Target::Note(own.id));
         let body = scroll(style, parts.padding([4, 14])).height(Fill);

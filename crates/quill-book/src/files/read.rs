@@ -1,6 +1,6 @@
 use super::disk::{self, trouble};
-use super::form::{parts, value};
-use super::lay::{Head, Rest, Told, folder};
+use super::form::{More, loosely, parts, value};
+use super::lay::{EXPORT, Head, Rest, Row, Told, folder};
 use super::{ENDING, FORMAT, Files, Trouble, tree};
 use crate::book::{Book, By, Piece};
 use crate::cast::Card;
@@ -8,8 +8,8 @@ use crate::chapters::Chapter;
 use crate::chats::Chat;
 use crate::idea::Thought;
 use crate::notes::{Kind, Note};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -32,6 +32,14 @@ const READ: [&str; 9] = [
 pub struct Damage {
     pub path: String,
     pub what: String,
+    pub is_kept: bool,
+}
+
+struct Leaf<T> {
+    head: T,
+    more: More,
+    body: String,
+    has_head: bool,
 }
 
 #[derive(Debug, Default)]
@@ -41,14 +49,14 @@ pub struct Built {
     pub changed: Vec<(u32, String)>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Own {
     id: u32,
     title: String,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ChatHead {
     id: u32,
@@ -100,6 +108,7 @@ pub fn gather(root: &Path) -> Result<(Files, Vec<Damage>), Trouble> {
                 Err(error) => damages.push(Damage {
                     path: own,
                     what: error.to_string(),
+                    is_kept: false,
                 }),
             }
         }
@@ -130,6 +139,20 @@ impl Reader<'_> {
         self.damages.push(Damage {
             path: path.to_owned(),
             what: what.into(),
+            is_kept: false,
+        });
+    }
+
+    fn strange(&mut self, path: &str, more: &More) {
+        let names = more.names();
+        if names.is_empty() {
+            return;
+        }
+        let names = names.join(", ");
+        self.damages.push(Damage {
+            path: path.to_owned(),
+            what: format!("this version does not know what is in {names}, it stays as it is"),
+            is_kept: true,
         });
     }
 
@@ -159,13 +182,29 @@ impl Reader<'_> {
         }
     }
 
-    fn page<T: DeserializeOwned + Default>(&mut self, path: &str) -> Option<(T, String, bool)> {
+    fn page<T>(&mut self, path: &str) -> Option<Leaf<T>>
+    where
+        T: Serialize + DeserializeOwned + Default,
+    {
         let text = self.text(path)?;
         let (head, body) = parts(&text);
-        match head.map(|head| head.and_then(value)) {
-            None => Some((T::default(), body, false)),
-            Some(Ok(head)) => Some((head, body, true)),
-            Some(Err(error)) => {
+        let leaf = |head: T, more: More, has_head: bool| {
+            Some(Leaf {
+                head,
+                more,
+                body,
+                has_head,
+            })
+        };
+        let Some(head) = head else {
+            return leaf(T::default(), More::default(), false);
+        };
+        match head.and_then(|all| loosely::<T>(&all)) {
+            Ok((head, more)) => {
+                self.strange(path, &more);
+                leaf(head, more, true)
+            }
+            Err(error) => {
                 self.hurt(path, error);
                 None
             }
@@ -189,51 +228,61 @@ fn stem(path: &str) -> String {
 }
 
 struct Texts {
-    found: BTreeMap<String, (Own, String)>,
+    found: BTreeMap<String, Leaf<Own>>,
 }
 
 impl Texts {
     fn of(reader: &mut Reader) -> Self {
         let mut found = BTreeMap::new();
         for path in reader.paths("chapters") {
-            if let Some((own, body, _)) = reader.page::<Own>(&path) {
-                found.insert(path, (own, body));
+            if let Some(own) = reader.page::<Own>(&path) {
+                found.insert(path, own);
             }
         }
         Self { found }
     }
 
-    fn take(&mut self, file: &str, id: u32) -> Option<(Own, String)> {
+    fn take(&mut self, file: &str, id: u32) -> Option<Leaf<Own>> {
         let listed = format!("chapters/{file}");
         if let Some(own) = self.found.remove(&listed) {
             return Some(own);
         }
         let mut paths = self.found.iter();
         let path = paths
-            .find(|(_, (own, _))| own.id == id)
+            .find(|(_, own)| own.head.id == id)
             .map(|(path, _)| path.clone())?;
         self.found.remove(&path)
     }
 }
 
-fn chapters(reader: &mut Reader, head: &Head, built: &mut Built) {
+fn listed(all: &Table) -> BTreeMap<u32, More> {
+    let rows = all.get("chapters").and_then(toml::Value::as_array);
+    let rows = rows.into_iter().flatten().filter_map(|row| row.as_table());
+    let rows = rows.filter_map(|row| loosely::<Row>(row).ok());
+    rows.map(|(row, more)| (row.id, more)).collect()
+}
+
+fn chapters(reader: &mut Reader, head: &Head, rows_more: &BTreeMap<u32, More>, built: &mut Built) {
     let mut texts = Texts::of(reader);
     let mut rows: Vec<(Chapter, Option<String>)> = Vec::new();
     for row in &head.chapters {
         let own = texts.take(&row.file, row.id);
-        let title = own.as_ref().map_or("", |(own, _)| &own.title);
+        let title = own.as_ref().map_or("", |own| &own.head.title);
         let title = if title.is_empty() { &row.title } else { title };
         let chapter = Chapter {
             title: title.to_owned(),
             is_plain: row.is_plain,
             is_out: row.is_out,
             is_proposed: row.is_proposed,
+            listed: rows_more.get(&row.id).cloned().unwrap_or_default(),
+            more: own.as_ref().map(|own| own.more.clone()).unwrap_or_default(),
             ..Chapter::new(row.id, "")
         };
-        rows.push((chapter, own.map(|(_, body)| body)));
+        rows.push((chapter, own.map(|own| own.body)));
     }
     let mut ids: BTreeSet<u32> = head.chapters.iter().map(|row| row.id).collect();
-    for (path, (own, body)) in texts.found {
+    for (path, leaf) in texts.found {
+        let own = leaf.head;
         let mut id = own.id;
         while id == 0 || ids.contains(&id) {
             id = built.book.next_id();
@@ -246,9 +295,10 @@ fn chapters(reader: &mut Reader, head: &Head, built: &mut Built) {
         };
         let chapter = Chapter {
             title,
+            more: leaf.more,
             ..Chapter::new(id, "")
         };
-        rows.push((chapter, Some(body)));
+        rows.push((chapter, Some(leaf.body)));
     }
     for (chapter, body) in rows {
         put_chapter(reader, built, chapter, body);
@@ -263,6 +313,7 @@ fn put_chapter(reader: &mut Reader, built: &mut Built, chapter: Chapter, body: O
     built.book.chapters.push(Chapter {
         sums: told.sums,
         tail: told.tail,
+        told: told.more,
         ..chapter
     });
     let is_known = !told.pieces.is_empty();
@@ -302,13 +353,14 @@ fn put_chapter(reader: &mut Reader, built: &mut Built, chapter: Chapter, body: O
 fn cards(reader: &mut Reader, order: &[String], book: &mut Book) {
     let mut cards: Vec<Card> = Vec::new();
     for path in reader.paths("characters") {
-        let Some((mut card, body, has_head)) = reader.page::<Card>(&path) else {
+        let Some(leaf) = reader.page::<Card>(&path) else {
             continue;
         };
-        if !has_head || card.name.is_empty() {
+        let mut card = leaf.head;
+        if !leaf.has_head || card.name.is_empty() {
             card.name = stem(&path);
         }
-        card.page = body;
+        (card.page, card.more) = (leaf.body, leaf.more);
         let (first, mut count) = (card.name.clone(), 2);
         while cards.iter().any(|own| own.name == card.name) {
             card.name = format!("{first} {count}");
@@ -340,17 +392,18 @@ fn notes(reader: &mut Reader, order: &[u32], book: &mut Book) {
         if path == "notes/ideas.md" {
             continue;
         }
-        let Some((mut note, body, has_head)) = reader.page::<Note>(&path) else {
+        let Some(leaf) = reader.page::<Note>(&path) else {
             continue;
         };
-        if folder(note.kind) != own || !has_head {
+        let mut note = leaf.head;
+        if folder(note.kind) != own || !leaf.has_head {
             note.kind = first_kind(own);
         }
-        note.is_own |= !has_head;
+        note.is_own |= !leaf.has_head;
         if note.is_empty() {
             note.name = stem(&path);
         }
-        note.page = body;
+        (note.page, note.more) = (leaf.body, leaf.more);
         if !seen.insert(note.id) {
             note.id = 0;
         }
@@ -404,10 +457,11 @@ fn chat_pieces(body: &str) -> Vec<Piece> {
 
 fn chats(reader: &mut Reader, book: &mut Book) {
     for path in reader.paths("chats") {
-        let Some((head, body, _)) = reader.page::<ChatHead>(&path) else {
+        let Some(leaf) = reader.page::<ChatHead>(&path) else {
             continue;
         };
-        let mut pieces = chat_pieces(&body);
+        let head = leaf.head;
+        let mut pieces = chat_pieces(&leaf.body);
         let extras = head
             .pieces
             .into_iter()
@@ -435,14 +489,16 @@ fn chats(reader: &mut Reader, book: &mut Book) {
             draft: head.draft,
             changed: head.changed,
             pieces: pieces.into_iter().map(Arc::new).collect(),
+            more: leaf.more,
         });
     }
     book.chats.sort_by_key(|chat| chat.id);
 }
 
 fn small(reader: &mut Reader, book: &mut Book) {
-    if let Some((idea, _, true)) = reader.page("idea.md") {
-        book.idea = idea;
+    if let Some(leaf) = reader.page("idea.md").filter(|leaf| leaf.has_head) {
+        book.idea = leaf.head;
+        book.idea.more = leaf.more;
     }
     if let Some(text) = reader.text("outline.md") {
         book.points = tree::read(&text);
@@ -452,10 +508,12 @@ fn small(reader: &mut Reader, book: &mut Book) {
         let thoughts = points.map(|point| Thought {
             id: point.id,
             text: point.text,
+            more: point.more,
         });
         book.thoughts = thoughts.collect();
     }
     book.remarks = reader.json("notes/remarks.json").unwrap_or_default();
+    book.export = reader.json(EXPORT).unwrap_or_default();
     for path in reader.paths("genres") {
         let own = path.trim_start_matches("genres/").trim_end_matches(".md");
         let names = crate::genre::GUIDES.iter().map(|(name, _)| *name);
@@ -485,11 +543,28 @@ fn fill(book: &mut Book, head: Head, rest: Rest, name: &str) {
     (book.writers, book.voices, book.matter) = (head.writers, head.voices, head.matter);
     (book.way, book.stage.place) = (head.way, rest.place);
     (book.draft, book.refused) = (rest.draft, rest.refused);
-    (book.used, book.kept) = (rest.used, rest.kept);
+    (book.used, book.kept, book.state) = (rest.used, rest.kept, rest.more);
     for thought in &mut book.thoughts {
         if thought.id == 0 {
             book.next += 1;
             thought.id = book.next;
+        }
+    }
+}
+
+fn head(reader: &mut Reader, name: &str) -> (Head, More, BTreeMap<u32, More>) {
+    let text = reader.text(name).unwrap_or_default();
+    let all = text
+        .parse::<Table>()
+        .map_err(|error| error.message().to_owned());
+    match all.and_then(|all| loosely::<Head>(&all).map(|own| (all, own))) {
+        Ok((all, (head, more))) => {
+            reader.strange(name, &more);
+            (head, more, listed(&all))
+        }
+        Err(error) => {
+            reader.hurt(name, error);
+            <_>::default()
         }
     }
 }
@@ -499,14 +574,7 @@ pub fn built(files: &Files, name: &str) -> Result<Built, Trouble> {
         files,
         damages: Vec::new(),
     };
-    let head = match reader.text(name).map(|text| toml::from_str::<Head>(&text)) {
-        Some(Ok(head)) => head,
-        Some(Err(error)) => {
-            reader.hurt(name, error.message());
-            Head::default()
-        }
-        None => Head::default(),
-    };
+    let (head, more, rows) = head(&mut reader, name);
     if head.format > FORMAT {
         return Err(Trouble::Newer);
     }
@@ -520,7 +588,8 @@ pub fn built(files: &Files, name: &str) -> Result<Built, Trouble> {
     cards(&mut reader, &std::mem::take(&mut rest.cast), book);
     notes(&mut reader, &std::mem::take(&mut rest.notes), book);
     chats(&mut reader, book);
-    chapters(&mut reader, &head, &mut built);
+    chapters(&mut reader, &head, &rows, &mut built);
+    built.book.more = more;
     fill(&mut built.book, head, rest, name);
     built.book = std::mem::take(&mut built.book).checked();
     built.damages = reader.damages;
@@ -535,7 +604,7 @@ pub fn read_folder(root: &Path) -> Result<(Files, Built, Option<String>), Troubl
         return Err(Trouble::NotOurs(root.to_owned()));
     }
     let mut built = built(&files, name.as_deref().unwrap_or(""))?;
-    let is_hurt = |damage: &Damage| Some(&damage.path) == name.as_ref();
+    let is_hurt = |damage: &Damage| !damage.is_kept && Some(&damage.path) == name.as_ref();
     if files.len() < 2 && built.damages.iter().any(is_hurt) {
         return Err(Trouble::NotOurs(root.to_owned()));
     }

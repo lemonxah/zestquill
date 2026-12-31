@@ -68,13 +68,18 @@ pub fn blocks(text: &str) -> Vec<Block> {
 }
 
 impl Book {
+    pub fn numbers(&self) -> Vec<Option<u32>> {
+        let mut count = 0;
+        let chapters = self.chapters.iter().map(|chapter| {
+            let is_counted = !chapter.is_plain && !chapter.is_out;
+            count += u32::from(is_counted);
+            is_counted.then_some(count)
+        });
+        chapters.collect()
+    }
+
     pub fn number(&self, id: u32) -> Option<u32> {
-        let place = self.order(id);
-        let is_plain = self.chapters.get(place)?.is_plain;
-        let before = self.chapters[..place]
-            .iter()
-            .filter(|chapter| !chapter.is_plain);
-        (!is_plain).then(|| before.count() as u32 + 1)
+        self.numbers().get(self.order(id)).copied().flatten()
     }
 
     pub fn manuscript(&self, folder: Option<&Path>) -> Manuscript {
@@ -123,6 +128,9 @@ mod tests {
         let second = book.new_chapter("The Inn");
         let third = book.new_chapter("Scraps");
         book.chapter_mut(third).unwrap().is_out = true;
+        let fourth = book.new_chapter("The Ford");
+        assert_eq!(book.numbers(), [None, Some(1), None, Some(2)]);
+        book.remove_chapter(fourth);
         book.matter.cover = "cover.png".into();
         book.matter.dedication = "For *you*".into();
         let made = book.manuscript(Some(Path::new("/x")));

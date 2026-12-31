@@ -360,7 +360,9 @@ impl<Message> View<'_, Message> {
             };
             renderer.fill_text(label, centre, self.paint.faint, bounds);
         };
-        write(format!("Chapter {}", seen.sheet + 1), size, centre);
+        if let Some(head) = self.page.heads.get(seen.sheet) {
+            write(head.clone(), size, centre);
+        }
         if self.page.pages.sheets[seen.sheet].title().is_empty() {
             let below = Point::new(centre.x, bounds.y + seen.top);
             write("Title".into(), flow.face.title, below);

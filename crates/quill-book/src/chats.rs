@@ -1,4 +1,5 @@
 use crate::book::{Book, By, Piece};
+use crate::files::More;
 use crate::words::{cut, short};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -17,6 +18,8 @@ pub struct Chat {
     pub draft: String,
     pub changed: u64,
     pub pieces: Vec<Arc<Piece>>,
+    #[serde(skip)]
+    pub more: More,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -30,7 +30,7 @@ struct Made {
     notes: Vec<Note>,
 }
 
-fn cover(book: &Manuscript, notes: &mut Vec<Note>) -> Result<Option<Cover>, Fault> {
+pub fn cover(book: &Manuscript, notes: &mut Vec<Note>) -> Result<Option<Cover>, Fault> {
     let cover = book.front.cover.as_deref().map(Cover::read).transpose()?;
     if let Some(cover) = cover.as_ref().filter(|cover| cover.is_small()) {
         notes.push(Note::SmallCover(cover.wide, cover.high));

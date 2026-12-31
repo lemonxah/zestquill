@@ -163,7 +163,8 @@ impl App {
 
     pub fn is_play_open(&self) -> bool {
         let mode = self.project.as_ref().map(|project| project.book.way.mode);
-        self.settings.is_play && mode.is_some_and(|mode| mode != Mode::Alone)
+        let is_wanted = self.settings.is_play && !self.is_press_open();
+        is_wanted && mode.is_some_and(|mode| mode != Mode::Alone)
     }
 
     pub fn play(&mut self, message: Message) -> Task<app::Message> {

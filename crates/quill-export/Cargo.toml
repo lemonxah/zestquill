@@ -13,16 +13,17 @@ workspace = true
 comemo = "0.5"
 fontdb = "0.23"
 quill-book.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 ttf-parser = "0.25"
 typst = "0.15.1"
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
+typst-render = "0.15.1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 proptest = "1.12.0"
 pulldown-cmark = "0.13.6"
 roxmltree = "0.21.3"
-serde.workspace = true
 tempfile.workspace = true

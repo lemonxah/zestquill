@@ -1,4 +1,4 @@
-use super::form::{page, slug, table, whole};
+use super::form::{Loose, full, page, slug, table, whole};
 use super::{FORMAT, Files, tree};
 use crate::book::{Book, Piece, Voices, Writers};
 use crate::cast::Stage;
@@ -15,6 +15,8 @@ use std::sync::Arc;
 use toml::{Table, Value};
 
 const LAST: usize = 160;
+
+pub const EXPORT: &str = "export.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -63,6 +65,8 @@ pub struct Told {
     pub pieces: Vec<Arc<Piece>>,
     pub sums: Vec<Sum>,
     pub tail: String,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -76,6 +80,8 @@ pub struct Rest {
     pub refused: Vec<String>,
     pub used: Vec<usize>,
     pub kept: Vec<(u32, Stage)>,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 pub fn folder(kind: Kind) -> &'static str {
@@ -147,7 +153,7 @@ pub fn chat(chat: &Chat) -> String {
     if !extra.is_empty() {
         head.insert("pieces".into(), Value::Array(extra));
     }
-    whole(&head, body.trim_end())
+    whole(&chat.more.join(head, &Table::new()), body.trim_end())
 }
 
 pub fn head(book: &Book) -> Head {
@@ -195,12 +201,16 @@ fn chapters(book: &Book, files: &mut Files) -> Vec<Row> {
         let mut own = Table::new();
         own.insert("id".into(), Value::from(i64::from(chapter.id)));
         own.insert("title".into(), Value::from(chapter.title.as_str()));
-        let text = whole(&own, &book.text(chapter.id));
+        let text = whole(
+            &chapter.more.join(own, &Table::new()),
+            &book.text(chapter.id),
+        );
         files.insert(format!("chapters/{file}"), text.into_bytes());
         let told = Told {
             pieces: book.pieces[book.range(chapter.id)].to_vec(),
             sums: chapter.sums.clone(),
             tail: chapter.tail.clone(),
+            more: chapter.told.clone(),
         };
         files.insert(format!("chats/chapter-{}.json", chapter.id), json(&told));
         rows.push(Row {
@@ -215,16 +225,45 @@ fn chapters(book: &Book, files: &mut Files) -> Vec<Row> {
     rows
 }
 
+fn head_text(book: &Book, head: &Head) -> String {
+    let is_plain = book.more.is_empty() && book.chapters.iter().all(|own| own.listed.is_empty());
+    let text = if is_plain {
+        toml::to_string_pretty(head)
+    } else {
+        toml::to_string_pretty(&listed(book, head))
+    };
+    text.unwrap_or_default()
+}
+
+fn listed(book: &Book, head: &Head) -> Table {
+    let mut whole = book.more.join(full(head), &full(&Head::default()));
+    if let Some(Value::Array(rows)) = whole.get_mut("chapters") {
+        let first = full(&Row::default());
+        for (row, chapter) in rows.iter_mut().zip(&book.chapters) {
+            if let Value::Table(own) = row {
+                *own = chapter.listed.join(std::mem::take(own), &first);
+            }
+        }
+    }
+    whole
+}
+
 pub fn render(book: &Book, name: &str) -> Files {
     let mut files = Files::new();
     let head = Head {
         chapters: chapters(book, &mut files),
         ..head(book)
     };
-    let text = toml::to_string_pretty(&head).unwrap_or_default();
+    let text = head_text(book, &head);
     files.insert(name.to_owned(), text.into_bytes());
     if !book.idea.is_empty() {
-        files.insert("idea.md".into(), page(&book.idea, "").into_bytes());
+        files.insert(
+            "idea.md".into(),
+            page(&book.idea, &book.idea.more, "").into_bytes(),
+        );
+    }
+    if !book.export.is_empty() {
+        files.insert(EXPORT.into(), json(&book.export));
     }
     if !book.points.is_empty() {
         files.insert(
@@ -234,7 +273,10 @@ pub fn render(book: &Book, name: &str) -> Files {
     }
     if !book.thoughts.is_empty() {
         let thoughts = book.thoughts.iter();
-        let lines = thoughts.map(|own| format!("- {} {{#{}}}\n", own.text.trim(), own.id));
+        let lines = thoughts.map(|own| {
+            let more: String = own.more.iter().map(|word| format!(" {word}")).collect();
+            format!("- {} {{#{}{more}}}\n", own.text.trim(), own.id)
+        });
         files.insert(
             "notes/ideas.md".into(),
             lines.collect::<String>().into_bytes(),
@@ -251,7 +293,7 @@ pub fn render(book: &Book, name: &str) -> Files {
     }
     for card in &book.stage.cast {
         let path = free(&files, "characters", &card.name, "nobody");
-        files.insert(path, page(card, &card.page).into_bytes());
+        files.insert(path, page(card, &card.more, &card.page).into_bytes());
     }
     for note in &book.notes {
         let name = if note.name.is_empty() {
@@ -265,7 +307,7 @@ pub fn render(book: &Book, name: &str) -> Files {
             &name,
             &format!("note-{}", note.id),
         );
-        files.insert(path, page(note, &note.page).into_bytes());
+        files.insert(path, page(note, &note.more, &note.page).into_bytes());
     }
     for own in &book.chats {
         let path = format!("chats/{:03}-{}.md", own.id, slug(&own.title));
@@ -285,6 +327,7 @@ pub fn render(book: &Book, name: &str) -> Files {
         refused: book.refused.clone(),
         used: book.used.clone(),
         kept: book.kept.clone(),
+        more: book.state.clone(),
     };
     files.insert("chats/state.json".into(), json(&rest));
     files

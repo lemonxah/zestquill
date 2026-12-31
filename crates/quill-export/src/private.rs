@@ -126,6 +126,7 @@ fn book(words: &mut Words) -> Book {
     book.thoughts = vec![Thought {
         id: 30,
         text: words.next(),
+        ..Thought::default()
     }];
     let point = |words: &mut Words, points: Vec<Point>| Point {
         text: words.next(),

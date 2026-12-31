@@ -1,4 +1,5 @@
 use crate::book::Book;
+use crate::files::More;
 use crate::words::{cut, short};
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,8 @@ pub struct Idea {
     pub end: String,
     pub about: String,
     pub tone: String,
+    #[serde(skip)]
+    pub more: More,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,6 +34,7 @@ pub enum Part {
 pub struct Thought {
     pub id: u32,
     pub text: String,
+    pub more: Vec<String>,
 }
 
 impl Part {
@@ -104,7 +108,12 @@ impl Book {
             return None;
         }
         let id = self.next_id();
-        self.thoughts.insert(0, Thought { id, text });
+        let thought = Thought {
+            id,
+            text,
+            ..Thought::default()
+        };
+        self.thoughts.insert(0, thought);
         Some(id)
     }
 

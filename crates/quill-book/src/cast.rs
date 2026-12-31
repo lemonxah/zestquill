@@ -1,3 +1,4 @@
+use crate::files::{Loose, More};
 use crate::words::{cut, has_words, plain, short};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,8 @@ pub struct Tone {
 pub struct Relation {
     pub to: String,
     pub text: String,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +83,8 @@ pub struct Card {
     pub is_kept: bool,
     #[serde(skip)]
     pub page: String,
+    #[serde(skip)]
+    pub more: More,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

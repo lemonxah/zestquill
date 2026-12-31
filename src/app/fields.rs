@@ -1,6 +1,7 @@
 use iced::widget::Id;
 use iced::widget::text_editor::{Action, Content, Edit};
 use quill_book::{Book, Card, Field, Note, Part};
+use quill_export::Choice;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,6 +18,22 @@ pub enum Key {
     Idea(Part),
     Point(u32),
     Thought(u32),
+    Leaf(Leaf),
+    Contact,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Leaf {
+    Subtitle,
+    Author,
+    Series,
+    Publisher,
+    Year,
+    Isbn,
+    Copyright,
+    Dedication,
+    Epigraph,
+    About,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,6 +42,7 @@ pub enum Chosen {
     Nothing,
     Card(String),
     Note(u32),
+    Point(u32),
 }
 
 struct Row {
@@ -37,12 +55,66 @@ pub struct Fields {
     rows: HashMap<Key, Row>,
 }
 
+impl Leaf {
+    pub const ALL: [Self; 10] = [
+        Self::Subtitle,
+        Self::Author,
+        Self::Series,
+        Self::Publisher,
+        Self::Year,
+        Self::Isbn,
+        Self::Copyright,
+        Self::Dedication,
+        Self::Epigraph,
+        Self::About,
+    ];
+
+    fn is_line(self) -> bool {
+        !matches!(
+            self,
+            Self::Copyright | Self::Dedication | Self::Epigraph | Self::About
+        )
+    }
+
+    fn text(self, book: &mut Book) -> &mut String {
+        match self {
+            Self::Subtitle => &mut book.subtitle,
+            Self::Author => &mut book.author,
+            Self::Series => &mut book.matter.series,
+            Self::Publisher => &mut book.matter.publisher,
+            Self::Year => &mut book.matter.year,
+            Self::Isbn => &mut book.matter.isbn,
+            Self::Copyright => &mut book.matter.copyright,
+            Self::Dedication => &mut book.matter.dedication,
+            Self::Epigraph => &mut book.matter.epigraph,
+            Self::About => &mut book.matter.about,
+        }
+    }
+
+    fn known(self, book: &Book) -> &str {
+        match self {
+            Self::Subtitle => &book.subtitle,
+            Self::Author => &book.author,
+            Self::Series => &book.matter.series,
+            Self::Publisher => &book.matter.publisher,
+            Self::Year => &book.matter.year,
+            Self::Isbn => &book.matter.isbn,
+            Self::Copyright => &book.matter.copyright,
+            Self::Dedication => &book.matter.dedication,
+            Self::Epigraph => &book.matter.epigraph,
+            Self::About => &book.matter.about,
+        }
+    }
+}
+
 impl Key {
     pub fn is_line(&self) -> bool {
-        matches!(
-            self,
-            Self::Name | Self::Others | Self::When | Self::Point(_) | Self::Thought(_)
-        ) || *self == Self::Card(Field::Age)
+        match self {
+            Self::Name | Self::Others | Self::When | Self::Point(_) | Self::Thought(_) => true,
+            Self::Card(field) => *field == Field::Age,
+            Self::Leaf(leaf) => leaf.is_line(),
+            _ => false,
+        }
     }
 
     pub fn is_text(&self) -> bool {
@@ -103,8 +175,10 @@ pub fn read(book: &Book, chosen: &Chosen, key: &Key) -> Option<String> {
             let thought = book.thoughts.iter().find(|thought| thought.id == *id);
             thought.map(|thought| thought.text.clone())
         }
+        Key::Leaf(leaf) => Some(leaf.known(book).to_owned()),
+        Key::Contact => Some(Choice::read(&book.export).contact),
         key => match chosen {
-            Chosen::Nothing => None,
+            Chosen::Nothing | Chosen::Point(_) => None,
             Chosen::Card(name) => of_card(card(book, name)?, key),
             Chosen::Note(id) => of_note(note(book, *id)?, key),
         },
@@ -157,8 +231,14 @@ pub fn write(book: &mut Book, chosen: &Chosen, key: &Key, text: &str) {
         Key::Idea(part) => book.idea.set(*part, text),
         Key::Point(id) => book.set_point(*id, text),
         Key::Thought(id) => book.change_thought(*id, text),
+        Key::Leaf(leaf) => text.trim_end().clone_into(leaf.text(book)),
+        Key::Contact => {
+            let mut choice = Choice::read(&book.export);
+            text.trim_end().clone_into(&mut choice.contact);
+            choice.write(&mut book.export);
+        }
         key => match chosen {
-            Chosen::Nothing => {}
+            Chosen::Nothing | Chosen::Point(_) => {}
             Chosen::Card(name) => {
                 if let Some(card) = card_mut(book, name) {
                     into_card(card, key, text);

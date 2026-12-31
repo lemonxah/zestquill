@@ -1,4 +1,5 @@
 use crate::book::{Book, Piece};
+use crate::files::{Loose, More};
 use crate::words::{cut, short};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -15,6 +16,8 @@ const MOST: usize = 10_000;
 pub struct Sum {
     pub until: usize,
     pub text: String,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +30,12 @@ pub struct Chapter {
     pub is_out: bool,
     pub tail: String,
     pub sums: Vec<Sum>,
+    #[serde(skip)]
+    pub more: More,
+    #[serde(skip)]
+    pub listed: More,
+    #[serde(skip)]
+    pub told: Loose,
 }
 
 fn is_gap(text: &str) -> bool {
@@ -44,6 +53,14 @@ impl Chapter {
 
     pub fn take_tail(&mut self) -> String {
         std::mem::take(&mut self.tail)
+    }
+}
+
+fn titled(title: &str, number: Option<u32>) -> String {
+    match number {
+        _ if !title.is_empty() => title.to_owned(),
+        Some(number) => format!("Chapter {number}"),
+        None => "Without a title".into(),
     }
 }
 
@@ -126,12 +143,15 @@ impl Book {
 
     pub fn heading(&self, id: u32) -> String {
         match self.chapter(id) {
-            Some(chapter) if !chapter.title.is_empty() => chapter.title.clone(),
-            _ => match self.number(id) {
-                Some(number) => format!("Chapter {number}"),
-                None => "Without a title".into(),
-            },
+            Some(own) if !own.title.is_empty() => own.title.clone(),
+            _ => titled("", self.number(id)),
         }
+    }
+
+    pub fn headings(&self) -> Vec<(u32, String)> {
+        let chapters = self.chapters.iter().zip(self.numbers());
+        let headings = chapters.map(|(own, number)| (own.id, titled(&own.title, number)));
+        headings.collect()
     }
 
     pub fn new_chapter(&mut self, title: &str) -> u32 {
@@ -241,6 +261,7 @@ impl Book {
             chapter.sums.push(Sum {
                 until,
                 text: short(text, SUM),
+                more: Loose::new(),
             });
             let most = if is_now { MOST_SUMS } else { 1 };
             let many = chapter.sums.len().saturating_sub(most);

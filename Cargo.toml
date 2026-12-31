@@ -25,6 +25,7 @@ unimplemented = "deny"
 
 [workspace.dependencies]
 quill-book = { path = "crates/quill-book" }
+quill-export = { path = "crates/quill-export" }
 quill-files = { path = "crates/quill-files" }
 quill-local = { path = "crates/quill-local" }
 quill-mate = { path = "crates/quill-mate" }
@@ -47,9 +48,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-iced = { version = "0.14.0", features = ["advanced", "svg", "tokio", "selector"] }
+iced = { version = "0.14.0", features = ["advanced", "image-without-codecs", "svg", "tokio", "selector"] }
 jiff = "1"
 quill-book.workspace = true
+quill-export.workspace = true
 quill-local.workspace = true
 quill-mate.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }

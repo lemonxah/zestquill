@@ -1,18 +1,22 @@
+pub mod around;
+pub mod carry;
 pub mod command;
 pub mod fields;
-mod files;
+pub mod files;
 pub mod keys;
 pub mod popup;
 pub mod project;
 #[cfg(test)]
 mod tests;
 
+use crate::export::{self, Press};
 use crate::keeper::News;
 use crate::look::{Shade, Style};
 use crate::page::Act;
 use crate::play::{self, Partner};
 use crate::settings::{Dirs, Settings};
 use crate::shelf::Shelf;
+use carry::{Goal, Thing};
 use command::Command;
 use fields::{Chosen, Key};
 use iced::futures::channel::mpsc::UnboundedSender;
@@ -21,13 +25,14 @@ use iced::widget::{Id, operation, text_editor};
 use iced::{Point, Size, Task, window};
 use popup::Popup;
 use project::{Project, Section};
-use quill_book::{Audience, Degree, Shift};
+use quill_book::{Audience, Degree, Shift, Side};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const PAGE: &str = "page";
 pub const LIST: &str = "list";
 pub const FOUND: &str = "found";
+pub const SIDE_POINT: &str = "side point";
 const NOTE_TIME: Duration = Duration::from_secs(8);
 const LARGE_TRIES: u8 = 5;
 const LARGE_PAUSE: Duration = Duration::from_millis(300);
@@ -43,6 +48,7 @@ pub enum Line {
     Thought,
     Name,
     Genre,
+    Filter,
 }
 
 #[derive(Clone, Debug)]
@@ -84,7 +90,12 @@ pub enum Message {
     State(quill_book::State),
     Shift(u32, Shift),
     PointAct(u32, text_editor::Action),
+    Board(bool),
+    AsTold(bool),
+    Lift(Option<Thing>),
+    Drop(Goal, Side),
     Play(play::Message),
+    Export(u64, export::Message),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +114,7 @@ pub struct App {
     pub popup: Option<Popup>,
     pub(crate) partner: Partner,
     pub told: Option<Told>,
+    pub lifted: Option<Thing>,
     pub size: Size,
     large_tries: u8,
     pub is_bare: bool,
@@ -111,8 +123,9 @@ pub struct App {
     list_at: (f32, f32),
     mode: Mode,
     written: Settings,
-    count: u64,
-    news: UnboundedSender<Message>,
+    pub(crate) press: Option<Press>,
+    pub(crate) count: u64,
+    pub(crate) news: UnboundedSender<Message>,
 }
 
 pub fn focus(id: impl Into<Id>) -> Task<Message> {
@@ -134,11 +147,13 @@ impl App {
             project: None,
             popup: None,
             told: None,
+            lifted: None,
             is_bare: false,
             now: crate::shelf::now() as i64,
             offset: crate::shelf::offset(),
             list_at: (0.0, 0.0),
             mode: Mode::None,
+            press: None,
             count: 0,
             news,
         };
@@ -184,6 +199,7 @@ impl App {
     pub fn is_card_open(&self) -> bool {
         let project = self.project.as_ref();
         self.settings.side.is_open
+            && !self.is_press_open()
             && project.is_some_and(|project| project.chosen != Chosen::Nothing)
     }
 
@@ -191,6 +207,7 @@ impl App {
         self.told.is_some()
             || self.settings != self.written
             || self.project.as_ref().is_some_and(Project::has_changes)
+            || self.has_press_ticks()
     }
 
     fn tick(&mut self, now: Instant) {
@@ -206,6 +223,7 @@ impl App {
         {
             project.save();
         }
+        self.tick_press(now);
         self.keep_settings();
     }
 
@@ -219,6 +237,7 @@ impl App {
     }
 
     pub fn end(&mut self) {
+        self.press = None;
         self.partner.end();
         if let Some(project) = &mut self.project {
             project.close();
@@ -266,6 +285,11 @@ impl App {
                     project.finding.new = text;
                 }
             }
+            Line::Filter => {
+                if let Some(project) = &mut self.project {
+                    project.filter = text;
+                }
+            }
             Line::Author if self.popup.is_some() => {
                 if let Some(Popup::New(new)) = &mut self.popup {
                     new.author.clone_from(&text);
@@ -308,6 +332,18 @@ impl App {
             Message::Type(line, text) => return self.type_line(line, text),
             Message::Section(section) => self.go_to_section(section),
             Message::Choose(chosen) => self.choose(chosen),
+            Message::Board(has_board) => {
+                if let Some(project) = &mut self.project {
+                    project.has_board = has_board;
+                }
+            }
+            Message::AsTold(is_as_told) => {
+                if let Some(project) = &mut self.project {
+                    project.is_as_told = is_as_told;
+                }
+            }
+            Message::Lift(thing) => self.lifted = thing,
+            Message::Drop(goal, side) => self.dropped(&goal, side),
             Message::Menu(target, at) => self.popup = Some(Popup::Menu(target, at)),
             Message::Close => self.popup = None,
             Message::Escape => return self.escape(),
@@ -364,6 +400,10 @@ impl App {
                 self.dress();
             }
             Message::Play(message) => return self.play(message),
+            Message::Export(number, message) if number == self.count => {
+                return self.export(message);
+            }
+            Message::Export(..) => {}
             message => self.change_book(message),
         }
         Task::none()
@@ -397,28 +437,20 @@ impl App {
                     project.change_card(&own, |card| {
                         card.relations.push(quill_book::Relation {
                             to: name,
-                            text: String::new(),
+                            ..quill_book::Relation::default()
                         });
                     });
                 }
             }
             Message::Kind(kind) => {
                 if let Chosen::Note(id) = project.chosen {
-                    project.change_things(|book| {
-                        if let Some(note) = fields::note_mut(book, id) {
-                            note.kind = kind;
-                        }
-                    });
+                    project.change_note(id, |note| note.kind = kind);
                     project.show(Section::of(kind));
                 }
             }
             Message::State(state) => {
                 if let Chosen::Note(id) = project.chosen {
-                    project.change_things(|book| {
-                        if let Some(note) = fields::note_mut(book, id) {
-                            note.state = state;
-                        }
-                    });
+                    project.change_note(id, |note| note.state = state);
                 }
             }
             Message::Shift(id, shift) => project.change(|book| {
@@ -439,9 +471,12 @@ impl App {
         let is_same = project.section == section;
         self.settings.list.is_open = !is_same || !self.settings.list.is_open;
         project.show(section);
+        if section == Section::Export && !is_same {
+            self.wake_press();
+        }
     }
 
-    fn choose(&mut self, chosen: Chosen) {
+    pub fn choose(&mut self, chosen: Chosen) {
         if let Some(project) = &mut self.project {
             self.settings.side.is_open = chosen != Chosen::Nothing;
             project.choose(chosen);

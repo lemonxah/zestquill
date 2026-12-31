@@ -32,6 +32,7 @@ fn full() -> Book {
     card.relations.push(Relation {
         to: "Jem".into(),
         text: "does not trust her".into(),
+        ..Relation::default()
     });
     book.stage.add(Card::new("Mar\u{e1}", Owner::Shared));
     for (kind, name) in [
@@ -468,19 +469,11 @@ fn nothing_typed_is_cut_or_dropped() {
     assert_same(&opened.book, &book);
 }
 
-#[test]
-fn a_project_of_the_first_version_opens() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/format-1/The Cellar");
-    if std::env::var_os("QUILL_STORE").is_some() {
-        let _ = std::fs::remove_dir_all(&folder);
-        drop(Store::create(&folder, &full()).unwrap());
-        for name in ["cache", "versions", "export", "pictures"] {
-            std::fs::remove_dir_all(folder.join(name)).unwrap();
-        }
-    }
+fn stored(set: &str, name: &str) -> (tempfile::TempDir, Opened) {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let home = tempfile::tempdir().unwrap();
-    let own = home.path().join("The Cellar");
-    let mut waiting = vec![(folder, own.clone())];
+    let own = home.path().join(name);
+    let mut waiting = vec![(tests.join(set).join(name), own.clone())];
     while let Some((from, to)) = waiting.pop() {
         std::fs::create_dir_all(&to).unwrap();
         for entry in std::fs::read_dir(from).unwrap() {
@@ -492,8 +485,161 @@ fn a_project_of_the_first_version_opens() {
             }
         }
     }
-    let opened = Store::open(&own.join("The Cellar.quill")).unwrap();
+    let opened = Store::open(&own.join(format!("{name}.quill"))).unwrap();
     assert!(opened.damages.is_empty(), "{:?}", opened.damages);
     assert!(opened.changed.is_empty());
+    (home, opened)
+}
+
+#[test]
+fn a_project_of_the_first_version_opens() {
+    let (_home, opened) = stored("format-1", "The Cellar");
     assert_same(&opened.book, &full());
+}
+
+#[test]
+fn a_role_play_of_the_first_version_opens() {
+    let (_home, opened) = stored("format-1-play", "The Ford");
+    let book = opened.book;
+    let chapter = &book.chapters[0];
+    assert_eq!(chapter.title, "The Knock");
+    assert!(chapter.is_proposed && chapter.sums[0].until == 2);
+    let answer = &book.pieces[2];
+    assert_eq!((answer.by, answer.take), (By::Mate, 0));
+    assert_eq!(answer.takes[1], "The door stays shut.");
+    assert_eq!(answer.happened, "Mara opens the door");
+    assert_eq!(answer.here, ["Jem", "Mara"]);
+    assert!(answer.is_checked && answer.is_taken && answer.is_heard);
+    assert_eq!(book.pieces[0].mood, "calm");
+    assert_eq!(book.pieces[1].wishes, ["keep it short"]);
+    assert!(book.pieces[3].is_out);
+    assert_eq!(book.pieces[4].speakers, ["Mara"]);
+    assert!(!book.text(chapter.id).contains("The dog laughs."));
+    assert_eq!(book.draft, "Jem puts the coins");
+    assert_eq!(book.stage.place, "The inn at the ford");
+    assert!(book.stage.cast[0].is_filled && book.stage.cast[1].is_here);
+}
+
+#[test]
+fn what_a_later_version_wrote_stays() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("a");
+    drop(Store::create(&folder, &full()).unwrap());
+    let changes = [
+        (
+            "a.quill",
+            "key = \"test\"",
+            "key = \"test\"\nmood = [\"later 1\"]",
+        ),
+        (
+            "a.quill",
+            "mode = \"help\"",
+            "mode = \"later 2\"\ncolour = \"later 3\"",
+        ),
+        (
+            "a.quill",
+            "[[chapters]]\nid = 1\n",
+            "[[chapters]]\nid = 1\npart = \"later 4\"\n",
+        ),
+        (
+            "chapters/01-the-inn-a-beginning.md",
+            "id = 1",
+            "id = 1\nplace = \"later 5\"",
+        ),
+        (
+            "characters/mara.md",
+            "age = 30",
+            "age = 30\nsign = \"later 6\"",
+        ),
+        (
+            "characters/mara.md",
+            "to = \"Jem\"",
+            "to = \"Jem\"\nsince = \"later 7\"",
+        ),
+        (
+            "world/salt.md",
+            "kind = \"magic\"",
+            "kind = \"later 8\"\n[taste]\nof = \"later 9\"",
+        ),
+        ("idea.md", "+++\n", "+++\nwhy = \"later 10\"\n"),
+        ("outline.md", "{#12", "{#12 later:11"),
+        ("notes/ideas.md", "{#14", "{#14 later:12"),
+        (
+            "notes/remarks.json",
+            "\"quote\"",
+            "\"shade\": {\"a\": \"later 13\"},\n\"quote\"",
+        ),
+        (
+            "chats/state.json",
+            "\"next\"",
+            "\"rest\": \"later 14\",\n\"next\"",
+        ),
+        (
+            "chats/chapter-1.json",
+            "\"sums\"",
+            "\"own\": [1, \"later 15\"],\n\"sums\"",
+        ),
+        (
+            "chats/chapter-1.json",
+            "\"by\": \"writer\"",
+            "\"by\": \"writer\", \"at\": \"later 16\"",
+        ),
+        (
+            "chats/chapter-1.json",
+            "\"until\"",
+            "\"of\": \"later 17\",\n\"until\"",
+        ),
+        (
+            "chats/016-planning-the-start.md",
+            "id = 16",
+            "id = 16\nabout = \"later 18\"",
+        ),
+        (
+            "chats/016-planning-the-start.md",
+            "id = 18",
+            "id = 18\nmark = \"later 19\"",
+        ),
+    ];
+    for (path, old, new) in changes {
+        let own = text(&folder, path);
+        assert!(own.contains(old), "{path} {own}");
+        std::fs::write(folder.join(path), own.replacen(old, new, 1)).unwrap();
+    }
+    std::fs::create_dir_all(folder.join("play")).unwrap();
+    std::fs::write(folder.join("play/turns.json"), "later").unwrap();
+    std::fs::write(folder.join("more.json"), "later").unwrap();
+    let opened = Store::open(&folder).unwrap();
+    assert!(opened.changed.is_empty());
+    let told: Vec<&str> = opened.damages.iter().map(|own| own.path.as_str()).collect();
+    assert_eq!(told, ["a.quill", "world/salt.md"]);
+    assert!(opened.damages.iter().all(|own| own.is_kept));
+    let (mut store, mut book) = (opened.store, opened.book);
+    let first = book.chapters[0].id;
+    book.set_title(first, "Another title");
+    let whole = format!("{} More.", book.text(first).trim_end());
+    book.rewrite(first, &whole);
+    book.stage.card_mut("Mara").unwrap().who = "the baker".into();
+    book.stage.card_mut("Mara").unwrap().name = "Mary".into();
+    let salt = book.notes.iter_mut().find(|own| own.name == "Salt");
+    salt.unwrap().text = "Changed.".into();
+    book.point_mut(12).unwrap().text = "Changed".into();
+    book.title = "Changed".into();
+    let saved = store.save(&book).unwrap();
+    assert!(saved.outside.is_empty(), "{:?}", saved.outside);
+    drop(store);
+    let files = render(&Store::open(&folder).unwrap().book, "a.quill");
+    let all: String = files
+        .values()
+        .map(|bytes| String::from_utf8_lossy(bytes))
+        .collect();
+    for count in 1..=19 {
+        let marks = [format!("\"later {count}\""), format!(" later:{count}")];
+        assert!(
+            marks.iter().any(|mark| all.contains(mark)),
+            "later {count} is lost"
+        );
+    }
+    assert_eq!(text(&folder, "play/turns.json"), "later");
+    assert_eq!(text(&folder, "more.json"), "later");
+    assert!(text(&folder, "characters/mary.md").contains("later 6"));
 }

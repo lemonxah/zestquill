@@ -115,7 +115,8 @@ impl Store {
         let name = name.unwrap_or_else(|| format!("{title}.{ENDING}"));
         let mut store = Self::new(folder, &name, lock);
         let own = render(&built.book, &name);
-        let hurt = built.damages.iter().map(|damage| damage.path.clone());
+        let hurt = built.damages.iter().filter(|damage| !damage.is_kept);
+        let hurt = hurt.map(|damage| damage.path.clone());
         store.broken = hurt.filter(|path| folder.join(path).exists()).collect();
         let known = |path: &String| own.contains_key(path) || plan::is_own(path);
         for (path, bytes) in files.iter().filter(|(path, _)| known(path)) {

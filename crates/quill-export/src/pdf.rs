@@ -37,6 +37,11 @@ pub struct Pages {
     pub missing: BTreeSet<char>,
 }
 
+pub struct Laid {
+    pub document: PagedDocument,
+    pub missing: BTreeSet<char>,
+}
+
 #[derive(Clone, Copy)]
 struct Job<'a> {
     book: &'a Manuscript,
@@ -279,4 +284,39 @@ pub fn submission(
     let done = done.and_then(|(document, fonts)| job.write(&document, fonts, false));
     clear();
     done
+}
+
+fn laid(done: Result<(PagedDocument, Fonts), Fault>) -> Result<Laid, Fault> {
+    clear();
+    done.map(|(document, fonts)| Laid {
+        document,
+        missing: fonts.missing,
+    })
+}
+
+pub fn lay_print(
+    book: &Manuscript,
+    wish: &Wish,
+    (trim, face, is_right): (Trim, Face, bool),
+    work: &Work,
+) -> Result<Laid, Fault> {
+    laid(Job { book, wish, work }.print(trim, face, is_right))
+}
+
+pub fn lay_screen(
+    book: &Manuscript,
+    wish: &Wish,
+    (face, cover): (Face, Option<&Cover>),
+    work: &Work,
+) -> Result<Laid, Fault> {
+    laid(Job { book, wish, work }.screen(face, cover))
+}
+
+pub fn lay_submission(
+    book: &Manuscript,
+    wish: &Wish,
+    (script, paper): (Script, Paper),
+    work: &Work,
+) -> Result<Laid, Fault> {
+    laid(Job { book, wish, work }.submission(script, paper))
 }

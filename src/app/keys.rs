@@ -13,6 +13,7 @@ fn with_control(letter: char, keys: Modifiers) -> Option<Command> {
         ('n', false) => Command::NewBook,
         ('n', true) => Command::NewChapter,
         ('o', false) => Command::Books,
+        ('p', false) => Command::Export,
         ('w' | 'q', false) => Command::Quit,
         ('z', false) => Command::Undo,
         ('z', true) | ('y', false) => Command::Redo,

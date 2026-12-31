@@ -3,10 +3,17 @@ use quill_book::files::Store;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 const FOLDER: &str = "QUILL_WRITER";
 const CHAPTERS: usize = 6;
+
+static TURN: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn line(round: usize, own: &str) -> String {
     format!("Round {round}. Text of {own}. ").repeat(400)
@@ -83,6 +90,7 @@ fn a_kill_while_saving_loses_no_chapter() {
     if std::env::var_os(FOLDER).is_some() {
         return;
     }
+    let _turn = alone();
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("a");
     made(&folder);
@@ -165,6 +173,7 @@ fn a_full_disk_leaves_the_last_text() {
     if std::env::var_os(FOLDER).is_some() {
         return;
     }
+    let _turn = alone();
     let home = tempfile::tempdir().unwrap();
     let test = child("writes_on_a_small_disk", &home.path().join("small/a"));
     let small = home.path().join("small");

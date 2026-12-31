@@ -1,0 +1,141 @@
+{
+  "pieces": [
+    {
+      "id": 2,
+      "by": "mate",
+      "gap": "",
+      "text": "The rain has not stopped for three days.",
+      "wishes": [],
+      "happened": "",
+      "here": [],
+      "mood": "calm",
+      "speakers": [],
+      "takes": [],
+      "take": 0,
+      "is_out": false,
+      "is_read": true,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    },
+    {
+      "id": 3,
+      "by": "writer",
+      "gap": "\n\n",
+      "text": "Jem knocks.\n\n“Is there *soup*?”",
+      "wishes": [
+        "keep it short"
+      ],
+      "happened": "",
+      "here": [],
+      "mood": "",
+      "speakers": [],
+      "takes": [],
+      "take": 0,
+      "is_out": false,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    },
+    {
+      "id": 4,
+      "by": "mate",
+      "gap": "\n\n",
+      "text": "Mara opens the door a hand’s width.",
+      "wishes": [],
+      "happened": "Mara opens the door",
+      "here": [
+        "Jem",
+        "Mara"
+      ],
+      "mood": "",
+      "speakers": [],
+      "takes": [
+        "Mara opens the door a hand’s width.",
+        "The door stays shut."
+      ],
+      "take": 0,
+      "is_out": false,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": true,
+      "is_checked": true,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": true,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    },
+    {
+      "id": 5,
+      "by": "mate",
+      "gap": "\n\n",
+      "text": "The dog laughs.",
+      "wishes": [],
+      "happened": "",
+      "here": [],
+      "mood": "",
+      "speakers": [],
+      "takes": [],
+      "take": 0,
+      "is_out": true,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    },
+    {
+      "id": 6,
+      "by": "mate",
+      "gap": "\n\n",
+      "text": "“Nobody asked.”",
+      "wishes": [],
+      "happened": "",
+      "here": [],
+      "mood": "",
+      "speakers": [
+        "Mara"
+      ],
+      "takes": [],
+      "take": 0,
+      "is_out": false,
+      "is_read": false,
+      "is_passed": false,
+      "is_heard": false,
+      "is_checked": false,
+      "is_asking": false,
+      "is_intimate": false,
+      "is_taken": false,
+      "who": "",
+      "is_local": false,
+      "neutral": ""
+    }
+  ],
+  "sums": [
+    {
+      "until": 2,
+      "text": "Jem came to the inn in the rain."
+    }
+  ],
+  "tail": ""
+}

@@ -1,4 +1,5 @@
-use super::fields::{Chosen, Fields, Key, card, card_mut, note, read, write};
+use super::around::Around;
+use super::fields::{Chosen, Fields, Key, Leaf, card, card_mut, note, note_mut, read, write};
 use crate::keeper::{Keeper, Order};
 use crate::page::{Act, Dress, Kind as Hand, Page};
 use iced::widget::text_editor::Action;
@@ -28,6 +29,14 @@ pub enum Section {
     Lines,
     Notes,
     Books,
+    Export,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Board {
+    Outline,
+    Ties,
+    Times,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,6 +52,8 @@ pub struct Project {
     pub page: Page,
     pub folder: PathBuf,
     pub section: Section,
+    pub has_board: bool,
+    pub filter: String,
     pub chosen: Chosen,
     pub fields: Fields,
     pub name: String,
@@ -51,7 +62,9 @@ pub struct Project {
     pub outside: Vec<Outside>,
     pub trouble: Option<String>,
     pub is_waiting: bool,
-    pub places: Vec<(u32, usize, Place)>,
+    pub around: Around,
+    pub is_as_told: bool,
+    first_name: String,
     steps: Steps,
     keeper: Keeper,
     changed: Option<Instant>,
@@ -61,8 +74,17 @@ pub struct Project {
     words: Vec<(u32, usize)>,
 }
 
+impl Board {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Outline => "Outline",
+            Self::Ties => "Relationships",
+            Self::Times => "Timeline",
+        }
+    }
+}
+
 impl Section {
-    pub const SHOWN: [Self; 4] = [Self::Chapters, Self::Idea, Self::Characters, Self::World];
     pub const ALL: [Self; 7] = [
         Self::Chapters,
         Self::Idea,
@@ -83,6 +105,7 @@ impl Section {
             Self::Lines => "Story lines",
             Self::Notes => "Notes",
             Self::Books => "Books",
+            Self::Export => "Export",
         }
     }
 
@@ -96,6 +119,16 @@ impl Section {
             Self::Lines => "git-branch",
             Self::Notes => "notebook",
             Self::Books => "library",
+            Self::Export => "book-up",
+        }
+    }
+
+    pub fn board(self) -> Option<Board> {
+        match self {
+            Self::Chapters => Some(Board::Outline),
+            Self::Characters => Some(Board::Ties),
+            Self::Events => Some(Board::Times),
+            _ => None,
         }
     }
 
@@ -129,6 +162,8 @@ impl Project {
             book,
             folder,
             section: Section::Chapters,
+            has_board: false,
+            filter: String::new(),
             chosen: Chosen::Nothing,
             fields: Fields::default(),
             name: String::new(),
@@ -137,7 +172,9 @@ impl Project {
             outside: Vec::new(),
             trouble: None,
             is_waiting: false,
-            places: Vec::new(),
+            around: Around::default(),
+            is_as_told: false,
+            first_name: String::new(),
             steps: Steps::default(),
             keeper,
             changed: None,
@@ -198,6 +235,10 @@ impl Project {
         self.changed.get_or_insert_with(Instant::now);
     }
 
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
     pub fn is_saved(&self) -> bool {
         self.saved == self.number
     }
@@ -234,7 +275,7 @@ impl Project {
     }
 
     pub fn close(&mut self) {
-        self.take_name();
+        self.leave();
         if !self.is_saved() || self.changed.is_some() {
             self.save();
         }
@@ -310,7 +351,12 @@ impl Project {
                     .chain(extra.into_iter().map(Key::Extra))
                     .collect()
             }
+            Chosen::Point(id) => vec![Key::Point(*id)],
         };
+        if self.section == Section::Export {
+            keys.extend(Leaf::ALL.map(Key::Leaf));
+            keys.push(Key::Contact);
+        }
         if self.section == Section::Idea {
             keys.extend(Part::ALL.map(Key::Idea));
             keys.extend(
@@ -330,6 +376,7 @@ impl Project {
             Chosen::Nothing => true,
             Chosen::Card(name) => card(&self.book, name).is_some(),
             Chosen::Note(id) => note(&self.book, *id).is_some(),
+            Chosen::Point(id) => self.book.point(*id).is_some(),
         };
         if !is_there {
             self.chosen = Chosen::Nothing;
@@ -337,59 +384,61 @@ impl Project {
         self.name = self.known_name();
         let keys = self.keys();
         self.fields.fill(keys, &self.book, &self.chosen);
-        self.find_places();
+        self.look_around();
     }
 
     fn known_name(&self) -> String {
         read(&self.book, &self.chosen, &Key::Name).unwrap_or_default()
     }
 
-    fn find_places(&mut self) {
-        self.places.clear();
-        let names: Vec<String> = match &self.chosen {
-            Chosen::Nothing => Vec::new(),
-            Chosen::Card(name) => {
-                let own = card(&self.book, name);
-                own.map(|card| card.names()).unwrap_or_default()
-            }
-            Chosen::Note(id) => {
-                let own = note(&self.book, *id).map(|note| note.name.clone());
-                own.into_iter().filter(|name| !name.is_empty()).collect()
-            }
-        };
-        let how = How {
-            is_whole: true,
-            ..How::default()
-        };
-        for name in &names {
-            for (from, _) in self.page.pages.find(name, how) {
-                let id = self.page.pages.sheets[from.sheet].id;
-                match self.places.iter_mut().find(|own| own.0 == id) {
-                    Some(own) => (own.1, own.2) = (own.1 + 1, own.2.min(from)),
-                    None => self.places.push((id, 1, from)),
-                }
-            }
-        }
-        self.places.sort_by_key(|own| own.2);
-    }
-
     pub fn show(&mut self, section: Section) {
-        self.take_name();
+        self.leave();
+        if self.section != section {
+            self.has_board = false;
+            self.filter.clear();
+        }
         self.section = section;
         self.refresh();
     }
 
     pub fn show_book(&mut self) {
-        if self.section == Section::Idea {
+        self.has_board = false;
+        if matches!(self.section, Section::Idea | Section::Export) {
             self.show(Section::Chapters);
         }
     }
 
+    pub fn board(&self) -> Option<Board> {
+        self.section.board().filter(|_| self.has_board)
+    }
+
+    pub fn is_page_shown(&self) -> bool {
+        !matches!(self.section, Section::Idea | Section::Export) && self.board().is_none()
+    }
+
+    pub fn is_wanted(&self, texts: &[&str]) -> bool {
+        let wanted = self.filter.trim().to_lowercase();
+        let mut texts = texts.iter();
+        wanted.is_empty() || texts.any(|text| text.to_lowercase().contains(&wanted))
+    }
+
     pub fn choose(&mut self, chosen: Chosen) {
-        self.take_name();
+        self.leave();
         self.chosen = chosen;
         self.fields.drop_all();
         self.refresh();
+        self.first_name.clone_from(&self.name);
+    }
+
+    fn leave(&mut self) {
+        self.take_name();
+        let (old, new) = (self.first_name.clone(), self.name.clone());
+        if matches!(self.chosen, Chosen::Note(_)) && old != new {
+            if !old.is_empty() && !new.is_empty() {
+                self.change_all(|book| book.change_links(&old, &new));
+            }
+            self.first_name = new;
+        }
     }
 
     pub fn is_name_free(&self) -> bool {
@@ -411,28 +460,11 @@ impl Project {
         if new == old || !self.is_name_free() {
             return;
         }
-        self.steps.note_things(&self.book);
-        self.book.change_cast(|stage| {
-            for card in &mut stage.cast {
-                if card.name == old {
-                    new.clone_into(&mut card.name);
-                    card.is_kept = true;
-                }
-                for relation in card.relations.iter_mut().filter(|own| own.to == old) {
-                    new.clone_into(&mut relation.to);
-                }
-            }
-        });
-        self.book.rename(&old, &new);
-        for (_, point) in point_ids(&self.book) {
-            if let Some(point) = self.book.point_mut(point) {
-                let own = point.cards.iter_mut().filter(|name| **name == old);
-                own.for_each(|name| new.clone_into(name));
-            }
-        }
+        self.steps.note_all(&self.book);
+        self.book.rename_card(&old, &new);
         self.chosen = Chosen::Card(new);
         self.touch();
-        self.refresh();
+        self.shown_again();
     }
 
     pub fn act(&mut self, act: Act) {
@@ -479,6 +511,13 @@ impl Project {
         self.steps.note_things(&self.book);
         change(&mut self.book);
         self.refresh();
+        self.touch();
+    }
+
+    pub fn change_all(&mut self, change: impl FnOnce(&mut Book)) {
+        self.steps.note_all(&self.book);
+        change(&mut self.book);
+        self.shown_again();
         self.touch();
     }
 
@@ -532,19 +571,23 @@ impl Project {
             self.name = text;
         }
         if matches!(key, Key::Name | Key::Others) {
-            self.find_places();
+            self.look_around();
+        } else {
+            self.look_for_links();
         }
         self.touch();
     }
 
     pub fn remove_card(&mut self, name: &str) {
+        self.change_all(|book| book.drop_card(name));
+    }
+
+    pub fn change_note(&mut self, id: u32, change: impl FnOnce(&mut quill_book::Note)) {
         self.change_things(|book| {
-            book.change_cast(|stage| {
-                stage.cast.retain(|card| card.name != name);
-                for card in &mut stage.cast {
-                    card.relations.retain(|own| own.to != name);
-                }
-            });
+            if let Some(note) = note_mut(book, id) {
+                change(note);
+                (note.is_own, note.is_new) = (true, false);
+            }
         });
     }
 

@@ -1,11 +1,12 @@
+use crate::app::carry::{Goal, Thing};
 use crate::app::command::Command;
 use crate::app::fields::Key;
 use crate::app::popup::{NO_GENRE, Target};
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, SMALL, button_style, calm, choice, heading, hinted, label, muted, scroll, small,
-    spot, symbol, symbol_button, text_button,
+    Element, Look, SMALL, Style, Way, button_style, calm, choice, heading, hinted, label, muted,
+    scroll, small, spot, symbol, symbol_button, text_button,
 };
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, space, tooltip};
@@ -57,11 +58,11 @@ pub fn shown_points(points: &[Point]) -> Vec<Row> {
     rows
 }
 
-fn next(stand: Stand) -> Stand {
+pub fn sign_of(style: Style, stand: Stand) -> (&'static str, Color, &'static str, Stand) {
     match stand {
-        Stand::Open => Stand::Planned,
-        Stand::Planned => Stand::Written,
-        Stand::Written => Stand::Open,
+        Stand::Open => ("circle", style.muted, "Open", Stand::Planned),
+        Stand::Planned => ("circle-half", style.mark, "Planned", Stand::Written),
+        Stand::Written => ("circle-check", style.accent, "Written", Stand::Open),
     }
 }
 
@@ -165,7 +166,7 @@ impl App {
             .into()
     }
 
-    fn sign<'a>(
+    pub(super) fn sign<'a>(
         &self,
         name: &str,
         colour: Color,
@@ -197,13 +198,8 @@ impl App {
         } else {
             space().width(24).into()
         };
-        let (name, colour, hint) = match own.stand {
-            Stand::Open => ("circle", style.muted, "Open"),
-            Stand::Planned => ("circle-half", style.mark, "Planned"),
-            Stand::Written => ("circle-check", style.accent, "Written"),
-        };
-        let stand = Command::StandPoint(id, next(own.stand));
-        let sign = self.sign(name, colour, hint, stand);
+        let (name, colour, hint, next) = sign_of(style, own.stand);
+        let sign = self.sign(name, colour, hint, Command::StandPoint(id, next));
         let target = Target::Point(id);
         let inside = target.clone();
         let dots = container(symbol("ellipsis", 16.0, style.muted))
@@ -211,6 +207,7 @@ impl App {
             .center_y(28);
         let line = row![
             space().width(own.deep as f32 * STEP),
+            self.handle(Thing::Point(id), 28.0),
             fold,
             sign,
             calm(self.point_field(project, id)),
@@ -218,7 +215,8 @@ impl App {
             spot(dots, true, move |at| Message::Menu(inside.clone(), at)),
         ]
         .align_y(Top);
-        spot(line, false, move |at| Message::Menu(target.clone(), at))
+        let line = spot(line, false, move |at| Message::Menu(target.clone(), at));
+        self.target(project, line, Way::Down, Goal::Point(id))
     }
 
     fn link<'a>(&'a self, project: &'a Project, chapter: Option<u32>) -> Element<'a> {

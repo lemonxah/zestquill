@@ -18,7 +18,7 @@ Book editor for Linux. All chapters of a book stand in one long page. Characters
 
 ## The window
 
-- The bar on the left has the sections: Chapters, Idea and storyline, Characters, World. Below are the search, the books and the settings.
+- The bar on the left has the sections: Chapters, Idea and storyline, Characters, World, Events, Story lines, Notes. Below are the search, the export, the books and the settings.
 - The list beside it shows the entries of the section. A right click or the button with three dots opens the menu of an entry.
 - The page in the middle is the whole book. Clicking a chapter goes to it.
 - The card of a character or of a page of the world opens on the right. "In the text" lists the chapters in which the name stands.
@@ -26,7 +26,15 @@ Book editor for Linux. All chapters of a book stand in one long page. Characters
 
 Chapters are renamed, moved, split, joined and deleted in the menu of the chapter, or in the text: the title above a chapter can be edited there. A chapter that is "Not part of the book" stays in the list and does not count.
 
-The storyline is a tree of points. A point is open, planned or written, and can be linked with a chapter. Ideas are single lines that can later become a point, a character or a page of the world.
+The storyline is a tree of points. A point is open, planned or written, and can be linked with a chapter, characters and story lines. Ideas are single lines that can later become a point, a character or a page of the world.
+
+Three lists have a second view, chosen above the list:
+
+- "Outline" (Chapters) shows the points of the storyline as cards below their chapters. A card can be dragged to another place or another chapter.
+- "Relationships" (Characters) shows who stands to whom and how, as a list and as a picture with lines.
+- "Timeline" (Events) shows what happened when, with the chapter that tells it and who knows it, in the order of the events or of the telling.
+
+`@Name` in a card, a page, a point or an idea is a link to the entry with this name. Entries that name each other are listed under "Links". A name that is changed is changed in the links too.
 
 ## Role play
 
@@ -42,6 +50,26 @@ The panel "Role play" on the right (F8) writes a book in turns. You write your c
 The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
+
+## Export
+
+The section "Export" (Ctrl+P) shows the pages of the book beside the settings and writes a file.
+
+| Format | |
+| --- | --- |
+| E-book (EPUB) | EPUB 3, for e-readers, Kindle and online shops |
+| Printed book (PDF) | Inside of a paperback: 5 sizes or an own one, mirrored margins, page numbers, chapters on right pages |
+| PDF for the screen | With cover and links |
+| Manuscript (PDF, Word) | Standard form for publishers |
+| Word (DOCX), LibreOffice (ODT) | Text with styles |
+| Web page (HTML), Markdown, plain text | |
+
+- "Part of the book" exports from one chapter to another. This choice is not kept.
+- The other settings are kept in the project and can be undone. Settings that a format does not use are grey.
+- "Front and back" sets subtitle, author, language, series, publisher, year, ISBN, the page with the copyright, dedication, epigraph, the page about the author and the cover. The language sets the words "Chapter" and "Contents" and the hyphenation.
+- A cover is a JPEG or PNG picture of at most 10000 x 10000 pixels and 50 MB. It is copied into the project.
+- Chapters that are "Not part of the book" are left out.
+- The pages shown for an e-book, Word, LibreOffice and a web page are an example. The program that opens the file makes its own.
 
 ## Keys
 
@@ -60,6 +88,7 @@ Two things are left out in every book: anyone under 18 in anything sexual, and a
 | Ctrl+Shift+N | New chapter at the end |
 | Ctrl+N, Ctrl+O | New book, list of books |
 | Ctrl+S | Save now |
+| Ctrl+P | Export |
 | Ctrl++, Ctrl+-, Ctrl+0 | Size of the page |
 | F8 | Role play |
 | F9, F10, F11 | List, card, only the page |
@@ -82,9 +111,13 @@ Folder of a book:
 | `chapters/` | One Markdown file for each chapter |
 | `characters/`, `world/` | One file for each character and each page |
 | `events/`, `lines/`, `notes/`, `chats/` | Further pages and the history of the text |
+| `export.json` | Settings of the export |
+| `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
 | `versions/aside/` | Files that were replaced after another program had changed them |
 | `cache/` | Can be deleted while the book is closed |
+
+The head of a file stands between two lines with `+++`. Fields that this version does not know stay in the file.
 
 In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line is a scene break. An empty line starts a new paragraph.
 
@@ -102,7 +135,8 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 ## Limits
 
-- No spell check, no pictures in the text, no comments and no export yet.
+- No spell check, no pictures in the text and no comments yet.
+- The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.
 - A chapter file can have up to 16 MB, a book up to 12 000 files.
 - Linux with Wayland or X11.
@@ -113,4 +147,4 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 ## Licence
 
-MIT, see `LICENSE`. The licences of the fonts and symbols are in `licences`.
+MIT, see `LICENSE`. The licences of the fonts, the symbols and the page layout are in `licences`.

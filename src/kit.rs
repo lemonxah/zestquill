@@ -1,9 +1,14 @@
 mod calm;
+mod carry;
 mod grip;
+mod scatter;
 mod spot;
+mod wrap;
 
 pub use calm::calm;
+pub use carry::{Room, Way, carry, grab, land};
 pub use grip::grip;
+pub use scatter::scatter;
 pub use spot::spot;
 
 use crate::app::Message;
@@ -13,7 +18,7 @@ use iced::border::{Border, Radius};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Button, Container, Id, Scrollable, Text, TextInput, button, checkbox, container, pick_list,
-    rule, scrollable, slider, space, svg, text, text_input, tooltip,
+    row, rule, scrollable, slider, space, svg, text, text_input, tooltip,
 };
 use iced::{Alignment, Background, Color, Length, Shadow, Vector};
 
@@ -29,6 +34,19 @@ pub enum Look {
     Outlined,
     Primary,
     Danger,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named<T>(pub T, pub String);
+
+impl<T> std::fmt::Display for Named<T> {
+    fn fmt(&self, text: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        text.write_str(&self.1)
+    }
+}
+
+pub fn named<T>(own: T, name: impl Into<String>) -> Named<T> {
+    Named(own, name.into())
 }
 
 pub fn nothing<'a>() -> Element<'a> {
@@ -269,6 +287,11 @@ pub fn input<'a>(
 
 pub fn input_style(style: Style, status: text_input::Status) -> text_input::Style {
     let has_focus = matches!(status, text_input::Status::Focused { .. });
+    let amount = if status == text_input::Status::Disabled {
+        0.4
+    } else {
+        1.0
+    };
     text_input::Style {
         background: Background::Color(style.surface),
         border: Border {
@@ -281,7 +304,7 @@ pub fn input_style(style: Style, status: text_input::Status) -> text_input::Styl
         },
         icon: style.muted,
         placeholder: fade(style.muted, 0.7),
-        value: style.text,
+        value: fade(style.text, amount),
         selection: fade(style.accent, 0.4),
     }
 }
@@ -337,9 +360,19 @@ pub fn check<'a>(
     is_on: bool,
     change: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a> {
+    check_if(style, title, is_on, Some(change))
+}
+
+pub fn check_if<'a>(
+    style: Style,
+    title: impl text::IntoFragment<'a>,
+    is_on: bool,
+    change: Option<impl Fn(bool) -> Message + 'a>,
+) -> Element<'a> {
+    let amount = if change.is_some() { 1.0 } else { 0.4 };
     checkbox(is_on)
         .label(title)
-        .on_toggle(change)
+        .on_toggle_maybe(change)
         .size(style.size * 1.2)
         .spacing(GAP)
         .text_size(style.size)
@@ -355,15 +388,16 @@ pub fn check<'a>(
             } else {
                 fade(style.text, 0.3)
             };
+            let ground = if is_on { style.accent } else { style.surface };
             checkbox::Style {
-                background: Background::Color(if is_on { style.accent } else { style.surface }),
+                background: Background::Color(fade(ground, amount)),
                 icon_color: style.accent_text,
                 border: Border {
-                    color: edge,
+                    color: fade(edge, amount),
                     width: 1.0,
                     radius: Radius::from(5.0),
                 },
-                text_color: Some(style.text),
+                text_color: Some(fade(style.text, amount)),
             }
         })
         .into()
@@ -398,6 +432,106 @@ where
             },
         })
         .menu_style(move |_| menu_style(style))
+        .into()
+}
+
+pub fn choice_if<'a, T: Clone + PartialEq + 'a>(
+    style: Style,
+    options: Vec<Named<T>>,
+    chosen: &T,
+    is_possible: bool,
+    change: impl Fn(T) -> Message + 'a,
+) -> Element<'a> {
+    let known = options.iter().find(|own| own.0 == *chosen).cloned();
+    if is_possible {
+        return choice(style, options, known, move |own| change(own.0));
+    }
+    let name = known.map(|own| own.1).unwrap_or_default();
+    container(label(style, name).color(fade(style.text, 0.4)))
+        .padding([6, 10])
+        .width(Length::Fill)
+        .clip(true)
+        .style(move |_| container::Style {
+            border: Border {
+                color: fade(style.border, 0.6),
+                ..border(style)
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+pub fn adder<'a, T: Clone + PartialEq + 'a>(
+    style: Style,
+    hint: &'a str,
+    options: Vec<Named<T>>,
+    to: impl Fn(T) -> Message + 'a,
+) -> Element<'a> {
+    let colour = if options.is_empty() {
+        fade(style.muted, 0.5)
+    } else {
+        style.muted
+    };
+    pick_list(options, None::<Named<T>>, move |own| to(own.0))
+        .placeholder(hint)
+        .width(Length::Fill)
+        .text_size(style.size)
+        .font(style.font)
+        .padding([6, 10])
+        .style(move |_, _| pick_list::Style {
+            text_color: style.text,
+            placeholder_color: colour,
+            handle_color: colour,
+            background: Background::Color(Color::TRANSPARENT),
+            border: border(style),
+        })
+        .menu_style(move |_| menu_style(style))
+        .into()
+}
+
+pub fn tag<'a>(
+    style: Style,
+    sign: Element<'a>,
+    name: String,
+    go: Message,
+    drop: Message,
+) -> Element<'a> {
+    let flat = move |_: &iced::Theme, status| button_style(style, Look::Flat, status);
+    let name = row![sign, label(style, name)]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    let name = button(name).padding([3, 6]).on_press(go).style(flat);
+    let cross = container(symbol("x", 12.0, style.muted))
+        .center_x(20)
+        .center_y(20);
+    let cross = button(cross).padding(0).on_press(drop).style(flat);
+    container(row![name, cross].align_y(Alignment::Center))
+        .padding(2)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(style.surface)),
+            border: border(style),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+pub fn face_ring<'a>(style: Style, face: Element<'a>, is_chosen: bool) -> Element<'a> {
+    let colour = if is_chosen {
+        style.accent
+    } else {
+        style.background
+    };
+    container(face)
+        .padding(3)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(style.background)),
+            border: Border {
+                color: colour,
+                width: 2.0,
+                radius: Radius::from(100.0),
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 

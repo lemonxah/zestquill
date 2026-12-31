@@ -2,6 +2,7 @@ mod disk;
 mod form;
 mod lay;
 mod peek;
+mod pictures;
 mod plan;
 mod read;
 mod store;
@@ -11,8 +12,9 @@ mod tree;
 mod zips;
 
 pub use disk::{lock, write_whole};
-pub use form::slug;
+pub use form::{Loose, More, slug};
 pub use peek::{Peek, peek};
+pub use pictures::{keep_picture, picture};
 pub use read::Damage;
 pub use store::{Opened, Outside, Saved, Store, folder_for};
 pub use zips::{Version, pack};

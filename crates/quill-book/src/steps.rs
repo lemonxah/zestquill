@@ -1,6 +1,8 @@
 use crate::book::{Book, Chat, Piece};
 use crate::cast::Stage;
 use crate::chapters::Chapter;
+use crate::files::Loose;
+use crate::front::Matter;
 use crate::idea::{Idea, Thought};
 use crate::notes::Note;
 use crate::points::Point;
@@ -28,12 +30,17 @@ struct Step {
 struct Things {
     stage: Stage,
     notes: Vec<Note>,
+    sections: Vec<String>,
+    names: [String; 3],
+    matter: Matter,
+    export: Loose,
 }
 
 #[derive(Clone, Debug)]
 enum Kept {
     Text(Box<Step>),
     Things(Things),
+    All(Box<Step>, Things),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -49,7 +56,17 @@ impl Things {
         Self {
             stage: book.stage.clone(),
             notes: book.notes.clone(),
+            sections: book.sections.clone(),
+            names: [&book.subtitle, &book.author, &book.language].map(String::clone),
+            matter: book.matter.clone(),
+            export: book.export.clone(),
         }
+    }
+
+    fn put(self, book: &mut Book) {
+        (book.stage, book.notes, book.sections) = (self.stage, self.notes, self.sections);
+        [book.subtitle, book.author, book.language] = self.names;
+        (book.matter, book.export) = (self.matter, self.export);
     }
 }
 
@@ -58,13 +75,18 @@ impl Kept {
         match self {
             Self::Text(_) => Self::Text(Box::new(Step::of(book))),
             Self::Things(_) => Self::Things(Things::of(book)),
+            Self::All(..) => Self::All(Box::new(Step::of(book)), Things::of(book)),
         }
     }
 
     fn put(self, book: &mut Book) {
         match self {
             Self::Text(step) => step.put(book),
-            Self::Things(things) => (book.stage, book.notes) = (things.stage, things.notes),
+            Self::Things(things) => things.put(book),
+            Self::All(step, things) => {
+                step.put(book);
+                things.put(book);
+            }
         }
     }
 }
@@ -144,6 +166,11 @@ impl Steps {
     pub fn note_things(&mut self, book: &Book) {
         (self.typed, self.filled) = (None, None);
         self.push(Kept::Things(Things::of(book)));
+    }
+
+    pub fn note_all(&mut self, book: &Book) {
+        (self.typed, self.filled) = (None, None);
+        self.push(Kept::All(Box::new(Step::of(book)), Things::of(book)));
     }
 
     pub fn note_field(&mut self, book: &Book, field: &str, is_text: bool, now: Instant) {
@@ -302,5 +329,21 @@ mod tests {
         assert_eq!(book.stage.card("Mara").unwrap().who, "an innkeeper");
         steps.ahead(&mut book);
         assert!(book.pieces.last().unwrap().text.contains("Jem leaves."));
+    }
+
+    #[test]
+    fn a_change_of_text_and_cards_is_one_step() {
+        let mut book = told();
+        let mut steps = Steps::default();
+        let id = book.think("A lamp").unwrap();
+        steps.note_all(&book);
+        book.drop_thought(id);
+        book.stage.card_mut("Mara").unwrap().who = "Has a lamp".into();
+        book.sections.push("Food".into());
+        steps.back(&mut book);
+        let who = &book.stage.card("Mara").unwrap().who;
+        assert!(book.thoughts.len() == 1 && who != "Has a lamp" && book.sections.is_empty());
+        steps.ahead(&mut book);
+        assert!(book.thoughts.is_empty() && book.sections == ["Food"]);
     }
 }

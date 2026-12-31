@@ -1,4 +1,5 @@
 use crate::book::Book;
+use crate::files::More;
 use crate::words::{cut, is_alike, plain, root, short};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -74,6 +75,8 @@ pub struct Note {
     pub is_local: bool,
     #[serde(skip)]
     pub page: String,
+    #[serde(skip)]
+    pub more: More,
 }
 
 impl Kind {

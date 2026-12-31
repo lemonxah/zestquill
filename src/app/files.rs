@@ -15,9 +15,11 @@ pub enum Ask {
     Open,
     Home,
     Pack(PathBuf),
+    Export(String),
+    Cover,
 }
 
-fn pick(ask: Ask, start: PathBuf) -> Task<Message> {
+pub fn pick(ask: Ask, start: PathBuf) -> Task<Message> {
     let dialog = rfd::AsyncFileDialog::new().set_directory(&start);
     let asked = ask.clone();
     let chosen = async move {
@@ -38,6 +40,17 @@ fn pick(ask: Ask, start: PathBuf) -> Task<Message> {
                     .set_file_name(format!("{name}.zip"))
                     .save_file()
                     .await
+            }
+            Ask::Export(name) => {
+                let ending = name.rsplit('.').next().unwrap_or_default();
+                let dialog = dialog.set_title("Export the book");
+                let dialog = dialog.add_filter(ending.to_uppercase(), &[ending]);
+                dialog.set_file_name(name).save_file().await
+            }
+            Ask::Cover => {
+                let dialog = dialog.set_title("Picture for the cover");
+                let dialog = dialog.add_filter("JPEG and PNG", &["jpg", "jpeg", "png"]);
+                dialog.pick_file().await
             }
         };
         chosen.map(|file| file.path().to_owned())
@@ -111,6 +124,7 @@ impl App {
             old.close();
         }
         self.count += 1;
+        self.press = None;
         let (number, news) = (self.count, self.news.clone());
         let folder = store.folder.clone();
         let folder = folder.canonicalize().unwrap_or(folder);
@@ -330,6 +344,8 @@ impl App {
                 Ok(count) => self.tell(format!("{count} files were packed."), None),
                 Err(error) => self.tell(error.to_string(), None),
             },
+            Ask::Export(_) => self.start_export(path),
+            Ask::Cover => self.take_cover(&path),
         }
         Task::none()
     }

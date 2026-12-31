@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Book editor with role play, chapters, characters and world notes"
 arch=('x86_64')
 url="https://github.com/lemonxah/zestquill"
-license=('MIT' 'OFL-1.1' 'ISC')
+license=('MIT' 'OFL-1.1' 'ISC' 'Apache-2.0')
 options=('!lto' '!debug')
 depends=(
   'curl'

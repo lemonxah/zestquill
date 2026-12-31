@@ -1,4 +1,5 @@
 use crate::book::Book;
+use crate::places::Side;
 use crate::words::{cut, short};
 use std::collections::BTreeSet;
 
@@ -23,6 +24,7 @@ pub struct Point {
     pub cards: Vec<String>,
     pub lines: Vec<u32>,
     pub is_folded: bool,
+    pub more: Vec<String>,
     pub points: Vec<Point>,
 }
 
@@ -93,6 +95,11 @@ fn level<'a>(points: &'a mut Vec<Point>, path: &[usize]) -> &'a mut Vec<Point> {
         own = &mut own[*place].points;
     }
     own
+}
+
+fn height(points: &[Point]) -> usize {
+    let inside = points.iter().map(|point| 1 + height(&point.points));
+    inside.max().unwrap_or(0)
 }
 
 pub fn walk(points: &[Point]) -> Vec<(usize, &Point)> {
@@ -212,22 +219,31 @@ impl Book {
         true
     }
 
-    pub fn put_point(&mut self, id: u32, before: u32) -> bool {
+    pub fn place_point(&mut self, id: u32, other: u32, side: Side) -> bool {
         let is_inside = self
             .point(id)
-            .is_none_or(|own| own.id == before || find(&own.points, before).is_some());
-        if is_inside || self.point(before).is_none() {
+            .is_none_or(|own| own.id == other || find(&own.points, other).is_some());
+        let Some(path) = home(&self.points, other).filter(|_| !is_inside) else {
+            return false;
+        };
+        let deep = self.point(id).map_or(0, |own| height(&own.points));
+        if path.len() + usize::from(side == Side::Inside) + deep > DEEP {
             return false;
         }
         let Some(point) = self.remove_point(id) else {
             return false;
         };
-        let Some(path) = home(&self.points, before) else {
-            self.points.push(point);
+        if side == Side::Inside {
+            if let Some(other) = self.point_mut(other) {
+                other.is_folded = false;
+                other.points.push(point);
+            }
             return true;
-        };
+        }
+        let path = home(&self.points, other).unwrap_or_default();
         if let Some((place, above)) = path.split_last() {
-            level(&mut self.points, above).insert(*place, point);
+            let place = place + usize::from(side == Side::After);
+            level(&mut self.points, above).insert(place, point);
         }
         true
     }
@@ -332,13 +348,20 @@ mod tests {
             told(&book),
             [(0, first), (1, next), (0, under), (0, second)]
         );
-        assert!(book.put_point(second, next));
+        assert!(book.place_point(second, next, Side::Before));
         assert_eq!(
             told(&book),
             [(0, first), (1, second), (1, next), (0, under)]
         );
-        assert!(!book.put_point(first, next) && !book.put_point(first, first));
-        assert_eq!(told(&book).len(), 4);
+        for side in [Side::Before, Side::Inside, Side::After] {
+            assert!(!book.place_point(first, next, side) && !book.place_point(first, first, side));
+        }
+        assert!(book.place_point(under, second, Side::Inside));
+        assert!(book.place_point(next, first, Side::After));
+        assert_eq!(
+            told(&book),
+            [(0, first), (1, second), (2, under), (0, next)]
+        );
     }
 
     #[test]

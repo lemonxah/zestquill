@@ -1,15 +1,19 @@
 mod bar;
+mod details;
 pub mod idea;
 pub mod list;
 mod middle;
+mod outline;
 pub mod popups;
 pub mod side;
 mod start;
+mod ties;
+pub mod times;
 
 pub use popups::found_row;
 
 use crate::app::{App, Message};
-use crate::kit::{Element, filled, grip};
+use crate::kit::{Element, carry, filled, grip};
 use crate::play;
 use iced::widget::{column, container, opaque, row, space, stack};
 use iced::{Fill, Length};
@@ -20,6 +24,7 @@ pub const MIDDLE: &str = "middle";
 pub const SIDE: &str = "side panel";
 pub const TOOLS: &str = "tools";
 pub const STATUS: &str = "status";
+pub const PRESS: &str = "press";
 
 impl App {
     pub fn view(&self) -> Element<'_> {
@@ -82,10 +87,10 @@ impl App {
         if let Some(told) = &self.told {
             layers = layers.push(self.told(told));
         }
-        container(layers)
+        let whole = container(layers)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| filled(style.background))
-            .into()
+            .style(move |_| filled(style.background));
+        carry(style, whole, self.lifted_label(), Message::Lift(None))
     }
 }

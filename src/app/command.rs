@@ -1,13 +1,13 @@
 use super::fields::{Chosen, Key};
 use super::popup::{Named, New, Popup, SHOWN, Seek, line_id};
 use super::project::{Project, Section};
-use super::{App, FOUND, Line, Message, PAGE, focus};
+use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
 use crate::page::Act;
 use iced::Task;
 use iced::widget::operation;
 use quill_book::find::What;
 use quill_book::pages::Pick;
-use quill_book::{Card, Kind, Note, Owner, Shift, Stand};
+use quill_book::{Card, Entry, Kind, Note, Owner, Shift, Stand};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +44,7 @@ pub enum Command {
     TakeName,
     Archive(PathBuf, bool),
     Pack(PathBuf),
+    Export,
     ShowFolder(PathBuf),
     AskTrash(PathBuf),
     Trash(PathBuf),
@@ -80,6 +81,13 @@ pub enum Command {
     ChapterOf(u32),
     JoinPoint(u32),
     RemovePoint(u32),
+    PointCard(u32, String, bool),
+    PointLine(u32, u32, bool),
+    PlanChapters,
+    FollowPlan,
+    Knows(u32, String, bool),
+    NoteChapter(u32, Option<u32>),
+    GoToEntry(Entry),
     Beside(u32, bool),
     ThoughtToPoint(u32),
     ThoughtToCard(u32),
@@ -250,6 +258,7 @@ impl App {
                 return self.open_popup(Popup::Thought(String::new()));
             }
             Command::Books => self.go_to_section(Section::Books),
+            Command::Export => self.go_to_section(Section::Export),
             Command::MakeBook
             | Command::OpenOther
             | Command::Open(_)
@@ -385,8 +394,21 @@ impl App {
                 return focus(Key::Name.id());
             }
             Command::RemoveNote(id) => {
-                project.change_things(|book| book.remove_note(id));
+                project.change_all(|book| book.drop_note(id));
                 self.tell("The page was deleted.", Some(Command::Undo));
+            }
+            Command::Knows(id, name, is_in) => {
+                project.change_note(id, |note| change_list(&mut note.knows, name, is_in));
+            }
+            Command::NoteChapter(id, chapter) => {
+                project.change_note(id, |note| note.chapter = chapter);
+            }
+            Command::GoToEntry(entry) => {
+                return self.go_to(match entry {
+                    Entry::Card(name) => What::Card(name),
+                    Entry::Note(id) => What::Note(id),
+                    Entry::Point(id) => What::Point(id),
+                });
             }
             Command::ThoughtToPoint(id) => {
                 let mut new = None;
@@ -482,9 +504,54 @@ impl App {
                 let text = format!("\u{201c}{name}\u{201d} was deleted.");
                 self.tell(text, Some(Command::Undo));
             }
-            command => return follow_points(project, command),
+            command => return self.follow_points(command),
         }
         focus(PAGE)
+    }
+
+    fn follow_points(&mut self, command: Command) -> Task<Message> {
+        let Some(project) = &mut self.project else {
+            return Task::none();
+        };
+        if let Command::ChapterOf(id) = command {
+            let new = chapter_of(project, id);
+            project.show_book();
+            project.go_to_chapter(new);
+            return focus(PAGE);
+        }
+        let is_new = matches!(command, Command::NewPoint(_) | Command::PointUnder(_));
+        let to = change_points(project, command);
+        match to {
+            Some(id) if project.section == Section::Idea => focus(Key::Point(id).id()),
+            Some(id) if is_new => {
+                self.choose(Chosen::Point(id));
+                focus(SIDE_POINT)
+            }
+            _ => Task::none(),
+        }
+    }
+}
+
+fn chapter_of(project: &mut Project, id: u32) -> u32 {
+    let mut new = 0;
+    project.change(|book| {
+        let title = book.point(id).map(|point| point.text.clone());
+        let title = quill_book::words::short(&title.unwrap_or_default(), 60);
+        if let Some(last) = book.chapters.last().map(|own| own.id) {
+            book.go_to(last);
+        }
+        new = book.new_chapter(&title);
+        if let Some(point) = book.point_mut(id) {
+            point.chapter = Some(new);
+        }
+    });
+    new
+}
+
+fn change_list<T: PartialEq>(all: &mut Vec<T>, own: T, is_in: bool) {
+    all.retain(|known| *known != own);
+    if is_in {
+        all.push(own);
     }
 }
 
@@ -507,7 +574,7 @@ fn new_chapter(project: &mut Project, after: Option<u32>) -> Task<Message> {
     focus(PAGE)
 }
 
-fn follow_points(project: &mut Project, command: Command) -> Task<Message> {
+fn change_points(project: &mut Project, command: Command) -> Option<u32> {
     let mut to = None;
     match command {
         Command::NewPoint(after) => project.change(|book| to = book.add_point(after, "")),
@@ -538,23 +605,20 @@ fn follow_points(project: &mut Project, command: Command) -> Task<Message> {
                 point.chapter = chapter;
             }
         }),
-        Command::ChapterOf(id) => {
-            let mut new = 0;
-            project.change(|book| {
-                let title = book.point(id).map(|point| point.text.clone());
-                let title = quill_book::words::short(&title.unwrap_or_default(), 60);
-                if let Some(last) = book.chapters.last().map(|own| own.id) {
-                    book.go_to(last);
-                }
-                new = book.new_chapter(&title);
-                if let Some(point) = book.point_mut(id) {
-                    point.chapter = Some(new);
-                }
-            });
-            project.show(Section::Chapters);
-            project.go_to_chapter(new);
-            return focus(PAGE);
-        }
+        Command::PointCard(id, name, is_in) => project.change(|book| {
+            if let Some(point) = book.point_mut(id) {
+                change_list(&mut point.cards, name, is_in);
+            }
+        }),
+        Command::PointLine(id, line, is_in) => project.change(|book| {
+            if let Some(point) = book.point_mut(id) {
+                change_list(&mut point.lines, line, is_in);
+            }
+        }),
+        Command::PlanChapters => project.change(quill_book::Book::plan_chapters),
+        Command::FollowPlan => project.change(|book| {
+            book.follow_plan();
+        }),
         Command::JoinPoint(id) => {
             to = Some(id);
             project.change(|book| {
@@ -570,7 +634,7 @@ fn follow_points(project: &mut Project, command: Command) -> Task<Message> {
         Command::Beside(id, is_back) => to = beside(project, id, is_back).or(Some(id)),
         _ => {}
     }
-    to.map_or(Task::none(), |id| focus(Key::Point(id).id()))
+    to
 }
 
 fn beside(project: &Project, id: u32, is_back: bool) -> Option<u32> {

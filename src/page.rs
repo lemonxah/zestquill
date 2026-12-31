@@ -92,7 +92,18 @@ pub struct Page {
     grain: Option<(u8, Place, Place)>,
     copied: Option<(String, String)>,
     tints: Tints,
+    heads: Vec<String>,
     flow: RefCell<Flow>,
+}
+
+fn heads(book: &Book) -> Vec<String> {
+    let heads = book.chapters.iter().zip(book.numbers());
+    let heads = heads.map(|(chapter, number)| match number {
+        Some(number) => format!("Chapter {number}"),
+        None if chapter.is_out => "Not part of the book".into(),
+        None => String::new(),
+    });
+    heads.collect()
 }
 
 fn face(dress: Dress, zoom: f32) -> (Face, Room, f32) {
@@ -159,6 +170,7 @@ impl Page {
             grain: None,
             copied: None,
             tints: Vec::new(),
+            heads: Vec::new(),
             flow: RefCell::new(Flow::new(face, room, measure)),
         };
         page.sync(book);
@@ -214,6 +226,7 @@ impl Page {
                 seams.map(|(range, _, _)| range).collect()
             })
             .collect();
+        self.heads = heads(book);
         self.from = self.marked(self.from, marks[0]);
         self.at = self.marked(self.at, marks[1]);
         self.flow.get_mut().settle(&self.pages, &self.tints);

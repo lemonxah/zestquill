@@ -14,6 +14,7 @@ fn tail(point: &Point) -> String {
     if point.is_folded {
         words.push("folded".into());
     }
+    words.extend(point.more.iter().cloned());
     if !point.cards.is_empty() {
         words.push(format!("with:{}", point.cards.join(", ")));
     }
@@ -53,6 +54,8 @@ fn known(point: &mut Point, tail: &str) {
                 .collect();
         } else if word == "folded" {
             point.is_folded = true;
+        } else {
+            point.more.push(word.to_owned());
         }
     }
 }

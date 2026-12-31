@@ -92,7 +92,7 @@ impl Rig {
         rig
     }
 
-    fn place_of(&self, id: &'static str) -> Rectangle {
+    fn bounds(&self, id: &'static str) -> Rectangle {
         let mut shown = self.simulator();
         shown.find(selector::id(id)).unwrap().bounds()
     }
@@ -305,19 +305,19 @@ fn nothing_moves_while_an_answer_comes_in() {
     rig.answer(GOOSE);
     rig.say(HERS);
     let question = rig.until(Job::Tell);
-    let (frames, foot) = (rig.frames(), rig.place_of(FOOT));
-    let field = rig.place_of(DRAFT);
+    let (frames, foot) = (rig.frames(), rig.bounds(FOOT));
+    let field = rig.bounds(DRAFT);
     for piece in ["She puts ", "a bucket ", "under the hole in the roof. "] {
         rig.app
             .play_heard(question.number, Heard::Piece(piece.into()));
-        assert_eq!((rig.frames(), rig.place_of(FOOT)), (frames.clone(), foot));
-        assert_eq!(rig.place_of(DRAFT), field);
+        assert_eq!((rig.frames(), rig.bounds(FOOT)), (frames.clone(), foot));
+        assert_eq!(rig.bounds(DRAFT), field);
     }
     rig.app.play_heard(question.number, Heard::End(RAIN.into()));
-    assert_eq!((rig.frames(), rig.place_of(FOOT)), (frames.clone(), foot));
+    assert_eq!((rig.frames(), rig.bounds(FOOT)), (frames.clone(), foot));
     rig.app.seat().trouble = Some("The partner did not answer.".into());
-    assert_eq!((rig.frames(), rig.place_of(DRAFT)), (frames, field));
-    let turns = rig.place_of(TURNS);
+    assert_eq!((rig.frames(), rig.bounds(DRAFT)), (frames, field));
+    let turns = rig.bounds(TURNS);
     assert!(turns.height > 100.0 && turns.y + turns.height <= foot.y + 1.0);
 }
 
@@ -325,10 +325,10 @@ fn nothing_moves_while_an_answer_comes_in() {
 fn without_a_model_one_card_shows_the_way_to_it() {
     let mut rig = Rig::at_play();
     rig.answer(GOOSE);
-    let foot = rig.place_of(FOOT);
+    let foot = rig.bounds(FOOT);
     rig.app.play_states(Default::default(), Some(16_000));
     rig.show("play-nobody");
-    assert_eq!(rig.place_of(FOOT), foot);
+    assert_eq!(rig.bounds(FOOT), foot);
     let has = |rig: &Rig, text: &str| rig.texts().iter().any(|(own, _)| own.contains(text));
     assert!(has(&rig, "There is no model on this computer yet"));
     rig.say(HERS);
@@ -338,7 +338,7 @@ fn without_a_model_one_card_shows_the_way_to_it() {
     states[Mind::Nemo as usize] = State::Coming(41);
     rig.app.play_states(states, Some(16_000));
     assert!(has(&rig, "41 %"));
-    assert_eq!(rig.place_of(FOOT), foot);
+    assert_eq!(rig.bounds(FOOT), foot);
     rig.tell(own(Own::Minds));
     rig.show("play-minds");
 }

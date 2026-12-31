@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Trim {
     Small,
@@ -12,7 +14,8 @@ pub enum Trim {
     },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Face {
     #[default]
     Garamond,
@@ -20,21 +23,24 @@ pub enum Face {
     Source,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Script {
     #[default]
     Times,
     Courier,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Paper {
     #[default]
     Letter,
     A4,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Numbers {
     None,
     Figure,
@@ -44,7 +50,8 @@ pub enum Numbers {
     ChapterWord,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Start {
     Plain,
     #[default]
@@ -52,7 +59,8 @@ pub enum Start {
     DropCapital,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Mark {
     #[default]
     Stars,
@@ -144,7 +152,82 @@ impl Trim {
     }
 }
 
+impl Face {
+    pub const ALL: [Self; 3] = [Self::Garamond, Self::Libertinus, Self::Source];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Garamond => "EB Garamond",
+            Self::Libertinus => "Libertinus Serif",
+            Self::Source => "Source Serif 4",
+        }
+    }
+}
+
+impl Script {
+    pub const ALL: [Self; 2] = [Self::Times, Self::Courier];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Times => "Like Times",
+            Self::Courier => "Like a typewriter",
+        }
+    }
+}
+
+impl Numbers {
+    pub const ALL: [Self; 5] = [
+        Self::ChapterFigure,
+        Self::ChapterWord,
+        Self::Figure,
+        Self::Word,
+        Self::None,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "no number",
+            Self::Figure => "1",
+            Self::Word => "One",
+            Self::ChapterFigure => "Chapter 1",
+            Self::ChapterWord => "Chapter One",
+        }
+    }
+}
+
+impl Start {
+    pub const ALL: [Self; 3] = [Self::SmallCapitals, Self::DropCapital, Self::Plain];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::SmallCapitals => "small capitals",
+            Self::DropCapital => "large first letter",
+        }
+    }
+}
+
+impl Mark {
+    pub const ALL: [Self; 2] = [Self::Stars, Self::Ornament];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stars => "* * *",
+            Self::Ornament => "\u{2766}",
+        }
+    }
+}
+
 impl Paper {
+    pub const ALL: [Self; 2] = [Self::Letter, Self::A4];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Letter => "US Letter",
+            Self::A4 => "A4",
+        }
+    }
+
     pub fn inches(self) -> (f32, f32) {
         match self {
             Self::Letter => (8.5, 11.0),

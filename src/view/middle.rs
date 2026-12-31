@@ -1,7 +1,7 @@
 use crate::app::command::Command;
 use crate::app::fields::Chosen;
 use crate::app::popup::line_id;
-use crate::app::project::{Project, Section};
+use crate::app::project::{Board, Project, Section};
 use crate::app::{App, Line, Message, PAGE, Told};
 use crate::kit::{
     Element, Look, clipped, filled, input, line, raised, small, symbol_button, text_button,
@@ -10,7 +10,7 @@ use crate::kit::{
 use crate::page::page;
 use crate::view::list::number;
 use iced::widget::{Id, column, container, opaque, row, space, stack};
-use iced::{Bottom, Center, Fill, Right};
+use iced::{Bottom, Center, Fill};
 use quill_book::pages::Pick;
 
 const TOOL: f32 = 40.0;
@@ -30,10 +30,13 @@ impl App {
     }
 
     pub(super) fn centre<'a>(&'a self, project: &'a Project) -> Element<'a> {
-        let content = if project.section == Section::Idea {
-            self.idea(project)
-        } else {
-            self.page(project)
+        let content = match project.board() {
+            _ if project.section == Section::Idea => self.idea(project),
+            _ if project.section == Section::Export => self.press_pages(project),
+            Some(Board::Outline) => self.outline(project),
+            Some(Board::Ties) => self.relationships(project),
+            Some(Board::Times) => self.timeline(project),
+            None => self.page(project),
         };
         let mut layers = stack![container(content).width(Fill).height(Fill)];
         if let Some(question) = self.question(project) {
@@ -56,8 +59,8 @@ impl App {
 
     pub(super) fn tools<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let style = self.style;
-        let is_book = project.section != Section::Idea;
-        let has_card = project.chosen != Chosen::Nothing;
+        let is_book = project.is_page_shown();
+        let has_card = project.chosen != Chosen::Nothing && !self.is_press_open();
         let (has_back, has_ahead) = (project.has_back(), project.has_ahead());
         let is_italic = is_book && project.page.is_picked(Pick::Italic);
         let is_bold = is_book && project.page.is_picked(Pick::Bold);
@@ -128,28 +131,29 @@ impl App {
     pub(super) fn status<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let style = self.style;
         let size = style.size;
-        let count = |name: &'static str, count: Option<usize>| {
-            let text = count.map(|count| format!("{name}: {} words", number(count)));
-            container(small(style, text.unwrap_or_default())).width(size * 13.0)
+        let count = |name: &'static str, count: usize| {
+            let text = format!("{name}: {} words", number(count));
+            container(small(style, text)).width(size * 12.5).clip(true)
         };
         let here = project.chapter_here().map_or(0, |id| project.words_in(id));
-        let selected = Some(project.words_selected()).filter(|count| *count > 0);
-        let (state, colour) = match &project.trouble {
-            Some(error) => (format!("Not saved: {error}"), style.danger),
-            None if project.is_saved() => ("Saved".into(), style.muted),
-            None => ("Not saved yet".into(), style.muted),
+        let selected = project.words_selected();
+        let state = match &project.trouble {
+            None if project.is_saved() => "Saved",
+            _ => "Not saved yet",
         };
-        let state = clipped(small(style, state).color(colour)).align_x(Right);
-        let status = row![
-            count("Chapter", Some(here)),
-            count("Book", Some(project.words())),
-            count("Selected", selected),
-            state,
-        ]
-        .align_y(Center)
-        .spacing(8)
-        .padding([0, 12])
-        .height((size * 1.9).round());
+        let state = container(small(style, state)).width(size * 7.5).clip(true);
+        let trouble = project.trouble.as_deref().unwrap_or_default();
+        let trouble = clipped(small(style, trouble).color(style.danger));
+        let here = if selected > 0 {
+            count("Selected", selected)
+        } else {
+            count("Chapter", here)
+        };
+        let status = row![state, here, count("Book", project.words()), trouble]
+            .align_y(Center)
+            .spacing(8)
+            .padding([0, 12])
+            .height((size * 1.9).round());
         let status = container(status)
             .id(super::STATUS)
             .style(move |_| filled(style.sidebar));

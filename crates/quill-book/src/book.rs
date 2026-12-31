@@ -1,6 +1,7 @@
 pub use crate::cast::{Card, Field, Owner, Pronoun, Stage, Tone};
 pub use crate::chapters::Chapter;
 pub use crate::chats::Chat;
+use crate::files::{Loose, More};
 use crate::front::Matter;
 use crate::genre::Genre;
 use crate::idea::{Idea, Thought};
@@ -65,6 +66,8 @@ pub struct Piece {
     pub who: String,
     pub is_local: bool,
     pub neutral: String,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +118,8 @@ pub struct Book {
     pub draft: String,
     pub has_open_secrets: bool,
     #[serde(skip)]
+    pub export: Loose,
+    #[serde(skip)]
     pub idea: Idea,
     #[serde(skip)]
     pub thoughts: Vec<Thought>,
@@ -126,6 +131,10 @@ pub struct Book {
     pub chats: Vec<Chat>,
     #[serde(skip)]
     pub pieces: Vec<Arc<Piece>>,
+    #[serde(skip)]
+    pub more: More,
+    #[serde(skip)]
+    pub state: Loose,
 }
 
 fn drop_first<T>(all: &mut Vec<T>, most: usize) {

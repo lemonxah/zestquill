@@ -60,15 +60,14 @@ fn bound(press: KeyPress, is_draft: bool) -> Option<Binding<app::Message>> {
 impl App {
     pub(crate) fn way_button<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let style = self.style;
-        let title = clipped(muted(style, project.book.title.as_str())).align_x(Center);
-        let title = button(title)
+        let name = muted(style, project.book.way.mode.name());
+        let title = button(container(name).center_x(style.size * 5.5))
             .padding([5, 8])
-            .width(Fill)
             .on_press(app::Message::Play(Message::Way))
             .style(move |_, status| button_style(style, Look::Flat, status));
         let hint = "How this book is written";
         container(hinted(style, title, hint, tooltip::Position::Bottom))
-            .width(Fill)
+            .center_x(Fill)
             .into()
     }
 

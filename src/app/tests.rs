@@ -1,5 +1,8 @@
+mod boards;
+mod export;
 mod play;
 
+use super::carry::{Goal, Thing};
 use super::*;
 use crate::page::Motion;
 use crate::view::{BAR, LIST_PANEL, MIDDLE, SIDE, STATUS, TOOLS};
@@ -146,6 +149,33 @@ impl Rig {
         let messages: Vec<Message> = shown.into_messages().collect();
         assert!(!messages.is_empty(), "nothing happens at {text}");
         messages.into_iter().for_each(|message| self.tell(message));
+    }
+
+    fn place_of(&self, text: &str) -> Rectangle {
+        let own = self.texts().into_iter().find(|own| own.0 == text);
+        own.unwrap_or_else(|| panic!("{text} is not shown")).1
+    }
+
+    fn drag(&mut self, from: Point, to: Point) {
+        let moved =
+            |position: Point| iced::Event::Mouse(iced::mouse::Event::CursorMoved { position });
+        let left = iced::mouse::Button::Left;
+        let mut shown = self.simulator();
+        shown.point_at(from);
+        shown.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(left))]);
+        let near = from + iced::Vector::new(9.0, 9.0);
+        shown.point_at(near);
+        shown.simulate([moved(near)]);
+        let messages: Vec<Message> = shown.into_messages().collect();
+        messages.into_iter().for_each(|message| self.tell(message));
+        assert!(self.app.lifted.is_some(), "nothing was lifted at {from:?}");
+        let mut shown = self.simulator();
+        shown.point_at(to);
+        shown.simulate([moved(to)]);
+        shown.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonReleased(left))]);
+        let messages: Vec<Message> = shown.into_messages().collect();
+        messages.into_iter().for_each(|message| self.tell(message));
+        assert!(self.app.lifted.is_none());
     }
 
     fn show(&self, name: &str) {
@@ -368,9 +398,15 @@ fn italics_and_the_box_for_ideas_share_a_key() {
 fn cards_are_filled_renamed_and_deleted_with_undo() {
     let mut rig = Rig::sample();
     rig.with_people();
-    assert_eq!(rig.project().places.len(), 1);
+    assert_eq!(rig.project().around.places.len(), 1);
     rig.tell(Message::Choose(Chosen::Card("Jem".into())));
-    let counts: Vec<usize> = rig.project().places.iter().map(|own| own.1).collect();
+    let counts: Vec<usize> = rig
+        .project()
+        .around
+        .places
+        .iter()
+        .map(|own| own.count)
+        .collect();
     assert_eq!(counts, [3, 1]);
     rig.tell(Message::Type(Line::Name, "Mara".into()));
     assert!(!rig.project().is_name_free());
@@ -792,6 +828,53 @@ fn the_storyline_grows_and_ideas_find_their_place() {
     rig.follow(Command::Undo);
     assert_eq!(rig.book().thoughts.len(), 1);
     assert_eq!(rig.titles().len(), 2);
+}
+
+#[test]
+fn chapters_points_and_ideas_are_dragged() {
+    let mut rig = Rig::sample();
+    let left = |rig: &Rig, text: &str, down: f32| {
+        let bounds = rig.place_of(text);
+        Point::new(bounds.x + 4.0, bounds.y + bounds.height * down)
+    };
+    let from = left(&rig, "Chapter 2", 0.5);
+    let to = left(&rig, "The Inn at the Ford", 0.1);
+    rig.drag(from, to);
+    assert_eq!(rig.titles(), ["", "The Inn at the Ford"]);
+    assert_eq!(rig.text(0), MORE);
+    rig.follow(Command::Undo);
+    let to = left(&rig, "The Inn at the Ford", 0.9);
+    rig.drag(from, to);
+    assert_eq!(rig.titles(), ["The Inn at the Ford", ""]);
+    rig.drag(from, Point::new(900.0, 500.0));
+    assert_eq!(rig.titles(), ["The Inn at the Ford", ""]);
+
+    rig.tell(Message::Section(Section::Idea));
+    for text in ["One", "Two", "Three"] {
+        rig.follow(Command::NewPoint(None));
+        let id = rig.book().points.last().unwrap().id;
+        rig.put(&Key::Point(id), text);
+    }
+    let ids: Vec<u32> = rig.book().points.iter().map(|own| own.id).collect();
+    let project = rig.project();
+    let goal = Goal::Point(ids[0]);
+    project.put(&Thing::Point(ids[2]), &goal, Side::Before);
+    project.put(&Thing::Point(ids[1]), &goal, Side::Inside);
+    assert_eq!(rig.book().points[0].id, ids[2]);
+    assert_eq!(rig.book().points[1].points[0].id, ids[1]);
+    rig.with_people();
+    rig.follow(Command::Think);
+    rig.tell(Message::Type(Line::Thought, "Hates rain".into()));
+    rig.follow(Command::KeepThought);
+    let thought = rig.book().thoughts[0].id;
+    let goal = Goal::Card("Jem".into());
+    rig.project()
+        .put(&Thing::Thought(thought), &goal, Side::Inside);
+    assert!(rig.book().thoughts.is_empty());
+    assert_eq!(fields::card(rig.book(), "Jem").unwrap().page, "Hates rain");
+    rig.follow(Command::Undo);
+    assert_eq!(rig.book().thoughts.len(), 1);
+    assert!(fields::card(rig.book(), "Jem").unwrap().page.is_empty());
 }
 
 #[test]

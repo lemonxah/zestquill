@@ -1,0 +1,49 @@
+{
+  "next": 6,
+  "place": "The inn at the ford",
+  "cast": [
+    "Jem",
+    "Mara"
+  ],
+  "notes": [],
+  "draft": "Jem puts the coins",
+  "refused": [],
+  "used": [],
+  "kept": [
+    [
+      2,
+      {
+        "place": "",
+        "cast": []
+      }
+    ],
+    [
+      3,
+      {
+        "place": "",
+        "cast": []
+      }
+    ],
+    [
+      4,
+      {
+        "place": "",
+        "cast": []
+      }
+    ],
+    [
+      5,
+      {
+        "place": "",
+        "cast": []
+      }
+    ],
+    [
+      6,
+      {
+        "place": "",
+        "cast": []
+      }
+    ]
+  ]
+}

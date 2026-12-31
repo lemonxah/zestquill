@@ -1,4 +1,5 @@
 use crate::book::Book;
+use crate::files::Loose;
 use crate::pages::{Pages, Place};
 use crate::words::cut;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,8 @@ pub struct Remark {
     pub quote: String,
     pub text: String,
     pub is_done: bool,
+    #[serde(flatten)]
+    pub more: Loose,
 }
 
 fn nearest(text: &str, quote: &str, wanted: usize) -> Option<usize> {
@@ -43,7 +46,7 @@ impl Book {
             until,
             quote,
             text: cut(text, LONG),
-            is_done: false,
+            ..Remark::default()
         });
         Some(id)
     }
