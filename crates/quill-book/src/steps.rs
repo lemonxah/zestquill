@@ -163,9 +163,9 @@ impl Step {
     }
 
     fn put(self, book: &mut Book) {
-        let ids = |pieces: &[Arc<Piece>]| pieces.iter().map(|piece| piece.id).collect();
-        let (old, new): (BTreeSet<u32>, BTreeSet<u32>) = (ids(&book.pieces), ids(&self.pieces));
-        let gone: BTreeSet<u32> = old.difference(&new).copied().collect();
+        let new: BTreeSet<u32> = self.pieces.iter().map(|piece| piece.id).collect();
+        let gone = book.pieces.iter().filter(|piece| !new.contains(&piece.id));
+        let gone: Vec<Arc<Piece>> = gone.cloned().collect();
         let mut before = std::mem::replace(&mut book.pieces, self.pieces);
         before.sort_by_key(|piece| piece.id);
         for piece in &mut book.pieces {

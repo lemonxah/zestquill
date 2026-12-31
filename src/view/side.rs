@@ -15,7 +15,7 @@ use iced::keyboard::key::{Key as Pressed, Named as Press};
 use iced::widget::text_editor::{self, Binding, KeyPress, TextEditor};
 use iced::widget::{column, container, row, space};
 use iced::{Background, Border, Center, Color, Fill, Top};
-use quill_book::{Card, Field, Kind, Note, Shift, State, Step};
+use quill_book::{Card, Field, Kind, Note, Shift, State};
 
 const FIELDS: [(Field, &str, &str); 8] = [
     (Field::Age, "Age", ""),
@@ -262,7 +262,9 @@ impl App {
                 .clip(true);
             let hint = "sister, owes her money \u{2026}";
             let field = self.line_field(project, Key::Relation(place), hint);
-            parts = parts.push(row![to, field, drop].spacing(4).align_y(Top));
+            parts = parts
+                .push(row![to, field, drop].spacing(4).align_y(Top))
+                .push(self.stood_then(project, relation));
         }
         let is_free = |other: &&Card| {
             let mut known = card.relations.iter();
@@ -273,31 +275,6 @@ impl App {
         let hint = "Add a relation to \u{2026}";
         let add = adder(style, hint, others.collect(), Message::Relate);
         parts.push(add).into()
-    }
-
-    fn steps<'a>(&'a self, project: &'a Project, title: &'a str, steps: &'a [Step]) -> Element<'a> {
-        let style = self.style;
-        let mut parts = column![small(style, title)].spacing(6);
-        if steps.is_empty() {
-            parts = parts.push(muted(style, "Nothing yet"));
-        }
-        for (place, step) in steps.iter().enumerate() {
-            let drop = Some(Message::Do(Command::RemoveStep(place)));
-            let drop = symbol_button(style, "x", "This is not right", false, drop);
-            let own = project.book.place_of(step.from);
-            let own = own.map(|own| project.book.pieces[own].chapter);
-            let from = own.map(|own| project.book.heading(own)).unwrap_or_default();
-            let text = column![
-                wrapped(style, step.text.as_str()),
-                clipped(muted(style, from).size(style.size * SMALL)),
-            ];
-            parts = parts.push(
-                row![text.spacing(2).width(Fill), drop]
-                    .spacing(4)
-                    .align_y(Top),
-            );
-        }
-        parts.into()
     }
 
     fn places<'a>(&'a self, project: &'a Project) -> Element<'a> {

@@ -325,18 +325,23 @@ impl Project {
         true
     }
 
-    pub fn replace_on(&mut self, paper: Paper, is_all: bool) {
+    pub fn replace_on(&mut self, paper: Paper, is_all: bool) -> usize {
         let (finding, page) = self.sought(paper);
-        let hits = Finding::hits(page, is_all);
+        let hits = finding.hits(page, is_all);
         if hits.is_empty() {
-            return;
+            return 0;
         }
         let edit = page.pages.replace(&hits, &finding.new);
         if is_all && paper == Paper::Page {
             self.keep_version("before replacing");
         }
         self.apply_on(paper, &edit);
-        Finding::show(self.sought(paper).1);
+        let (finding, page) = self.sought(paper);
+        if is_all {
+            finding.tick_all(false);
+        }
+        Finding::show(page);
+        hits.len()
     }
 
     fn apply_on(&mut self, paper: Paper, edit: &Edit) {

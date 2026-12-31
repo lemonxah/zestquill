@@ -128,7 +128,7 @@ impl App {
             .quiet(self.is_menu_in(window));
         let mut layers = stack![iced::Element::new(shown)];
         if own.finding.is_open {
-            layers = layers.push(self.find_bar(&own.finding, &own.page, paper));
+            layers = layers.push(self.find_bar(project, &own.finding, &own.page, paper));
         }
         let parts = column![
             is_own.then(|| self.pad_tools(project, own)),

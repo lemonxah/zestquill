@@ -33,6 +33,10 @@ impl Paper {
         }
     }
 
+    pub fn hits(self) -> Id {
+        Id::from(format!("hits {self:?}"))
+    }
+
     pub fn line(self, line: Line) -> Id {
         match self {
             Self::Page => line_id(line),

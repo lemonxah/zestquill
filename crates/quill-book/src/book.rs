@@ -353,19 +353,20 @@ impl Book {
             return None;
         }
         let piece = self.pieces.pop()?;
-        self.go_back(&BTreeSet::from([piece.id]));
+        self.go_back(std::slice::from_ref(&piece));
         self.cut_sums(self.now, self.range(self.now).len());
         Some(piece)
     }
 
-    pub fn go_back(&mut self, gone: &BTreeSet<u32>) {
-        if let Some(place) = self.kept.iter().position(|(id, _)| gone.contains(id)) {
+    pub fn go_back(&mut self, gone: &[Arc<Piece>]) {
+        let ids: BTreeSet<u32> = gone.iter().map(|piece| piece.id).collect();
+        if let Some(place) = self.kept.iter().position(|(id, _)| ids.contains(id)) {
             let known = self.kept.drain(place..).next();
-            if let Some((_, stage)) = known {
-                self.stage = stage;
+            if let Some((_, then)) = known {
+                self.stage.back_to(&then, &self.pieces, gone);
             }
         }
-        self.forget(gone);
+        self.forget(&ids);
     }
 
     pub fn rename(&mut self, old: &str, new: &str) {

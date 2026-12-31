@@ -50,6 +50,7 @@ pub struct Flow {
     pub frame: Frame,
     pub measure: f32,
     pub tint: cosmic_text::Color,
+    pub cover: f32,
     laid: HashMap<u64, (Rc<Laid>, u64)>,
     heights: HashMap<u64, f32>,
     turn: u64,
@@ -72,6 +73,7 @@ impl Flow {
             },
             measure,
             tint: cosmic_text::Color::rgb(0, 0, 0),
+            cover: 0.0,
             laid: HashMap::new(),
             heights: HashMap::new(),
             turn: 0,
@@ -237,7 +239,7 @@ impl Flow {
         let mut off = self.anchor.off;
         while off < 0.0 {
             let Some(before) = Self::before(pages, at) else {
-                off = 0.0;
+                off = off.max(-self.cover);
                 break;
             };
             at = before;
@@ -340,18 +342,19 @@ impl Flow {
         let spot = pages.spot(place);
         let height = self.frame.size.height;
         let edge = (height * 0.12).min(90.0);
+        let high = (self.cover + 12.0).min(height * 0.7).max(edge);
         let seen = self.seen(pages, tints);
         let own = seen
             .iter()
             .find(|seen| (seen.sheet, seen.para) == (spot.sheet, spot.para));
         let Some(own) = own else {
-            self.go(pages, tints, place, height * 0.4);
+            self.go(pages, tints, place, (height * 0.4).max(high));
             return;
         };
         let (_, row) = own.laid.caret(spot.shown);
         let (top, bottom) = (own.top + row.top, own.top + row.top + row.height);
-        if top < edge {
-            self.scroll(pages, tints, top - edge);
+        if top < high {
+            self.scroll(pages, tints, top - high);
         } else if bottom > height - edge {
             self.scroll(pages, tints, bottom - height + edge);
         }
@@ -376,7 +379,7 @@ impl Flow {
         for (sheet, own) in pages.sheets.iter().enumerate() {
             for para in 0..own.paras.len() {
                 if (sheet, para) == (self.anchor.sheet, self.anchor.para) {
-                    before = whole + self.anchor.off;
+                    before = whole + self.anchor.off.max(0.0);
                 }
                 whole += self.above(sheet, para) + self.guess(pages, sheet, para);
                 whole += self.below(pages, sheet, para);

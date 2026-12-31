@@ -1,5 +1,6 @@
 mod bar;
 mod details;
+mod finding;
 pub mod idea;
 pub mod list;
 mod middle;
@@ -7,6 +8,7 @@ mod outline;
 pub mod popups;
 pub mod side;
 mod start;
+mod story;
 mod ties;
 pub mod times;
 

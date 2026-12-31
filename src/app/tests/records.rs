@@ -85,6 +85,46 @@ fn what_the_story_did_is_shown_and_can_be_taken_away() {
 }
 
 #[test]
+fn a_card_beside_a_pad_tells_what_is_known_at_its_place() {
+    let mut rig = Rig::sample();
+    rig.with_people();
+    let (first, last) = {
+        let pieces = &rig.book().pieces;
+        (pieces[0].id, pieces.last().unwrap().id)
+    };
+    rig.project().change(|book| {
+        book.grow(first, "Jem", "Jem decides to stay for the winter.");
+        book.grow(last, "Jem", "Jem finds the note beside the bowl.");
+        book.relate(first, "Jem", "Mara", "They do not trust each other.");
+        book.relate(last, "Jem", "Mara", "They keep a secret together.");
+    });
+    rig.tell(Message::Choose(Chosen::Card("Jem".into())));
+    let later = "Later than the place of Pad 1";
+    let relation = "At the place of Pad 1: They do not trust each other.";
+    let has = |rig: &Rig, text: &str| rig.texts().iter().any(|own| own.0 == text);
+    assert!(!has(&rig, later) && !has(&rig, relation));
+    rig.go_to("She looked up");
+    rig.follow(Command::PadHere(false));
+    rig.tell(Message::Choose(Chosen::Card("Jem".into())));
+    let size = rig.app.size;
+    rig.app.size.height = 1240.0;
+    rig.show("records-then");
+    assert!(has(&rig, later) && has(&rig, relation));
+    let top = |rig: &Rig, text: &str| rig.place_of(text).y;
+    let line = top(&rig, later);
+    assert!(top(&rig, "Jem decides to stay for the winter.") < line);
+    assert!(top(&rig, "Jem finds the note beside the bowl.") > line);
+    rig.tell(Message::Shade(Shade::Light));
+    rig.show("records-then-light");
+    rig.app.size = size;
+    let id = rig.pad_shown().unwrap();
+    rig.tell(Message::Beside(super::super::windows::What::Pad(id), true));
+    assert!(rig.pad_shown().is_none() && has(&rig, later));
+    rig.follow(Command::RemoveStep(1));
+    assert!(!has(&rig, later) && has(&rig, relation));
+}
+
+#[test]
 fn notes_are_taken_by_themselves_when_nobody_types() {
     let mut rig = Rig::at_play();
     rig.tell(own(Own::Noting(false)));

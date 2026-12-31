@@ -312,6 +312,16 @@ impl Page {
         self.reveal();
     }
 
+    pub fn cover(&mut self, high: f32) {
+        let flow = self.flow.get_mut();
+        flow.cover = high;
+        flow.settle(&self.pages, &self.tints);
+    }
+
+    pub fn height(&self) -> f32 {
+        self.flow.borrow().frame.size.height
+    }
+
     pub fn reveal(&mut self) {
         let flow = self.flow.get_mut();
         flow.show(&self.pages, &self.tints, self.at);

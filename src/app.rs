@@ -25,6 +25,7 @@ use crate::spelling::{Where, Words};
 use carry::{Goal, Thing};
 use command::Command;
 use fields::{Chosen, Key};
+use finding::Hits;
 use iced::futures::channel::mpsc::UnboundedSender;
 use iced::theme::Mode;
 use iced::widget::{operation, text_editor};
@@ -72,6 +73,7 @@ pub enum Message {
     Act(Act),
     Field(Key, text_editor::Action),
     Word(Where, Point, Point),
+    Hits(Hits),
     Type(Line, String),
     Section(Section),
     Choose(Chosen),
@@ -317,6 +319,18 @@ impl App {
         Task::none()
     }
 
+    pub(crate) fn show_row(&mut self, paper: Paper) -> Task<Message> {
+        let Some(project) = &mut self.project else {
+            return Task::none();
+        };
+        let (finding, page) = project.sought(paper);
+        let top = finding.row_in_sight(page);
+        top.map_or_else(Task::none, |y| {
+            let at = operation::AbsoluteOffset { x: 0.0, y };
+            operation::scroll_to(paper.hits(), at)
+        })
+    }
+
     fn type_line(&mut self, line: Line, text: String) -> Task<Message> {
         match line {
             Line::Find => {
@@ -326,6 +340,7 @@ impl App {
                     finding.words = text;
                     finding.seek(page);
                 }
+                return self.show_row(paper);
             }
             Line::New => {
                 let paper = self.paper_in_use();
@@ -400,6 +415,17 @@ impl App {
             Message::Field(key, action) => {
                 if let Some(project) = &mut self.project {
                     project.type_into(&key, action);
+                }
+            }
+            Message::Hits(act) => {
+                let is_scroll = matches!(act, Hits::Top(_));
+                let paper = self.paper_in_use();
+                if let Some(project) = &mut self.project {
+                    let (finding, page) = project.sought(paper);
+                    finding.follow(page, act);
+                }
+                if !is_scroll {
+                    return self.show_row(paper);
                 }
             }
             Message::Word(place, inside, at) => {

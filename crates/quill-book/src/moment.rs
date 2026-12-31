@@ -94,10 +94,11 @@ fn stage(book: &Book, before: &[Arc<Piece>], after: &[Arc<Piece>], moment: Momen
     let next = after.iter().find(|piece| piece.chapter == moment.chapter);
     let next = next.filter(|_| !is_live);
     let kept = next.and_then(|piece| book.kept.iter().find(|(id, _)| *id == piece.id));
-    if let Some((_, stage)) = kept {
-        return stage.clone();
-    }
     let mut stage = book.stage.clone();
+    if let Some((_, then)) = kept {
+        stage.back_to(then, before, after);
+        return stage;
+    }
     if moment.chapter != book.now || next.is_some() {
         let here = before.last().map(|piece| piece.here.as_slice());
         let here = here.unwrap_or_default();

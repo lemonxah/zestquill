@@ -21,6 +21,7 @@ impl App {
         project.change_things(|book| {
             if let Some(card) = book.stage.card_mut(name) {
                 card.set(Field::Age, &digits);
+                card.is_kept = true;
             }
         });
         let seat = self.partner.seat.as_mut();

@@ -245,14 +245,15 @@ impl Book {
         let start = self.range(chapter).start;
         self.cut_sums(chapter, changed.saturating_sub(start));
         let kept: BTreeSet<u32> = made.iter().map(|piece| piece.id).collect();
-        let gone = old.iter().map(|piece| piece.id);
-        let gone: BTreeSet<u32> = gone.filter(|id| !kept.contains(id)).collect();
+        let gone = old.into_iter().filter(|piece| !kept.contains(&piece.id));
+        let gone: Vec<Arc<Piece>> = gone.collect();
         if gone.is_empty() {
             return;
         }
         if is_end {
             self.go_back(&gone);
         } else {
+            let gone: BTreeSet<u32> = gone.iter().map(|piece| piece.id).collect();
             self.kept.retain(|(id, _)| !gone.contains(id));
             self.forget(&gone);
         }

@@ -42,6 +42,8 @@ The timeline is a drawing or a list. The drawing has a column for each chapter o
 - A right click on a mark has the branches, the storylines it touches and its kind. On a free place it makes a new event there.
 - The wheel scrolls, Ctrl and the wheel zoom, "Fit" shows the whole book. An empty place or the middle button drags the view.
 
+Ctrl+F finds and replaces in the text, or on the pad that is in use. The button with the ticks lists all places with their chapter and the words around them, and shows what each one becomes. A click on a line goes to the place. "All" replaces only the lines with a tick. Up to 5,000 places are listed.
+
 `@Name` in a card, a page, a point or an idea is a link to the entry with this name. Entries that name each other are listed under "Links". A name that is changed is changed in the links too.
 
 ## Scratch pads
@@ -58,6 +60,7 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
 - "Ask" opens the side chat for questions as of the place of the pad. What is selected is quoted into the field. In a window of its own, the pad has the side chat beside it, and F8 opens and closes it there.
 - "Check" goes to the next word that is not known, see below.
+- The card of a character or of a page of the world that is open beside a pad separates what the story did before the place of the pad from what comes later. A relation that was found in the text also shows how it is at this place.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
 ## Spelling

@@ -178,6 +178,16 @@ impl Book {
         own.map(|piece| piece.id)
     }
 
+    pub fn told_before(&self, pin: &Pin) -> impl Fn(u32) -> bool + '_ {
+        let at = self.spot(pin).unwrap_or(usize::MAX);
+        let (place, inside) = self.cut_at(pin.chapter, at);
+        let until = (self.order(pin.chapter), place + usize::from(inside > 0));
+        move |id| {
+            let own = self.place_of(id);
+            own.is_some_and(|own| (self.order(self.pieces[own].chapter), own) < until)
+        }
+    }
+
     pub fn last_chapter(&self) -> Option<u32> {
         let own = self.chapters.iter().rfind(|own| !own.is_out);
         own.or(self.chapters.last()).map(|own| own.id)
@@ -337,5 +347,24 @@ mod tests {
         let mut empty = Book::new("b");
         empty.put_at(None, "First.").unwrap();
         assert_eq!(empty.text(empty.chapters[0].id), "First.");
+    }
+
+    #[test]
+    fn what_was_told_before_a_place_is_known() {
+        let (mut book, one) = book();
+        let two = book.new_chapter("Two");
+        book.add(By::Writer, "Morning came. The door was shut.", Vec::new());
+        let (first, id) = (book.pieces[0].id, book.pieces[1].id);
+        let is_told = |book: &Book, chapter, at, is_after| {
+            let pin = book.pin(chapter, at, is_after).unwrap();
+            let is_told = book.told_before(&pin);
+            [is_told(first), is_told(id)]
+        };
+        assert_eq!(is_told(&book, one, 0, false), [false, false]);
+        assert_eq!(is_told(&book, one, 14, false), [true, false]);
+        assert_eq!(is_told(&book, two, 0, false), [true, false]);
+        assert_eq!(is_told(&book, two, 0, true), [true, true]);
+        let end = book.pin_end(two).unwrap();
+        assert!(!book.told_before(&end)(9999));
     }
 }

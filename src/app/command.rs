@@ -2,7 +2,7 @@ use super::fields::{Chosen, Key, note};
 use super::popup::{Named, New, Popup, SHOWN, Seek, line_id};
 use super::project::{Finding, Project, Section};
 use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
-use crate::pads::Take;
+use crate::pads::{Paper, Take};
 use crate::page::Act;
 use crate::settings::Split;
 use crate::spelling;
@@ -344,30 +344,34 @@ impl App {
             Command::Bold => project.act_on(paper, Act::Look(Pick::Bold)),
             Command::Scene => project.act_on(paper, Act::Scene),
             Command::Find => {
+                let size = self.style.size;
                 let (finding, page) = project.sought(paper);
-                finding.open(page);
+                finding.open(page, size);
                 let id = paper.line(Line::Find);
                 return Task::batch([focus(id.clone()), operation::select_all(id)]);
             }
             Command::NextHit(is_back) => {
                 Finding::next(project.sought(paper).1, is_back);
-                return Task::none();
+                return self.show_row(paper);
             }
             Command::Replace(is_all) => {
-                project.replace_on(paper, is_all);
-                return Task::none();
+                let many = project.replace_on(paper, is_all);
+                if is_all && many > 0 {
+                    self.tell_replaced(paper, many);
+                }
+                return self.show_row(paper);
             }
             Command::Exact => {
                 let (finding, page) = project.sought(paper);
                 finding.how.is_exact = !finding.how.is_exact;
                 finding.seek(page);
-                return Task::none();
+                return self.show_row(paper);
             }
             Command::Whole => {
                 let (finding, page) = project.sought(paper);
                 finding.how.is_whole = !finding.how.is_whole;
                 finding.seek(page);
-                return Task::none();
+                return self.show_row(paper);
             }
             Command::KeepThought => return self.keep_thought(),
             Command::Versions => {
@@ -391,6 +395,15 @@ impl App {
             command => return self.follow_things(command),
         }
         focus(self.paper_in_use().id())
+    }
+
+    fn tell_replaced(&mut self, paper: Paper, many: usize) {
+        let undo = match paper {
+            Paper::Page => Command::Undo,
+            Paper::Pad(id) => Command::UndoPad(id),
+        };
+        let places = if many == 1 { "place" } else { "places" };
+        self.tell(format!("Replaced at {many} {places}."), Some(undo));
     }
 
     fn keep_thought(&mut self) -> Task<Message> {

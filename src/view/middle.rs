@@ -1,14 +1,14 @@
 use crate::app::command::Command;
 use crate::app::fields::Chosen;
 use crate::app::popup::Target;
-use crate::app::project::{Board, Finding, Project, Section};
-use crate::app::{App, Line, Message, PAGE, Told};
+use crate::app::project::{Board, Project, Section};
+use crate::app::{App, Message, PAGE, Told};
 use crate::kit::{
-    Element, Look, clipped, filled, input, line, raised, small, symbol_button, text_button,
-    upright, wrapped,
+    Element, Look, clipped, filled, line, raised, small, symbol_button, text_button, upright,
+    wrapped,
 };
 use crate::pads::Paper;
-use crate::page::{Page, page};
+use crate::page::page;
 use crate::view::list::number;
 use iced::widget::{Id, column, container, opaque, row, space, stack};
 use iced::{Bottom, Center, Fill};
@@ -27,7 +27,8 @@ impl App {
             .quiet(self.is_menu_in(self.home));
         let mut layers = stack![iced::Element::new(shown)];
         if project.finding.is_open {
-            layers = layers.push(self.find_bar(&project.finding, &project.page, Paper::Page));
+            layers =
+                layers.push(self.find_bar(project, &project.finding, &project.page, Paper::Page));
         }
         layers.into()
     }
@@ -151,81 +152,6 @@ impl App {
             .id(super::STATUS)
             .style(move |_| filled(style.sidebar));
         column![line(style), status].into()
-    }
-
-    pub(crate) fn find_bar<'a>(
-        &'a self,
-        finding: &'a Finding,
-        page: &'a Page,
-        paper: Paper,
-    ) -> Element<'a> {
-        let style = self.style;
-        let many = page.hits.len();
-        let count = match (finding.words.is_empty(), many) {
-            (true, _) => String::new(),
-            (false, 0) => "none".into(),
-            (false, many) => format!("{} of {}", page.hit + 1, number(many)),
-        };
-        let has_hits = many > 0;
-        let words = input(
-            style,
-            paper.line(Line::Find),
-            "Find",
-            &finding.words,
-            |text| Message::Type(Line::Find, text),
-        )
-        .on_submit(Message::Do(Command::NextHit(false)));
-        let new = input(
-            style,
-            paper.line(Line::New),
-            "Replace with",
-            &finding.new,
-            |text| Message::Type(Line::New, text),
-        )
-        .on_submit(Message::Do(Command::Replace(false)));
-        let button = |name: &'static str, look: Look, command: Command, is_possible: bool| {
-            let message = is_possible.then_some(Message::Do(command));
-            text_button(style, name, look, message)
-        };
-        let on = |is_on: bool| {
-            if is_on {
-                Look::Selected
-            } else {
-                Look::Outlined
-            }
-        };
-        let (before, after) = (Command::NextHit(true), Command::NextHit(false));
-        let first = row![
-            words.width(210),
-            container(small(style, count)).center_x(style.size * 6.0),
-            self.tool(
-                "chevron-up",
-                "The one before (Shift+F3)",
-                false,
-                before,
-                has_hits
-            ),
-            self.tool("chevron-down", "The next one (F3)", false, after, has_hits),
-            symbol_button(style, "x", "Close (Escape)", false, Some(Message::Escape)),
-        ];
-        let second = row![
-            new.width(210),
-            button("Replace", Look::Outlined, Command::Replace(false), has_hits),
-            button("All", Look::Outlined, Command::Replace(true), has_hits),
-            button("Aa", on(finding.how.is_exact), Command::Exact, true),
-            button("Word", on(finding.how.is_whole), Command::Whole, true),
-        ];
-        let lines = column![
-            first.spacing(4).align_y(Center),
-            second.spacing(4).align_y(Center)
-        ];
-        let bar = container(lines.spacing(6))
-            .padding(8)
-            .style(move |_| raised(style));
-        container(opaque(bar))
-            .align_right(Fill)
-            .padding([10, 22])
-            .into()
     }
 
     fn question<'a>(&'a self, project: &'a Project) -> Option<Element<'a>> {

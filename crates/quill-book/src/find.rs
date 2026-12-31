@@ -7,6 +7,7 @@ use std::ops::Range;
 const MOST: usize = 5000;
 const MOST_IN_TEXT: usize = 40;
 const BEFORE: usize = 32;
+const NEAR: usize = 20;
 const LINE: usize = 110;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +32,51 @@ pub struct Found {
     pub what: What,
     pub title: String,
     pub line: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hit {
+    pub sheet: u32,
+    pub before: String,
+    pub word: String,
+    pub after: String,
+    pub is_off: bool,
+}
+
+impl Hit {
+    fn is_like(&self, other: &Self) -> bool {
+        let parts = |own: &Self| {
+            (
+                own.sheet,
+                own.before.clone(),
+                own.word.clone(),
+                own.after.clone(),
+            )
+        };
+        parts(self) == parts(other)
+    }
+}
+
+pub fn keep_ticks(old: &[Hit], new: &mut [Hit]) {
+    let most = old.len().min(new.len());
+    let first = (0..most)
+        .take_while(|at| old[*at].is_like(&new[*at]))
+        .count();
+    let last =
+        (1..=most - first).take_while(|back| old[old.len() - back].is_like(&new[new.len() - back]));
+    let last = last.count();
+    for at in 0..first {
+        new[at].is_off = old[at].is_off;
+    }
+    for back in 1..=last {
+        let at = new.len() - back;
+        new[at].is_off = old[old.len() - back].is_off;
+    }
+    if old.len() == new.len() {
+        for at in first..new.len() - last {
+            new[at].is_off = old[at].is_off;
+        }
+    }
 }
 
 fn is_letter(letter: Option<char>) -> bool {
@@ -89,18 +135,20 @@ pub fn matches(text: &str, words: &str, how: How) -> Vec<Range<usize>> {
     found
 }
 
-fn around(text: &str, range: &Range<usize>) -> String {
-    let mut from = range.start.saturating_sub(BEFORE);
+fn start_of_line(text: &str, at: usize, most: usize) -> usize {
+    let mut from = at.saturating_sub(most);
     while !text.is_char_boundary(from) {
         from -= 1;
     }
-    let from = if from == 0 {
-        0
-    } else {
-        text[from..range.start]
-            .find(' ')
-            .map_or(from, |space| from + space + 1)
-    };
+    if from == 0 {
+        return 0;
+    }
+    let space = text[from..at].find(' ');
+    space.map_or(from, |space| from + space + 1)
+}
+
+fn around(text: &str, range: &Range<usize>) -> String {
+    let from = start_of_line(text, range.start, BEFORE);
     let start = if from > 0 { "\u{2026}" } else { "" };
     let line = text[from..].replace('\n', " ");
     format!("{start}{}", short(&line, LINE))
@@ -126,6 +174,24 @@ fn replaced(para: &Para, ranges: &[Range<usize>], new: &str) -> String {
 }
 
 impl Pages {
+    pub fn hit(&self, from: Place, until: Place) -> Option<Hit> {
+        let spot = self.spot(from);
+        let sheet = self.sheets.get(spot.sheet)?;
+        let para = sheet.paras.get(spot.para)?;
+        let text = para.shown.text.as_str();
+        let range = spot.shown..para.shown.place(until.at.checked_sub(para.from)?);
+        let start = start_of_line(text, range.start, NEAR);
+        let sign = if start > 0 { "\u{2026}" } else { "" };
+        let after = text.get(range.end..)?;
+        Some(Hit {
+            sheet: sheet.id,
+            before: format!("{sign}{}", text.get(start..range.start)?),
+            word: text.get(range)?.to_owned(),
+            after: after.chars().take(LINE).collect(),
+            is_off: false,
+        })
+    }
+
     pub fn find(&self, words: &str, how: How) -> Vec<(Place, Place)> {
         let mut found = Vec::new();
         for (sheet, own) in self.sheets.iter().enumerate() {
@@ -365,6 +431,48 @@ mod tests {
         book.apply(&edit.changes);
         assert_eq!(book.chapter(id).unwrap().title, "The tower");
         assert!(book.text(id).contains("Nobody towers here"));
+    }
+
+    #[test]
+    fn a_hit_is_told_with_the_words_around_it_and_keeps_its_tick() {
+        let mut book = book();
+        let id = book.chapters.last().unwrap().id;
+        let told = |book: &Book, words: &str| -> Vec<Hit> {
+            let pages = Pages::of(book);
+            let hits = pages.find(words, How::default()).into_iter();
+            hits.filter_map(|(from, until)| pages.hit(from, until))
+                .collect()
+        };
+        let mut old = told(&book, "mill");
+        assert_eq!(old.len(), 4);
+        let parts = |own: &Hit| [own.before.clone(), own.word.clone(), own.after.clone()];
+        assert_eq!(
+            parts(&old[1]),
+            ["The old ", "mill", " turns. Nobody mills here."]
+        );
+        assert_eq!(
+            parts(&old[2]),
+            ["\u{2026}mill turns. Nobody ", "mill", "s here."]
+        );
+        assert_eq!((old[2].sheet, parts(&old[3])[1].as_str()), (id, "MILL"));
+        (old[1].is_off, old[3].is_off) = (true, true);
+        let ticks = |hits: &[Hit]| hits.iter().map(|own| !own.is_off).collect::<Vec<_>>();
+        book.rewrite(
+            id,
+            "The old mill turns. The mill sleeps. Nobody mills here.\n\nOLD MILL, said Jem.",
+        );
+        let mut new = told(&book, "mill");
+        keep_ticks(&old, &mut new);
+        assert_eq!(ticks(&new), [true, true, true, true, false]);
+        book.rewrite(
+            id,
+            "The old mill turns. Nobody mills now.\n\nOLD MILL, said Jem.",
+        );
+        let mut new = told(&book, "mill");
+        keep_ticks(&old, &mut new);
+        assert_eq!(ticks(&new), [true, false, true, false]);
+        keep_ticks(&old, &mut []);
+        keep_ticks(&[], &mut new);
     }
 
     #[test]
