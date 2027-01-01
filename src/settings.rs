@@ -141,7 +141,7 @@ impl Default for Settings {
             has_spelling: true,
             quotes: Quotes::default(),
             pads: Pads::default(),
-            checks: 250.0,
+            checks: 340.0,
             is_looking_up: false,
             mind: None,
             program: None,

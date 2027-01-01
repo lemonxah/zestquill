@@ -80,7 +80,7 @@ impl App {
 
     pub(super) fn away_button(&self) -> Element<'_> {
         let style = self.style;
-        let (name, look) = match (self.reader.is_taken, self.reader.is_doomed) {
+        let (name, look) = match (self.reader.is_taken, self.reader.doomed.is_some()) {
             (true, _) => ("Another text", Look::Outlined),
             (false, true) => ("Press again", Look::Danger),
             (false, false) => ("Throw away", Look::Outlined),

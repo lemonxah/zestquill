@@ -154,6 +154,7 @@ impl Gathered {
             let shares = names::bare(other).iter().any(|word| own.contains(word));
             names::is_name(other)
                 && !names::is_head_only(other)
+                && !names::is_description(other)
                 && !names::is_same(other, name)
                 && !page.is_apart(name, other)
                 && names::stands_in(other, &words)

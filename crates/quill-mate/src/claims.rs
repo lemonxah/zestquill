@@ -20,6 +20,7 @@ const PART: usize = 900;
 const TRIES: u8 = 2;
 const NAME: u32 = 900;
 const COMPARE: u32 = 260;
+const AGAIN: f32 = 0.4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
@@ -73,6 +74,7 @@ pub struct Claims {
     tries: u8,
     stage: Stage,
     all: Vec<Claim>,
+    before: Vec<Claim>,
     wanted: Vec<String>,
     got: usize,
 }
@@ -96,9 +98,20 @@ impl Claims {
             missed: 0,
             tries: 0,
             all: Vec::new(),
+            before: Vec::new(),
             wanted: Vec::new(),
             got: 0,
         }
+    }
+
+    pub fn after(mut self, old: &Self) -> Self {
+        let known = if old.all.is_empty() {
+            &old.before
+        } else {
+            &old.all
+        };
+        self.before.clone_from(known);
+        self
     }
 
     pub fn all(&self) -> &[Claim] {
@@ -140,16 +153,24 @@ impl Claims {
         self.all.iter().position(is_open)
     }
 
+    fn errand(&self, asked: ask::Asked, length: u32) -> Errand {
+        let heat = if self.tries > 0 { AGAIN } else { 0.0 };
+        Errand {
+            heat,
+            ..Errand::new(asked, length)
+        }
+    }
+
     pub fn ask(&self) -> Option<Errand> {
         match self.stage {
             Stage::Naming => {
                 let text = &self.whole.text[self.parts.get(self.read)?.clone()];
                 let asked = ask::name(&self.world, text, self.room());
-                Some(Errand::new(asked, NAME))
+                Some(self.errand(asked, NAME))
             }
             Stage::Comparing => {
                 let asked = ask::compare(&self.all[self.open()?]);
-                Some(Errand::new(asked, COMPARE))
+                Some(self.errand(asked, COMPARE))
             }
             _ => None,
         }
@@ -194,9 +215,13 @@ impl Claims {
                 continue;
             }
             left -= 1;
+            let before = self.before.iter().find(|known| known.quote == quote);
+            let topic = before.map(|known| known.topic.clone());
             self.all.push(Claim {
                 at: source,
                 quote,
+                topic: topic.unwrap_or(own.topic),
+                is_on: before.is_none_or(|known| known.is_on),
                 ..own
             });
         }
@@ -264,7 +289,20 @@ impl Claims {
                 own.is_on &= !own.topic.trim().is_empty();
             }
         }
-        self.wanted.clone()
+        let mut wanted = self.wanted.clone();
+        wanted.retain(|topic| match self.page_before(topic) {
+            Some(page) => {
+                self.found(topic, &Ok(Some(page)));
+                false
+            }
+            None => true,
+        });
+        wanted
+    }
+
+    fn page_before(&self, topic: &str) -> Option<Page> {
+        let mut known = self.before.iter().filter(|own| own.topic.trim() == topic);
+        known.find_map(|own| own.page.clone())
     }
 
     pub fn found(&mut self, topic: &str, page: &Result<Option<Page>, String>) {
@@ -275,7 +313,7 @@ impl Claims {
         for own in self.all.iter_mut().filter(is_wanted) {
             match page {
                 Ok(Some(page)) => {
-                    own.lines = ask::read(own, &page.text);
+                    own.lines = ask::read(own, page);
                     if own.lines.is_empty() {
                         own.verdict = Verdict::Silent;
                     }

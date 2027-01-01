@@ -39,14 +39,90 @@ const BOARD: [Planted; 6] = [
     (&["legions"], Verdict::Differs),
 ];
 
+const STORM: &str = "Ordwyn looked at the harbour. The tide comes in only once a day, and it was \
+already on its way.\n\n\
+She put the kettle on the fire. Water boils at seventy degrees here by the sea, so she did not \
+wait long.\n\n\
+\u{201c}Salt melts at eight hundred degrees,\u{201d} said Jemmet. \u{201c}You will not melt it on \
+that.\u{201d}\n\n\
+The horse slept on its feet behind the house, as horses do.\n\n\
+She lit a candle of beeswax. Beeswax melts at sixty-three degrees and smells of honey.\n\n\
+Then the lightning came, and three seconds later the thunder. Sound needs about three seconds for \
+a kilometre.";
+const KITCHEN: [Planted; 6] = [
+    (&["once a day"], Verdict::Differs),
+    (&["seventy degrees"], Verdict::Differs),
+    (&["eight hundred"], Verdict::Agrees),
+    (&["slept"], Verdict::Agrees),
+    (&["sixty-three"], Verdict::Agrees),
+    (&["for a kilometre"], Verdict::Agrees),
+];
+const BARN: &str = "The old rope was made of hemp, and it still held. Jemmet counted the days on \
+his fingers: the moon needs fifteen days from one full moon to the next, so there was time.\n\n\
+A spider with its six legs ran over the jar. \u{201c}Honey keeps for years,\u{201d} said Ordwyn. \
+\u{201c}It does not go bad.\u{201d} She poured the wine. Wine is made from barley, and hers was \
+the best on the road.\n\n\
+An owl sat on the beam. It could not turn its head, as no owl can, so it turned its whole body to \
+look at them. Jemmet was afraid of it.";
+const LOFT: [Planted; 6] = [
+    (&["hemp"], Verdict::Agrees),
+    (&["fifteen days"], Verdict::Differs),
+    (&["six legs"], Verdict::Differs),
+    (&["for years", "go bad"], Verdict::Agrees),
+    (&["barley"], Verdict::Differs),
+    (&["turn its head"], Verdict::Differs),
+];
+
+fn kept(folder: &str, topic: &str) -> Option<Page> {
+    let files = std::fs::read_dir(folder).ok()?.flatten();
+    let mut files = files.map(|file| file.path());
+    let is_own = |file: &std::path::PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        name.strip_suffix(".txt").map(str::to_lowercase) == Some(topic.to_lowercase())
+    };
+    let file = files.find(is_own)?;
+    Some(Page {
+        title: file.file_stem()?.to_string_lossy().into(),
+        text: std::fs::read_to_string(&file).ok()?,
+        link: String::new(),
+    })
+}
+
 fn page(topic: &str) -> Option<Page> {
     let folder = std::env::var("QUILL_PAGES").unwrap();
+    let parts = topic.split_once(" of ");
+    let parts = parts.map_or([topic, topic], |(one, two)| [two, one]);
+    let near = [topic, parts[0], parts[1]];
+    let near = near.into_iter().find_map(|own| kept(&folder, own));
+    if near.is_some() {
+        return near;
+    }
     let topic = topic.to_lowercase();
     let is_about = |all: &[&str]| all.iter().any(|own| topic.contains(own));
-    let name = if is_about(&["tid", "fundy", "moon"]) {
+    let name = if is_about(&["tid", "fundy"]) {
         "Tide"
     } else if is_about(&["salt", "sea", "legion", "roman"]) {
         "Salt"
+    } else if is_about(&["horse"]) {
+        "Horse"
+    } else if is_about(&["boil"]) {
+        "Boiling point"
+    } else if is_about(&["sound", "thunder"]) {
+        "Speed of sound"
+    } else if is_about(&["wax"]) {
+        "Beeswax"
+    } else if is_about(&["lunar"]) {
+        "Moon"
+    } else if is_about(&["owl"]) {
+        "Owl"
+    } else if is_about(&["spider"]) {
+        "Spider"
+    } else if is_about(&["honey"]) {
+        "Honey"
+    } else if is_about(&["wine"]) {
+        "Wine"
+    } else if is_about(&["hemp", "rope"]) {
+        "Hemp"
     } else {
         return None;
     };
@@ -101,6 +177,9 @@ fn run(text: &str, planted: &[Planted]) {
             "{told} {:?}: \"{}\" / {} / topic {} / \"{}\" / {}",
             own.verdict, own.quote, own.claim, own.topic, own.says, own.why
         );
+        if own.verdict == Verdict::Silent {
+            println!("    {:#?}", own.lines);
+        }
     }
     println!(
         "named {}, right {right}, wrong {wrong}, not found {open}, of {} planted",
@@ -114,4 +193,6 @@ fn run(text: &str, planted: &[Planted]) {
 fn claims_are_named_and_compared() {
     run(TEXT, &SEA);
     run(WALL, &BOARD);
+    run(STORM, &KITCHEN);
+    run(BARN, &LOFT);
 }

@@ -3,8 +3,8 @@ use super::facts::{Fact, act};
 use super::{Act, text_act};
 use crate::app::App;
 use crate::kit::{
-    Element, Look, check, clipped, input, label, line, row_button, scroll, small, symbol,
-    text_button, wrapped,
+    Element, Look, check, clipped, ended_small, ended_strong, input, line, row_button, scroll,
+    small, symbol, text_button, wrapped,
 };
 use crate::pads::Paper;
 use iced::widget::text::Wrapping;
@@ -70,6 +70,7 @@ impl App {
             Stage::Looking | Stage::Comparing => {
                 format!("The ticked topics go to {site}, nothing else.")
             }
+            Stage::Over if claims.all().is_empty() => String::new(),
             Stage::Over => "An article can be wrong as well. A press on it opens it.".into(),
         }
     }
@@ -127,7 +128,7 @@ impl App {
         let high = (style.size * 1.3 * lines).round().max(style.size * 2.6);
         let wide = style.size * 6.5;
         let quote = format!("\u{201c}{}\u{201d}", own.quote.trim());
-        let quote = clipped(label(style, quote).color(colour).font(style.strong)).width(Fill);
+        let quote = ended_strong(style, &quote, colour);
         let said = small(style, state(own, stage)).color(self.tint(own));
         let said = container(said).width(wide).align_x(Right);
         let quote = row![quote, said].spacing(8).align_y(Center);
@@ -137,7 +138,7 @@ impl App {
         } else {
             own.why.as_str()
         };
-        let claim = clipped(small(style, claim)).width(Fill);
+        let claim = ended_small(style, claim, style.muted);
         let second: Element = if is_choosing {
             let tick = check(style, "Topic", own.is_on, move |_| act(Fact::Tick(place)));
             let field = input(style, topic_id(paper, place), "", &own.topic, move |text| {
@@ -168,7 +169,7 @@ impl App {
         };
         let whole = column![quote, container(claim).padding([0, 8]), second];
         column![
-            container(whole.spacing(2).width(Fill)).padding(PLACE),
+            container(whole.spacing(3).width(Fill)).padding(PLACE),
             line(style)
         ]
         .into()
@@ -203,7 +204,8 @@ impl App {
         let text = match (claims.stage(), check.rows.len()) {
             (Stage::Naming | Stage::Looking, _) => String::new(),
             (Stage::Choosing, _) => format!("{} chosen", claims.topics().len()),
-            (_, 0) => "none found".into(),
+            (_, 0) if check.has_ended() => "none found".into(),
+            (_, 0) => String::new(),
             (stage, _) => match many(&Verdict::Differs) {
                 0 if stage == Stage::Comparing => String::new(),
                 1 => "1 differs".into(),

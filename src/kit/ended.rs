@@ -32,6 +32,10 @@ pub fn ended<'a>(style: Style, text: &str, colour: Color) -> Element<'a> {
     of_size(text, style.size, style.font, colour)
 }
 
+pub fn ended_strong<'a>(style: Style, text: &str, colour: Color) -> Element<'a> {
+    of_size(text, style.size, style.strong, colour)
+}
+
 pub fn ended_small<'a>(style: Style, text: &str, colour: Color) -> Element<'a> {
     of_size(text, style.size * SMALL, style.font, colour)
 }

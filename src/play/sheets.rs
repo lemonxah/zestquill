@@ -14,9 +14,9 @@ const LEAST: f32 = 12.0;
 const WISH: &str = "play wish";
 pub const STYLES: &str = "Story: Jem opens the door. \u{201c}Is anyone here?\u{201d}\n\
                           Script: Jem: *opens the door* Is anyone here?";
-const STYLE_NOTE: &str = "In a role play, this decides how the AI writes its answers. Your own \
-                          text stays as you typed it, and what is already in the book does not \
-                          change.";
+const STYLE_NOTE: &str = "In a role play, this decides how the AI writes its answers. The words \
+                          of your own text stay as you typed them, and what is already in the \
+                          book does not change.";
 
 const STAYS: &str = "Stay in the scene: a sex scene goes on step by step until you end it, with \
                      your own text or a wish such as \u{201c}the next morning\u{201d}. The AI \

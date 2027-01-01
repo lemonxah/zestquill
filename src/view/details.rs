@@ -4,7 +4,7 @@ use crate::app::popup::Target;
 use crate::app::project::Project;
 use crate::app::{App, Message, SIDE_POINT};
 use crate::kit::{
-    Element, SMALL, adder, choice, clipped, label, muted, named, row_button, scroll, small, symbol,
+    Element, SMALL, adder, choice, ended, label, muted, named, row_button, scroll, small, symbol,
     tag,
 };
 use crate::view::list::face;
@@ -105,7 +105,7 @@ impl App {
     fn entry_row<'a>(&self, project: &Project, entry: &Entry) -> Element<'a> {
         let style = self.style;
         let sign = symbol(symbol_of(&project.book, entry), 14.0, style.muted);
-        let name = clipped(label(style, project.book.entry_name(entry)));
+        let name = ended(style, &project.book.entry_name(entry), style.text);
         let content = row![sign, name].spacing(8).align_y(Center);
         let go = Message::Do(Command::GoToEntry(entry.clone()));
         row_button(style, content, false, go).into()
@@ -168,7 +168,7 @@ impl App {
                 short(&own.text, 80)
             };
             let choose = Message::Choose(Chosen::Point(own.id));
-            row_button(style, clipped(label(style, text)), false, choose).into()
+            row_button(style, ended(style, &text, style.text), false, choose).into()
         });
         let inside = column(inside).push(
             crate::kit::text_button(

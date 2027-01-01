@@ -1,5 +1,5 @@
-use crate::proof::plainly::{find, roots, spans};
-use quill_book::words::root;
+use crate::proof::plainly::{find, spans};
+use quill_book::words::{plain, root};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -11,11 +11,69 @@ const SMALL: [&str; 52] = [
     "said", "when", "where", "who", "which", "what", "than", "so", "but", "if", "also", "more",
 ];
 
+const SAME: [(&str, &str); 49] = [
+    ("once", "twice"),
+    ("thrice", "twice"),
+    ("slept", "sleep"),
+    ("asleep", "sleep"),
+    ("feet", "foot"),
+    ("teeth", "tooth"),
+    ("geese", "goose"),
+    ("mice", "mouse"),
+    ("wolves", "wolf"),
+    ("knives", "knife"),
+    ("froze", "freeze"),
+    ("frozen", "freeze"),
+    ("sank", "sink"),
+    ("sunk", "sink"),
+    ("swam", "swim"),
+    ("flew", "fly"),
+    ("flown", "fly"),
+    ("grew", "grow"),
+    ("grown", "grow"),
+    ("broke", "break"),
+    ("broken", "break"),
+    ("ate", "eat"),
+    ("eaten", "eat"),
+    ("drank", "drink"),
+    ("drunk", "drink"),
+    ("fought", "fight"),
+    ("bled", "bleed"),
+    ("bred", "breed"),
+    ("fed", "feed"),
+    ("fell", "fall"),
+    ("fallen", "fall"),
+    ("risen", "rise"),
+    ("ran", "run"),
+    ("bitten", "bite"),
+    ("shone", "shine"),
+    ("spun", "spin"),
+    ("built", "build"),
+    ("made", "make"),
+    ("held", "hold"),
+    ("kept", "keep"),
+    ("wore", "wear"),
+    ("worn", "wear"),
+    ("wove", "weave"),
+    ("woven", "weave"),
+    ("stood", "stand"),
+    ("came", "come"),
+    ("went", "go"),
+    ("died", "die"),
+    ("burnt", "burn"),
+];
+
+fn first_form(word: &str) -> &str {
+    let known = SAME.iter().find(|(own, _)| *own == word);
+    known.map_or(word, |(_, first)| first)
+}
+
 pub fn telling(text: &str) -> BTreeSet<String> {
-    let small: BTreeSet<&str> = SMALL.into_iter().map(root).collect();
-    let mut own = roots(text);
-    own.retain(|word| !small.contains(word.as_str()));
-    own
+    let words = plain(text);
+    let words = words.iter().filter(|word| !SMALL.contains(&word.as_str()));
+    words
+        .map(|word| root(first_form(word)).to_owned())
+        .collect()
 }
 
 pub fn place(text: &str, words: &str) -> Option<Range<usize>> {
@@ -46,6 +104,21 @@ mod tests {
 
     fn told(words: &str) -> Option<&str> {
         place(TEXT, words).map(|at| &TEXT[at])
+    }
+
+    #[test]
+    fn past_and_present_are_the_same_word() {
+        let (old, new) = (
+            "The horses slept on their feet.",
+            "A horse sleeps on one foot",
+        );
+        let shared = telling(old);
+        assert!(
+            ["hors", "sleep", "foot"]
+                .iter()
+                .all(|own| shared.contains(*own))
+        );
+        assert!(shared.is_subset(&telling(new)));
     }
 
     #[test]

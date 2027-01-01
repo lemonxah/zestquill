@@ -1,8 +1,7 @@
 use super::{Message, PASTE, Reader};
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, clipped, label, muted, scroll, small, symbol, symbol_button, text_button,
-    wrapped,
+    Element, Look, SMALL, ended, muted, scroll, small, symbol, symbol_button, text_button, wrapped,
 };
 use crate::view::list::words as words_of;
 use crate::view::side::field_style;
@@ -84,7 +83,7 @@ impl App {
         let drop = symbol_button(style, "x", "Leave this text out", false, drop);
         row![
             symbol("file-text", 16.0, style.muted),
-            clipped(label(style, source.name.as_str())),
+            ended(style, &source.name, style.text),
             small(style, words),
             drop
         ]

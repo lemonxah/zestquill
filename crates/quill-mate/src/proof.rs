@@ -14,6 +14,7 @@ mod spelt;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use ask::has_not;
 pub use facts::Basis;
 
 use crate::fellow::seen_from;

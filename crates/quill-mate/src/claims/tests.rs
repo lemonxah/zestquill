@@ -137,6 +137,15 @@ fn a_statement_that_was_corrected_is_not_taken_over() {
 }
 
 #[test]
+fn a_statement_that_lost_its_not_is_not_taken_over() {
+    let text = "Beeswax burns without any light at all.";
+    let mut claims = Claims::new(&with_world(), text);
+    let own = entry(text, "Beeswax burns with light.", "Beeswax");
+    claims.hear(Some(&json!({ "facts": [own] })));
+    assert_eq!(claims.all()[0].claim, text);
+}
+
+#[test]
 fn what_a_page_of_the_world_explains_is_left_out() {
     let gulls = entry(
         "the gulls of Aldmoor slept on one leg",
@@ -180,6 +189,30 @@ fn nothing_is_asked_for_but_the_ticked_topics() {
     let mut none = chosen(&[tide()]);
     none.tick(0);
     assert!(none.look_up().is_empty() && none.stage() == Stage::Choosing);
+}
+
+#[test]
+fn a_second_check_keeps_the_topics_and_the_articles() {
+    let mut old = chosen(&[tide(), water()]);
+    old.name(0, "Water".into());
+    old.tick(1);
+    assert_eq!(old.look_up(), ["Water"]);
+    old.found("Water", &page("Water", "Water boils at 100 degrees."));
+    let again = || {
+        let mut claims = Claims::new(&with_world(), TEXT).after(&old);
+        claims.hear(Some(&json!({ "facts": [water(), tide()] })));
+        claims
+    };
+    let mut claims = again();
+    assert_eq!(topics(&claims), ["Water", "Tide"]);
+    let ticked: Vec<bool> = claims.all().iter().map(|own| own.is_on).collect();
+    assert_eq!(ticked, [true, false]);
+    assert!(claims.look_up().is_empty());
+    assert_eq!((claims.stage(), claims.count()), (Stage::Comparing, (0, 1)));
+    let mut claims = again();
+    claims.tick(1);
+    assert_eq!(claims.look_up(), ["Tide"]);
+    assert_eq!((claims.stage(), claims.count()), (Stage::Looking, (1, 2)));
 }
 
 #[test]

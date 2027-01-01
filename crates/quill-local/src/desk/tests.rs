@@ -380,7 +380,7 @@ fn problems_are_told_in_plain_words() {
     assert!(told.starts_with("Claude wanted to use a tool"));
     let gemini = hosted(Partner::Gemini);
     let told = failed(&gemini, "Go on.");
-    assert_eq!(told, "The program \"agy\" is not installed.");
+    assert_eq!(told, "The program \u{201c}agy\u{201d} is not installed.");
     let bolt = Who::Own { mind: Mind::Bolt };
     let told = failed(&bolt, "Go on.");
     assert_eq!(told, "Nemotron 3.5 Bolt E2B is not on this computer.");

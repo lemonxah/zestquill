@@ -3,7 +3,7 @@ use crate::app::finding::Hits;
 use crate::pads::Paper;
 
 impl Rig {
-    fn find_all(&mut self, words: &str, new: &str) {
+    pub fn find_all(&mut self, words: &str, new: &str) {
         self.follow(Command::Find);
         self.tell(Message::Type(Line::Find, words.into()));
         self.tell(Message::Type(Line::New, new.into()));

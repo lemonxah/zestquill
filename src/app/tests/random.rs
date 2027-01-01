@@ -422,22 +422,24 @@ impl Walk {
         } else {
             &mut self.undone
         };
-        let Some(entry) = from.pop() else {
+        let Some(mut entry) = from.pop() else {
             return;
         };
         let way = if is_undo { "undo" } else { "redo" };
         self.told
             .push(format!("{way}: {} {}", entry.name, entry.count));
         let mut wanted = typed(self.rig.book());
-        let pads: Vec<String> = wanted
-            .keys()
-            .filter(|spot| entry.name == "deletes a pad" && spot.starts_with("pad "))
-            .cloned()
-            .collect();
+        if is_undo && ["deletes a pad", "deletes a side chat"].contains(&entry.name.as_str()) {
+            entry.before.retain(|spot, _| !wanted.contains_key(spot));
+            entry.after.retain(|spot, _| !wanted.contains_key(spot));
+        }
         let to = if is_undo { &entry.before } else { &entry.after };
         for spot in changed(&entry.before, &entry.after) {
             put(&mut wanted, &spot, to.get(&spot));
         }
+        let chats =
+            |rig: &Rig| -> BTreeSet<u32> { rig.book().chats.iter().map(|own| own.id).collect() };
+        let known = chats(&self.rig);
         for _ in 0..entry.count {
             self.rig.follow(if is_undo {
                 Command::Undo
@@ -445,11 +447,12 @@ impl Walk {
                 Command::Redo
             });
         }
-        let mut now = typed(self.rig.book());
-        for spot in pads {
-            wanted.remove(&spot);
-            now.remove(&spot);
+        for id in known.difference(&chats(&self.rig)) {
+            let own = format!("chat {id} ");
+            wanted.retain(|spot, _| !spot.starts_with(&own));
+            entry.after.retain(|spot, _| !spot.starts_with(&own));
         }
+        let now = typed(self.rig.book());
         if let Some(spot) = changed(&wanted, &now).first() {
             let (old, new) = (wanted.get(spot), now.get(spot));
             let (one, two) = (entry.before.get(spot), entry.after.get(spot));

@@ -46,6 +46,9 @@ fn past(book: &mut Book, all: &[&str]) {
 pub fn asked(play: &mut Play, errand: Errand) -> Value {
     play.send(errand);
     let question = play.ask().unwrap();
+    let layers = std::env::var("QUILL_LAYERS").ok();
+    let layers = layers.and_then(|own| own.parse::<u32>().ok());
+    let layers = layers.unwrap_or(0);
     let body = json!({
         "model": std::env::var("QUILL_MODEL").unwrap_or("mistral-nemo:12b".into()),
         "messages": question.messages(),
@@ -58,7 +61,7 @@ pub fn asked(play: &mut Play, errand: Errand) -> Value {
             "num_predict": question.length,
             "temperature": question.heat,
             "min_p": 0.05,
-            "num_gpu": 0,
+            "num_gpu": layers,
             "num_thread": 12,
         },
     });
@@ -83,6 +86,7 @@ pub fn asked(play: &mut Play, errand: Errand) -> Value {
     let start = Instant::now();
     let told = curl.wait_with_output().unwrap().stdout;
     let told: Value = serde_json::from_slice(&told).unwrap();
+    assert!(told["error"].is_null(), "{}", told["error"]);
     let text = told["message"]["content"].as_str().unwrap_or_default();
     println!("{:.0} s: {text}\n", start.elapsed().as_secs_f32());
     ask::read(text).unwrap_or_default()

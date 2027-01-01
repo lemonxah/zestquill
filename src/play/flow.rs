@@ -114,7 +114,7 @@ fn paragraph(style: Style, source: &str, width: f32) -> Paragraph {
         align_x: Alignment::Default,
         align_y: Vertical::Top,
         shaping: Shaping::Advanced,
-        wrapping: Wrapping::default(),
+        wrapping: Wrapping::WordOrGlyph,
     })
 }
 

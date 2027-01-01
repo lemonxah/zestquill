@@ -5,7 +5,7 @@ use super::sort::{Slot, Sort};
 use super::text::{Source, Spot, spoken, told};
 use quill_book::cast::Owner;
 use quill_book::idea::Part;
-use quill_book::words::{is_alike, plain};
+use quill_book::words::{is_alike, plain, sentences};
 use quill_book::{Book, Card, Entry, Kind, Note, Pronoun, Relation, Stand};
 use std::collections::HashMap;
 
@@ -29,8 +29,11 @@ pub struct Taken {
     pub open: usize,
 }
 
-fn is_same_text(one: &str, two: &str) -> bool {
-    plain(one) == plain(two)
+fn is_told_in(old: &str, new: &str) -> bool {
+    let old: Vec<Vec<String>> = sentences(old).iter().map(|own| plain(own)).collect();
+    let new = sentences(new);
+    let mut new = new.iter().map(|own| plain(own));
+    new.all(|own| old.contains(&own))
 }
 
 pub fn is_refused(book: &Book, found: &Found) -> bool {
@@ -189,7 +192,8 @@ fn clashes(book: &Book, target: &Target, names: &Names, found: &Found) -> Vec<Cl
         let to = name_of(names, &field.to);
         let old = in_book(book, target, found, field, &to);
         let text = field.text.clone();
-        let is_same = is_same_text(&old, &text) || text.is_empty() && !field.is_open();
+        let is_same = !text.is_empty() && is_told_in(&old, &text);
+        let is_same = is_same || text.is_empty() && !field.is_open();
         (!old.trim().is_empty() && !is_same).then(|| Clash {
             slot: field.slot,
             to: field.to.clone(),
@@ -593,6 +597,15 @@ The bell costs a memory. The coast follows her map. Ilse burns the map. A quiet 
         all[0].fields[0].choice = Choice::Both;
         taken(&mut book, &all);
         assert_eq!(book.stage.card("Ilse").unwrap().look, "Tall. Thin.");
+    }
+
+    #[test]
+    fn what_the_card_says_already_is_no_difference() {
+        let old = "Keeps the inn at the well. 51 years old.";
+        assert!(is_told_in(old, "Keeps the inn at the well"));
+        assert!(is_told_in(old, "51 years old. Keeps the inn at the well."));
+        assert!(!is_told_in(old, "Keeps the inn."));
+        assert!(!is_told_in("Not tall.", "Tall."));
     }
 
     #[test]

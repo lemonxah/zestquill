@@ -220,12 +220,10 @@ impl App {
             } else {
                 style.text
             };
-            let first = label(style, found.title.as_str()).color(colour);
-            let second = label(style, found.line.as_str())
-                .size(style.size * SMALL)
-                .color(fade(colour, 0.65));
+            let first = ended(style, &found.title, colour);
+            let second = ended_small(style, &found.line, fade(colour, 0.65));
             let sign = symbol(symbol_of(&found.what), 16.0, fade(colour, 0.8));
-            let content = row![sign, clipped(column![first, second])]
+            let content = row![sign, column![first, second].width(Fill)]
                 .spacing(10)
                 .align_y(Center)
                 .height(Fill);

@@ -1,6 +1,9 @@
+mod large;
+
 use crate::book::{Book, By, Card, Owner, Pronoun};
 use crate::notes::{Kind, Note};
 use crate::points::{Point, Stand};
+pub use large::large;
 
 pub fn book() -> Book {
     let mut book = Book::new("test");

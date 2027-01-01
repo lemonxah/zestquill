@@ -98,6 +98,20 @@ impl Walk {
         Some(May::quiet(&[&format!("pad {id} ")]))
     }
 
+    pub fn drop_chat(&mut self) -> Option<May> {
+        self.listen();
+        if self.asked.is_some() || !self.rig.app.seat().is_idle() {
+            return None;
+        }
+        let all: Vec<u32> = self.rig.book().chats.iter().map(|own| own.id).collect();
+        let id = self.pick(&all)?;
+        self.rig.talk();
+        self.rig.tell(own(Own::Chat(Some(id))));
+        self.rig.tell(own(Own::RemoveChat));
+        self.rig.tell(own(Own::Tab(Tab::Story)));
+        Some(May::change(&[&format!("chat {id} ")]))
+    }
+
     pub fn restore(&mut self) -> Option<May> {
         if self.one(6) != Some(0) {
             return None;

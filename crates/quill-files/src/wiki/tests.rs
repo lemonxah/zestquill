@@ -32,6 +32,10 @@ fn found(rows: &[(u64, &str)]) -> String {
     json!({"query": {"search": rows.collect::<Vec<_>>()}}).to_string()
 }
 
+fn nothing() -> String {
+    json!({"query": {"pages": [{"title": "X", "missing": true}], "search": []}}).to_string()
+}
+
 fn page(title: &str, text: &str) -> String {
     json!({"query": {"pages": [{"pageid": 1, "title": title, "extract": text}]}}).to_string()
 }
@@ -41,6 +45,8 @@ fn only_the_topic_is_sent() {
     let (wiki, asked) = serve(|line| {
         let body = if line.contains("list=search") {
             found(&[(7, "List of tides"), (9, "Tide (river & sea)")])
+        } else if line.contains("titles=") {
+            nothing()
         } else {
             page("Tide (river & sea)", "Tides are the rise of the sea.")
         };
@@ -54,10 +60,11 @@ fn only_the_topic_is_sent() {
     );
     let asked: Vec<String> = asked.try_iter().collect();
     let first = "GET /w/api.php?action=query&format=json&formatversion=2&list=search&srnamespace=0&srlimit=5&srprop=redirecttitle&srsearch=Tide+%26+titles%3Dx HTTP/1.1";
-    let line = asked[0].lines().next().unwrap();
-    assert_eq!(line.replace("%20", "+"), first);
-    assert!(asked[1].lines().next().unwrap().contains("&pageids=9 "));
-    assert_eq!(asked.len(), 2);
+    let line = |place: usize| asked[place].lines().next().unwrap().replace("%20", "+");
+    assert!(line(0).ends_with("&titles=Tide+%26+titles%3Dx HTTP/1.1"));
+    assert_eq!(line(1), first);
+    assert!(line(2).contains("&pageids=9 "));
+    assert_eq!(asked.len(), 3);
     for asked in asked {
         let names = asked.lines().skip(1).map(|line| {
             let name = line.split(':').next().unwrap_or_default();
@@ -77,6 +84,8 @@ fn a_page_that_only_lists_others_is_passed_over() {
                 serde_json::from_str(&found(&[(1, "Salt"), (2, "Halite")])).unwrap();
             all["query"]["search"][1]["redirecttitle"] = "Rock salt".into();
             all.to_string()
+        } else if line.contains("titles=") {
+            nothing()
         } else if line.contains("pageids=1 ") {
             let mut all: Value = serde_json::from_str(&page("Salt", "Salt may be:")).unwrap();
             all["query"]["pages"][0]["pageprops"] = json!({"disambiguation": ""});
@@ -90,6 +99,51 @@ fn a_page_that_only_lists_others_is_passed_over() {
     assert_eq!(told.title, "Halite");
     assert_eq!(wiki.look("en", "Bread"), Ok(None));
     assert_eq!(wiki.look("en", " \n "), Ok(None));
+}
+
+#[test]
+fn an_article_with_this_title_needs_one_question() {
+    let (wiki, asked) = serve(|_| (200, page("Sodium chloride", "Salt melts.")));
+    let told = wiki.look("en", "Table salt").unwrap().unwrap();
+    assert_eq!(told.title, "Sodium chloride");
+    assert_eq!(asked.try_iter().count(), 1);
+    let (wiki, asked) = serve(|_| (200, nothing()));
+    assert_eq!(wiki.look("en", "Salt|Bread"), Ok(None));
+    assert!(asked.try_iter().all(|asked| !asked.contains("titles=")));
+}
+
+#[test]
+fn the_end_of_a_topic_is_looked_up_by_itself() {
+    let (wiki, asked) = serve(|line| {
+        let is_own = line.contains("titles=beeswax ");
+        let body = if is_own {
+            page("Beeswax", "Wax of bees.")
+        } else {
+            nothing()
+        };
+        (200, body)
+    });
+    let told = wiki.look("en", "Burning properties of beeswax").unwrap();
+    assert_eq!(told.unwrap().title, "Beeswax");
+    assert_eq!(asked.try_iter().count(), 3);
+}
+
+#[test]
+fn a_pause_that_is_asked_for_is_kept() {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let (wiki, asked) = serve(move |_| {
+        let is_first = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+        if is_first {
+            (429, "Too many\n".into())
+        } else {
+            (200, page("Tide", "Tides rise."))
+        }
+    });
+    assert_eq!(wiki.look("en", "Tide").unwrap().unwrap().title, "Tide");
+    assert_eq!(asked.try_iter().count(), 2);
+    let (wiki, _asked) = serve(|_| (429, "Too many".into()));
+    let told = wiki.look("en", "Tide").unwrap_err();
+    assert!(told.contains("pause"), "{told}");
 }
 
 #[test]

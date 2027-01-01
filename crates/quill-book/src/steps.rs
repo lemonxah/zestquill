@@ -54,7 +54,11 @@ enum Kept {
     Chat(u32, Option<Box<Chat>>),
     Leaf(u32, u32, Option<Arc<Piece>>),
     Pad(u32, Option<Box<Pad>>),
+    PadBack(Box<Pad>),
+    ChatBack(Box<Chat>),
 }
+
+const NOTHING: Kept = Kept::Many(Vec::new());
 
 #[derive(Clone, Debug, Default)]
 pub struct Steps {
@@ -95,9 +99,14 @@ impl Kept {
             Self::Things(_) => Self::Things(Things::of(book)),
             Self::All(..) => Self::All(Box::new(Step::of(book)), Things::of(book)),
             Self::Many(all) => Self::Many(all.iter().map(|own| own.like(book)).collect()),
+            Self::Chat(id, None) => chat_back(book, *id),
             Self::Chat(id, _) => Self::Chat(*id, book.chat(*id).cloned().map(Box::new)),
             Self::Leaf(chat, id, _) => Self::Leaf(*chat, *id, leaf(book, *chat, *id)),
+            Self::Pad(id, None) => pad_back(book, *id),
             Self::Pad(id, _) => Self::Pad(*id, book.pad(*id).cloned().map(Box::new)),
+            Self::PadBack(pad) if book.pad(pad.id).is_none() => Self::Pad(pad.id, None),
+            Self::ChatBack(chat) if book.chat(chat.id).is_none() => Self::Chat(chat.id, None),
+            Self::PadBack(_) | Self::ChatBack(_) => NOTHING,
         }
     }
 
@@ -130,8 +139,24 @@ impl Kept {
                 }
                 book.find_pads();
             }
+            Self::PadBack(pad) if book.pad(pad.id).is_none() => {
+                put_pad(book, *pad);
+                book.find_pads();
+            }
+            Self::ChatBack(chat) if book.chat(chat.id).is_none() => put_chat(book, *chat),
+            Self::PadBack(_) | Self::ChatBack(_) => {}
         }
     }
+}
+
+fn pad_back(book: &Book, id: u32) -> Kept {
+    let pad = book.pad(id).cloned().map(Box::new);
+    pad.map_or(NOTHING, Kept::PadBack)
+}
+
+fn chat_back(book: &Book, id: u32) -> Kept {
+    let chat = book.chat(id).cloned().map(Box::new);
+    chat.map_or(NOTHING, Kept::ChatBack)
 }
 
 fn put_chat(book: &mut Book, chat: Chat) {
@@ -235,8 +260,7 @@ impl Book {
 impl Steps {
     pub fn note_pad(&mut self, book: &Book, id: u32) {
         (self.typed, self.filled) = (None, None);
-        let pad = book.pad(id).cloned().map(Box::new);
-        self.push(Kept::Pad(id, pad));
+        self.push(pad_back(book, id));
     }
 
     pub fn note(&mut self, book: &Book) {
@@ -273,8 +297,7 @@ impl Steps {
 
     pub fn note_chat(&mut self, book: &Book, id: u32) {
         (self.typed, self.filled) = (None, None);
-        let chat = book.chat(id).cloned().map(Box::new);
-        self.push(Kept::Chat(id, chat));
+        self.push(chat_back(book, id));
     }
 
     pub fn note_leaf(&mut self, book: &Book, chat: u32, id: u32) {

@@ -1,3 +1,4 @@
+use super::work::COOL;
 use super::{Play, Work};
 use crate::ask::Form;
 use serde_json::Value;
@@ -8,6 +9,7 @@ pub struct Errand {
     pub words: String,
     pub form: Form,
     pub length: u32,
+    pub heat: f32,
 }
 
 impl Errand {
@@ -17,6 +19,7 @@ impl Errand {
             words,
             form,
             length,
+            heat: COOL,
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::app::popup::{Target, line_id};
 use crate::app::project::{Project, Section, labels};
 use crate::app::{App, Line, Message};
 use crate::kit::{
-    Element, Named, SMALL, Style, adder, calm, choice, clipped, fade, input, input_style, label,
+    Element, Named, SMALL, Style, adder, calm, choice, ended, fade, input, input_style, label,
     muted, named, row_button, scroll, small, spot, symbol, symbol_button, wrapped,
 };
 use crate::play::hosted::here_check;
@@ -291,7 +291,7 @@ impl App {
         }
         for own in &project.around.places {
             let count = muted(style, format!("{}\u{d7}", own.count)).size(style.size * SMALL);
-            let name = clipped(label(style, project.book.heading(own.chapter)));
+            let name = ended(style, &project.book.heading(own.chapter), style.text);
             let content = row![name, count].align_y(Center);
             let go = Message::Do(Command::GoTo(own.first));
             parts = parts.push(row_button(style, content, false, go));

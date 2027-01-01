@@ -1,12 +1,13 @@
-use super::article::{LINES, SHARED, lines};
+use super::article::{LINES, SHARED, lines_of};
 use super::close::{place, telling};
 use super::world::World;
-use super::{Claim, MOST, Verdict};
+use super::{Claim, MOST, Page, Verdict};
 use crate::ask::{Column, Form, column, field, rows};
 use crate::known::brief;
+use crate::proof::has_not;
 use crate::proof::plainly::{roots, spans};
 use quill_book::words::{count, short};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const SPARE: usize = 3;
 const LONG: usize = 160;
@@ -34,18 +35,33 @@ const FACTS: [Column; 4] = [
     },
     column(
         "topic",
-        "the title of the article in an encyclopedia that speaks about it, one to four words, never a name of the story",
+        "the title of the article in an encyclopedia that speaks about it, one to four words: a thing or a matter such as Oak, Bread or Echo, never a name of the story",
     ),
 ];
 const SYSTEM: &str = "You look for facts in a passage of a novel that can be looked up in an encyclopedia: nature, animals, plants, food, the body, illness, tools, ships, weapons, materials, history, dates, real places, law and customs. Many of them are wrong, and that is what somebody else looks for. You never correct them: you write down what the passage says, not what you know.";
 const RULES: &str = "Leave out: what the people of the story do, feel, own or say to each other; everything that is made up for this story, its people, places, groups, rules, magic and events; comparisons and pictures of speech. If there is nothing to look up, the list stays empty.";
-const JUDGE: &str = "You compare the words of a novel with lines of an encyclopedia. The novel can be wrong. You take its words as they stand and correct nothing. You only use what the lines say, never what you know yourself. First you find the line that says something about the same question as the novel: the same number, time, place, cause, material, kind or custom. Another number, time, place, cause, kind or material is something else. What a line says in addition does not matter.";
+const PASSAGE: &str = "Tom put the cork back. Cork is the bark of the beech. \u{201c}A bee has two wings,\u{201d} said his aunt, and wept. In the great fire the iron bell melted at two hundred degrees. Tom did not believe her, and his boots were wet.";
+const NAMED: [(&str, &str, &str); 3] = [
+    (
+        "Cork is the bark of the beech",
+        "Cork is the bark of the beech",
+        "Cork",
+    ),
+    ("A bee has two wings", "A bee has two wings", "Bee"),
+    (
+        "the iron bell melted at two hundred degrees",
+        "Iron melts at two hundred degrees",
+        "Iron",
+    ),
+];
+const JUDGE: &str = "You compare the words of a novel with lines of an encyclopedia. The novel can be wrong. You take its words as they stand and correct nothing. You only use what the lines say, never what you know yourself. First you find the line that says something about the same question as the novel: the same number, time, place, cause, material, kind or custom. Another number, time, place, cause, kind or material is something else. What a line says in addition does not matter. If several lines fit, take the one that holds for the place and the time of the novel: a line about a rare case does not count if the novel speaks about the common one.";
 const NONE: &str = "none";
 const NUMBERS: [&str; LINES + 1] = [NONE, "1", "2", "3", "4", "5", "6"];
-const SHOWN: [(&str, &str, &str, &str, &str); 6] = [
+const SHOWN: [(&str, &str, &str, &str, &str, &str); 8] = [
     (
         "[1] Bees live in hives. [2] Bees have six legs and four wings.",
         "The bee beat its four wings.",
+        "How many wings does a bee have?",
         "2",
         "four wings in both",
         SAME,
@@ -53,45 +69,70 @@ const SHOWN: [(&str, &str, &str, &str, &str); 6] = [
     (
         "[1] Iron melts at 1,538 degrees. [2] Iron rusts in wet air.",
         "\u{201c}Iron melts at six hundred degrees,\u{201d} said Tom.",
+        "At how many degrees does iron melt?",
         "1",
-        "the line says 1,538 degrees, the novel says six hundred",
+        "the article says 1,538 degrees, the text says six hundred",
         OTHER,
     ),
     (
         "[1] Cork is the bark of an oak. [2] Most cork comes from Portugal.",
         "Cork floats because it is full of air.",
+        "Why does cork float?",
         NONE,
-        "no line says why it floats",
+        "the article does not say why it floats",
         SILENT,
     ),
     (
         "[1] That owls bring bad luck is an old tale without any truth. [2] Owls eat mice.",
         "Owls bring bad luck, that is known.",
+        "Do owls bring bad luck?",
         "1",
-        "the line says that it is not true, the novel says that it is",
+        "the article says that it is not true, the text says that it is",
         OTHER,
     ),
     (
-        "[1] Glass breaks easily. [2] Glass is made by melting sand, soda and lime in an oven.",
-        "They melted sand, and it became glass.",
-        "2",
-        "melted sand in both",
-        SAME,
+        "[1] On the moon a stone falls slowly. [2] Most stones are older than the sea.",
+        "In the yard the stone fell slowly.",
+        "How fast does a stone fall?",
+        "1",
+        "the article speaks of the moon, the text of a yard",
+        SILENT,
     ),
     (
         "[1] Whales are hunted for their oil. [2] Some whales are thirty metres long.",
         "The whale sleeps with one eye open.",
+        "How does a whale sleep?",
         NONE,
-        "no line speaks about sleep",
+        "the article does not speak about sleep",
         SILENT,
+    ),
+    (
+        "[1] Lead is soft and heavy. [2] Lead melts at 320 to 330 degrees.",
+        "The lead melted at three hundred and twenty-six degrees.",
+        "At how many degrees does lead melt?",
+        "2",
+        "326 lies between 320 and 330",
+        SAME,
+    ),
+    (
+        "[1] Near the North Pole the sun does not set in June. [2] In most lands the sun sets every evening.",
+        "In June the sun never set over Rome.",
+        "Does the sun set in Rome in June?",
+        "2",
+        "the article says that it sets every evening, the text says that it never did",
+        OTHER,
     ),
 ];
 
 pub type Asked = (String, String, Form);
 
 pub fn name(world: &World, text: &str, most: usize) -> Asked {
+    let shown = NAMED.map(|(quote, claim, topic)| {
+        json!({"quote": quote, "claim": claim, "holds in": REAL, "topic": topic})
+    });
+    let shown = json!({ "facts": shown });
     let words = format!(
-        "{}\nThe passage:\n\"\"\"\n{text}\n\"\"\"\n\n{RULES}",
+        "An example of a passage:\n\"\"\"\n{PASSAGE}\n\"\"\"\nIts facts, every one of them wrong or not:\n{shown}\n\n{}\nThe passage:\n\"\"\"\n{text}\n\"\"\"\n\n{RULES}",
         world.text
     );
     let about = "the facts of the passage that can be looked up, the ones most likely to be wrong first, else empty";
@@ -136,7 +177,8 @@ pub fn named(world: &World, text: &str, value: &Value) -> Vec<Claim> {
             .intersection(&roots(&sentence))
             .next()
             .is_some();
-        let claim = if has_own_words(&claim, &format!("{sentence} {topic}")) {
+        let is_changed = has_own_words(&claim, &format!("{sentence} {topic}"));
+        let claim = if is_changed || has_not(&claim) != has_not(&quote) {
             sentence.clone()
         } else {
             claim
@@ -153,15 +195,15 @@ pub fn named(world: &World, text: &str, value: &Value) -> Vec<Claim> {
     own.collect()
 }
 
-pub fn read(own: &Claim, text: &str) -> Vec<String> {
-    lines(text, &format!("{} {}", own.quote, own.topic))
+pub fn read(own: &Claim, page: &Page) -> Vec<String> {
+    lines_of(page, &own.quote, &own.topic)
 }
 
 pub fn compare(own: &Claim) -> Asked {
     let mut words = String::from("Examples:\n");
-    for (lines, novel, line, why, answer) in SHOWN {
+    for (lines, novel, question, line, why, answer) in SHOWN {
         words.push_str(&format!(
-            "Lines: {lines}\nNovel: {novel}\nline: {line}\nwhy: {why}\nanswer: {answer}\n\n"
+            "Lines: {lines}\nNovel: {novel}\nquestion: {question}\nline: {line}\nwhy: {why}\nanswer: {answer}\n\n"
         ));
     }
     let title = own.page.as_ref().map_or("", |page| page.title.as_str());
@@ -174,14 +216,18 @@ pub fn compare(own: &Claim) -> Asked {
         words.push_str(&format!("\nOnly these words of it count: {}", own.quote));
     }
     let form = Form::default()
+        .text(
+            "question",
+            "the question that the words of the novel answer, such as how often, how hot, how long, why or what of",
+        )
         .one(
             "line",
             &NUMBERS[..=own.lines.len()],
-            "the number of the line that says something about the same question, or none",
+            "the number of the line that answers this question best, also if its answer is another one than that of the novel; none only if no line answers it at all",
         )
         .text(
             "why",
-            "in a few words: what this line says and what the novel says",
+            "in a few words: what the article says and what the text says, and for which place, height or time if they say it",
         )
         .one("answer", &[SAME, OTHER, SILENT], "the result");
     (JUDGE.into(), words, form)

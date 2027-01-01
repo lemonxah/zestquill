@@ -22,7 +22,7 @@ use quill_mate::lore::{Choice, Lore, Pick, Slot, Sort, Source};
 pub(crate) use run::FIRST;
 use run::Pace;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use store::Store;
 
 pub const PAGE: &str = "lore page";
@@ -30,6 +30,8 @@ pub const PASTE: &str = "lore text";
 pub const ENTRIES: &str = "lore entries";
 pub const FIELDS: &str = "lore fields";
 pub const FOOT: &str = "lore foot";
+const PASTED: &str = "Pasted text";
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 600 });
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -75,7 +77,7 @@ pub struct Reader {
     lore: Option<Lore>,
     is_on: bool,
     is_taken: bool,
-    is_doomed: bool,
+    doomed: Option<Instant>,
     asked: Option<u32>,
     last: u32,
     waits: Option<String>,
@@ -110,7 +112,10 @@ impl Reader {
         let words = lore.as_ref().map_or(0, |lore| Lore::words(&lore.sources));
         Self {
             lore,
-            sum: Sum { texts: 1, words },
+            sum: Sum {
+                texts: usize::from(words > 0),
+                words,
+            },
             is_taken,
             store,
             ..Self::default()
@@ -124,6 +129,12 @@ impl Reader {
     #[cfg(test)]
     pub fn found(&self) -> &[quill_mate::lore::Found] {
         self.lore.as_ref().map_or(&[], Lore::found)
+    }
+
+    #[cfg(test)]
+    pub fn texts_again(&self) -> String {
+        let sources = self.sources().into_iter();
+        sources.map(|own| own.text).collect()
     }
 
     #[cfg(test)]
@@ -157,7 +168,7 @@ impl Reader {
 
     fn sources(&self) -> Vec<Source> {
         let pasted = Source {
-            name: "Pasted text".into(),
+            name: PASTED.into(),
             text: self.paste.text(),
         };
         let texts = self.texts.iter().map(|(source, _)| source.clone());
@@ -204,12 +215,25 @@ impl Reader {
     }
 
     fn throw_away(&mut self) {
-        if !self.is_doomed && !self.is_taken {
-            self.is_doomed = true;
+        let is_sure = self.doomed.is_some_and(|since| since.elapsed() >= PAUSE);
+        if !is_sure && !self.is_taken {
+            self.doomed = self.doomed.or(Some(Instant::now()));
             return;
         }
         self.store.remove();
+        let lore = self.lore.take().filter(|_| !self.is_taken);
+        let (pasted, texts): (Vec<_>, Vec<_>) = lore
+            .map_or(Vec::new(), |lore| lore.sources)
+            .into_iter()
+            .partition(|own| own.name == PASTED);
+        let pasted = pasted.first().map_or("", |own| own.text.as_str());
+        let texts = texts.into_iter().map(|own| {
+            let words = Lore::words(std::slice::from_ref(&own));
+            (own, words)
+        });
         *self = Self {
+            paste: Field::new(pasted),
+            texts: texts.collect(),
             is_open: self.is_open,
             last: self.last,
             busy: self.busy,
@@ -217,6 +241,7 @@ impl Reader {
             store: std::mem::take(&mut self.store),
             ..Self::default()
         };
+        self.count();
     }
 }
 
@@ -267,7 +292,7 @@ impl App {
             return Task::none();
         }
         self.is_bare = false;
-        (self.reader.is_open, self.reader.is_doomed) = (true, false);
+        (self.reader.is_open, self.reader.doomed) = (true, None);
         self.partner.look();
         match self.reader.phase() {
             Phase::Choose => crate::kit::focus(widget::Id::new(PASTE)),
@@ -280,7 +305,7 @@ impl App {
         let number = self.count;
         let has_mind = self.partner.mind(&self.settings).is_some();
         let reader = &mut self.reader;
-        reader.is_doomed &= is_away;
+        reader.doomed = reader.doomed.filter(|_| is_away);
         match message {
             Message::Show => return self.show_lore(),
             Message::Hide => reader.is_open = false,

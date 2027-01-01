@@ -2,9 +2,7 @@ use super::Message;
 use crate::app::fields::Chosen;
 use crate::app::project::Project;
 use crate::app::{self, App};
-use crate::kit::{
-    Element, Look, SMALL, clipped, label, muted, row_button, small, text_button, wrapped,
-};
+use crate::kit::{Element, Look, SMALL, ended, muted, row_button, small, text_button, wrapped};
 use iced::widget::{column, container};
 use quill_book::words::short;
 use quill_book::{Book, Entry, Origin};
@@ -60,7 +58,7 @@ impl App {
             } else {
                 style.text
             };
-            let quote = clipped(label(style, short(&origin.quote, 80)).color(colour));
+            let quote = ended(style, &short(&origin.quote, 200), colour);
             let message = Message::Place(entry.clone(), place);
             let row = row_button(style, quote, is_open, app::Message::Lore(message));
             parts = parts.push(row);

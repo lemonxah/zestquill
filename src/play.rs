@@ -211,6 +211,11 @@ impl Partner {
         self.seat = Some(Seat::new(&project.book));
     }
 
+    pub fn stand_up(&mut self) {
+        self.line.stop_all();
+        self.seat = None;
+    }
+
     pub fn end(&mut self) {
         self.shelf.stop();
         self.line.end();

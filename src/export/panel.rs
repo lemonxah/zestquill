@@ -4,8 +4,8 @@ use crate::app::fields::{Key, Leaf};
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, Named, SMALL, button_style, check_if, choice_if, clipped, fade, input, label,
-    line, named, scroll, small, symbol_button, text_button, wrapped,
+    Element, Look, Named, SMALL, button_style, check_if, choice_if, clipped, ended, fade, input,
+    label, line, named, scroll, small, symbol_button, text_button, wrapped,
 };
 use crate::view::list::head;
 use iced::widget::text::Wrapping;
@@ -177,7 +177,7 @@ impl App {
         let (style, number) = (self.style, self.count);
         let name = Some(app::Message::Do(Command::NameBook(project.folder.clone())));
         let name = symbol_button(style, "pencil", "Change the title", false, name);
-        let title = row![clipped(label(style, project.book.title.as_str())), name];
+        let title = row![ended(style, &project.book.title, style.text), name];
         let title = column![small(style, "Title"), title.align_y(Center)];
         let known = &project.book.language;
         let tongue = choice_if(style, tongues(known), known, true, move |tag| {

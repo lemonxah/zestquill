@@ -218,7 +218,7 @@ impl Partner {
         let reason = reason.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|word| reason.contains(word));
         if has(&["not installed"]) {
-            format!("The program \"{program}\" is not installed.")
+            format!("The program \u{201c}{program}\u{201d} is not installed.")
         } else if has(&["signed in", "log in", "login", "authenticat", "api key"]) {
             format!("{name} is not signed in.")
         } else if has(&["limit", "quota", "overloaded", "credit"]) {

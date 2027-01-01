@@ -114,8 +114,15 @@ impl Check {
         Some(own)
     }
 
-    pub fn facts(project: &Project, spot: Spot) -> Option<Self> {
-        let make = |text: &str| Work::Facts(Box::new(Claims::new(&project.book, text)));
+    pub fn facts(project: &Project, spot: Spot, old: Option<&Claims>) -> Option<Self> {
+        let make = |text: &str| {
+            let new = Claims::new(&project.book, text);
+            let new = match old {
+                Some(old) => new.after(old),
+                None => new,
+            };
+            Work::Facts(Box::new(new))
+        };
         Self::of(project, spot, make)
     }
 
@@ -135,6 +142,10 @@ impl Check {
 
     pub fn is_running(&self) -> bool {
         self.work.is_running()
+    }
+
+    pub fn has_ended(&self) -> bool {
+        !self.is_running() && matches!(self.end, End::Whole | End::Bare)
     }
 
     pub fn range_now(&self, project: &Project) -> Range<usize> {

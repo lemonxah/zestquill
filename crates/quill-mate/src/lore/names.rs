@@ -125,6 +125,12 @@ const HEADS: [&str; 66] = [
     "titel",
 ];
 
+const TELLING: [&str; 22] = [
+    "a", "an", "one", "some", "her", "his", "its", "their", "my", "our", "your", "ein", "eine",
+    "sein", "seine", "ihr", "ihre", "mein", "meine", "een", "zijn", "haar",
+];
+const SHOWING: [&str; 5] = ["them", "these", "those", "us", "ihnen"];
+
 const BETWEEN: [&str; 30] = [
     "in", "of", "at", "on", "near", "from", "to", "by", "behind", "under", "above", "below",
     "beside", "with", "and", "or", "von", "bei", "an", "auf", "aus", "zu", "mit", "und", "oder",
@@ -162,6 +168,15 @@ pub fn is_head_only(name: &str) -> bool {
         light.contains(&word.as_str())
     };
     words.iter().any(known) && words.iter().all(|word| known(word) || is_joint(word))
+}
+
+pub fn is_description(name: &str) -> bool {
+    let words = plain(name);
+    let is_told = words
+        .first()
+        .is_some_and(|own| TELLING.contains(&own.as_str()));
+    let is_shown = words.iter().any(|own| SHOWING.contains(&own.as_str()));
+    (is_told || is_shown) && !is_proper(name)
 }
 
 pub fn is_proper(name: &str) -> bool {
@@ -325,6 +340,21 @@ mod tests {
         assert!(!is_head_only("The Map War") && !is_head_only("Ilse"));
         assert!(is_proper("the Reeve") && !is_proper("the reeve"));
         assert!(is_fuller("Ilse Marrow", "Ilse") && !is_fuller("Brede", "Ilse"));
+    }
+
+    #[test]
+    fn a_description_is_not_another_name() {
+        for own in [
+            "her brother",
+            "a guild",
+            "A grey weight",
+            "the largest of them",
+        ] {
+            assert!(is_description(own), "{own}");
+        }
+        for own in ["the Reeve", "the courier", "Her Majesty", "Anna", "Old Ann"] {
+            assert!(!is_description(own), "{own}");
+        }
     }
 
     #[test]

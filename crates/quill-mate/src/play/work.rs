@@ -23,7 +23,7 @@ const FEWER: usize = 16;
 const WORDS: usize = 60;
 const HEAT: f32 = 0.8;
 const HOTTER: f32 = 0.95;
-const COOL: f32 = 0.2;
+pub(super) const COOL: f32 = 0.2;
 const TOKENS: usize = 2;
 
 type Asked = (String, String, Form);
@@ -458,7 +458,7 @@ impl Play {
             Work::Errand => {
                 let own = self.errand.clone()?;
                 let asked = (own.system, own.words, own.form);
-                self.form(Job::Check, asked, own.length, COOL)
+                self.form(Job::Check, asked, own.length, own.heat)
             }
         })
     }

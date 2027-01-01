@@ -38,11 +38,11 @@ pub fn trouble(name: &str, reason: &str) -> String {
     let reason = reason.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| reason.contains(word));
     if has(&["not installed"]) {
-        format!("The program \"{PROGRAM}\" is not installed.")
+        format!("The program \u{201c}{PROGRAM}\u{201d} is not installed.")
     } else if has(&["not here", "not found"]) {
         format!("{name} is not on this computer.")
     } else if has(&["newer version", "unknown model architecture"]) {
-        format!("The program \"{PROGRAM}\" is too old for {name}.")
+        format!("The program \u{201c}{PROGRAM}\u{201d} is too old for {name}.")
     } else if has(&["memory"]) {
         format!("{name} needs more memory than there is.")
     } else {

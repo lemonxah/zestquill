@@ -2,8 +2,8 @@ use super::marks::{GROUPS, UNSORTED, of_group};
 use super::{ENTRIES, FIELDS, Message};
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, adder, calm, check, choice, clipped, fade, hinted, input, label, line,
-    muted, named, row_button, scroll, small, symbol, text_button, upright, wrapped,
+    Element, Look, SMALL, adder, calm, check, choice, clipped, ended, fade, hinted, input, label,
+    line, muted, named, row_button, scroll, small, symbol, text_button, upright, wrapped,
 };
 use crate::play::Field;
 use crate::view::list::number;
@@ -164,7 +164,7 @@ impl App {
                 (false, true) => fade(style.text, 0.5),
                 (false, false) => style.text,
             };
-            let name = clipped(label(style, title(found)).color(colour)).height(Fill);
+            let name = container(ended(style, &title(found), colour)).center_y(Fill);
             let name = row_button(style, name, is_chosen, own(Message::Entry(id)))
                 .padding([0, 8])
                 .height(style.size * ROW);
@@ -196,7 +196,7 @@ impl App {
                 style.text
             };
             let text = short(&spoken(*spot, &lore.sources), 80);
-            let text = clipped(label(style, text).color(colour)).height(Fill);
+            let text = container(ended(style, &text, colour)).center_y(Fill);
             row_button(style, text, is_chosen, own(Message::Spot(place)))
                 .padding([0, 8])
                 .height(style.size * ROW)

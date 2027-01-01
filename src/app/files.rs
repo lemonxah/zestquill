@@ -316,10 +316,7 @@ impl App {
             }
             Command::TakeName => return self.take_popup_name(),
             Command::Archive(folder, is_archived) => {
-                let changed = change_closed(&folder, |book| book.is_archived = is_archived);
-                if let Err(error) = changed {
-                    self.tell(error.to_string(), None);
-                }
+                self.archive(&folder, is_archived);
                 self.read_shelf();
             }
             Command::Pack(folder) => {
@@ -366,7 +363,43 @@ impl App {
         saved.is_ok()
     }
 
+    fn has_open(&self, folder: &Path) -> bool {
+        let own = self.project.as_ref();
+        own.is_some_and(|project| project.folder == folder)
+    }
+
+    fn archive(&mut self, folder: &Path, is_archived: bool) {
+        let change = |book: &mut Book| book.is_archived = is_archived;
+        if self.has_open(folder) {
+            if let Some(project) = &mut self.project {
+                project.set(change);
+            }
+            self.is_saved_first();
+        } else if let Err(error) = change_closed(folder, change) {
+            self.tell(error.to_string(), None);
+        }
+    }
+
+    fn put_away(&mut self) {
+        if let Some(mut old) = self.project.take() {
+            old.close();
+        }
+        self.partner.stand_up();
+        self.reader.close();
+        self.reader = Reader::default();
+        self.settings.last = PathBuf::new();
+        self.here = self.home;
+        self.press = None;
+    }
+
     fn trash(&mut self, folder: &Path) {
+        let is_open = self.has_open(folder);
+        if is_open && !self.is_saved_first() {
+            return;
+        }
+        if is_open {
+            self.put_away();
+        }
         let is_ours = quill_book::files::peek(folder).is_some();
         let data_home = self
             .dirs
@@ -386,7 +419,12 @@ impl App {
                 Shelf::forget(&self.dirs, folder);
                 self.tell("The book is in the trash.", None);
             }
-            Err(error) => self.tell(error, None),
+            Err(error) => {
+                if is_open {
+                    let _ = self.open(folder);
+                }
+                self.tell(error, None);
+            }
         }
         self.read_shelf();
     }

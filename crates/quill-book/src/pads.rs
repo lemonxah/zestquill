@@ -320,6 +320,24 @@ mod tests {
         assert!(book.text(id).starts_with("Heavy rain"));
         steps.ahead(&mut book);
         assert!(book.pads.is_empty());
+        steps.back(&mut book);
+        assert_eq!(pinned(&book, pad).1, "Mara opens.");
+    }
+
+    #[test]
+    fn a_dropped_pad_is_never_put_over_one_that_came_back() {
+        let (mut book, _, pad) = book();
+        let mut steps = Steps::default();
+        let old = book.clone();
+        book.pad_mut(pad).unwrap().text.clear();
+        steps.note_pad(&book, pad);
+        book.drop_pad(pad);
+        book = book.with_older(&old);
+        book.pad_mut(pad).unwrap().text = "Typed since.".into();
+        steps.back(&mut book);
+        assert_eq!(book.pad(pad).unwrap().text, "Typed since.");
+        steps.ahead(&mut book);
+        assert_eq!(book.pad(pad).unwrap().text, "Typed since.");
     }
 
     #[test]

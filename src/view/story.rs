@@ -1,7 +1,7 @@
 use crate::app::command::Command;
 use crate::app::project::Project;
 use crate::app::{App, Message};
-use crate::kit::{Element, SMALL, clipped, line, muted, small, symbol_button, wrapped};
+use crate::kit::{Element, SMALL, ended_small, line, muted, small, symbol_button, wrapped};
 use iced::widget::{column, row};
 use iced::{Fill, Top};
 use quill_book::{Pad, Relation, Step};
@@ -30,7 +30,7 @@ impl App {
         let colour = if is_later { style.muted } else { style.text };
         let text = column![
             wrapped(style, step.text.as_str()).color(colour),
-            clipped(muted(style, from).size(style.size * SMALL)),
+            ended_small(style, &from, style.muted),
         ];
         row![text.spacing(2).width(Fill), drop]
             .spacing(4)

@@ -14,7 +14,7 @@ pub mod wrap;
 pub use aim::aimed;
 pub use calm::calm;
 pub use carry::{Room, Way, carry, grab, land};
-pub use ended::{ended, ended_small};
+pub use ended::{ended, ended_small, ended_strong};
 pub use fit::fit;
 pub use focus::focus;
 pub use grip::{GRIP, Panel, grip};

@@ -52,7 +52,7 @@ pub fn entry() -> Item {
 impl App {
     fn facts_here(&mut self, paper: Paper) -> Task<Message> {
         match self.spot_here(paper) {
-            Some(spot) => self.begin_facts(spot),
+            Some(spot) => self.begin_facts(spot, false),
             None => {
                 self.tell(NOTHING, None);
                 focus(paper.id())
@@ -68,7 +68,7 @@ impl App {
         is_private
     }
 
-    pub(super) fn begin_facts(&mut self, spot: Spot) -> Task<Message> {
+    pub(super) fn begin_facts(&mut self, spot: Spot, is_again: bool) -> Task<Message> {
         let paper = spot.0;
         if self.is_kept_private() {
             return focus(paper.id());
@@ -81,7 +81,9 @@ impl App {
             return focus(paper.id());
         }
         let new = self.project.as_ref();
-        let new = new.and_then(|project| Check::facts(project, spot));
+        let old = self.check_of(paper).and_then(Check::claims);
+        let old = old.filter(|_| is_again);
+        let new = new.and_then(|project| Check::facts(project, spot, old));
         match (new, &mut self.partner.seat) {
             (Some(new), Some(seat)) => seat.start_check(new),
             _ => self.tell(NOTHING, None),
@@ -150,6 +152,7 @@ impl App {
         if !topics.is_empty() {
             *look = Some(LookUp::start(number, wiki, known, topics, news));
         }
+        self.ask_mate();
     }
 
     pub(crate) fn looked(&mut self, number: u64, topic: &str, found: &Found) {

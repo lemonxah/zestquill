@@ -389,6 +389,7 @@ fn reading_goes_on_after_a_restart() {
     rig.click("Press again");
     assert!(!folder.join("import").exists());
     assert!(rig.book().notes.is_empty() && rig.app.is_lore_open());
+    assert!(rig.app.reader.texts_again().contains("Ilse"));
 }
 
 #[test]

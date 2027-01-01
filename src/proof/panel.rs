@@ -5,8 +5,8 @@ use crate::app::command::Command;
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, Panel, clipped, filled, grip, label, line, row_button, scroll, small, symbol,
-    symbol_button, text_button, wrapped,
+    Element, Look, Panel, clipped, ended_small, ended_strong, filled, grip, line, row_button,
+    scroll, small, symbol, symbol_button, text_button, wrapped,
 };
 use crate::pads::Paper;
 use iced::widget::text::Wrapping;
@@ -98,9 +98,9 @@ impl App {
                 (button, many, "Wikipedia")
             }
             Work::Book(_) => {
-                let many = match (check.rows.len(), check.is_running()) {
-                    (0, true) => String::new(),
-                    (0, false) => "none found".into(),
+                let many = match (check.rows.len(), check.has_ended()) {
+                    (0, false) => String::new(),
+                    (0, true) => "none found".into(),
                     (many, _) => format!("{many} found"),
                 };
                 let (name, press) = if check.is_running() {
@@ -113,12 +113,13 @@ impl App {
             }
         };
         let button = container(button).width(style.size * 8.0).align_x(Right);
-        let name = label(style, format!("{} and {other}", check.name)).font(style.strong);
-        let state = clipped(small(style, state)).width(FillPortion(2));
+        let name = format!("{} and {other}", check.name);
+        let name = ended_strong(style, &name, style.text);
+        let state = container(ended_small(style, &state, style.muted)).width(FillPortion(2));
         let many = container(small(style, many)).width(style.size * 6.0);
         let many = many.align_x(Right);
         let close = symbol_button(style, "x", "Close", false, Some(act(Act::Close)));
-        let name = clipped(name).width(FillPortion(2));
+        let name = container(name).width(FillPortion(2));
         let band = |parts: Row<'a, Message>, height: f32| {
             container(parts.spacing(8).align_y(Center))
                 .height(height)
@@ -175,7 +176,7 @@ impl App {
             (style.muted, "changed")
         };
         let state = container(small(style, state)).width(style.size * 5.0);
-        let quote = clipped(label(style, quote).color(colour).font(style.strong)).width(Fill);
+        let quote = ended_strong(style, &quote, colour);
         let quote = row![quote, state.align_x(Right)].spacing(8).align_y(Center);
         let quote = row_button(style, quote, false, act(Act::Show(place)));
         let name = small(style, page_name(&project.book, &doubt.page));

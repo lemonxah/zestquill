@@ -14,7 +14,7 @@ pub const FIELDS: [Field; 9] = [
 
 type Step = fn(&mut Walk) -> Option<May>;
 
-const STEPS: [(&str, Step); 69] = [
+const STEPS: [(&str, Step); 70] = [
     ("types on the page", Walk::type_on_page),
     ("types on the page", Walk::type_on_page),
     ("erases on the page", Walk::erase_on_page),
@@ -84,6 +84,7 @@ const STEPS: [(&str, Step); 69] = [
     ("empties a pad", Walk::empty_pad),
     ("undoes on a pad", Walk::undo_pad),
     ("brings an old version back", Walk::restore),
+    ("deletes a side chat", Walk::drop_chat),
 ];
 
 impl Walk {
@@ -698,8 +699,16 @@ impl Walk {
             Thing::Thought(id) => words(&self.rig, *id),
             _ => None,
         };
+        let kind = |rig: &Rig| match &thing {
+            Thing::Note(id) => fields::note(rig.book(), *id).map(|own| own.kind),
+            _ => None,
+        };
+        let old = kind(&self.rig);
         self.rig.tell(Message::Lift(Some(thing.clone())));
         self.rig.tell(Message::Drop(goal.clone(), side));
+        if kind(&self.rig) != old {
+            return Some(May::change(&["link "]));
+        }
         let Thing::Thought(id) = thing else {
             return Some(May::default());
         };

@@ -110,11 +110,12 @@ fn source(facts: &[Fact], words: &str) -> Option<usize> {
     like.max_by_key(|place| weighty(&facts[*place].text).intersection(&own).count())
 }
 
+pub fn has_not(text: &str) -> bool {
+    let words = quill_book::words::plain(text);
+    words.iter().any(|word| NOT.contains(&word.as_str()))
+}
+
 fn is_same(quote: &str, words: &str) -> bool {
-    let has_not = |text: &str| {
-        let words = quill_book::words::plain(text);
-        words.iter().any(|word| NOT.contains(&word.as_str()))
-    };
     let (own, known) = (roots(quote), roots(words));
     let is_inside = known.is_subset(&own) || own.is_subset(&known);
     is_inside && has_not(quote) == has_not(words)

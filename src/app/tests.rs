@@ -8,6 +8,7 @@ mod flowing;
 mod hosting;
 mod keeping;
 mod lanes;
+mod large;
 mod lasting;
 mod lore;
 mod marking;
@@ -716,6 +717,45 @@ fn books_are_renamed_archived_and_moved_to_the_trash() {
         "{info}"
     );
     assert_eq!(rig.app.shelf.books.len(), 1);
+}
+
+#[test]
+fn the_book_that_is_open_can_be_archived_and_moved_to_the_trash() {
+    let mut rig = Rig::new();
+    rig.make("One");
+    rig.write("Text of the only book.");
+    let one = rig.project().folder.clone();
+    rig.follow(Command::NewPad);
+    rig.follow(Command::Archive(one.clone(), true));
+    assert!(rig.app.shelf.books[0].is_archived);
+    assert!(files::peek(&one).unwrap().is_archived);
+    rig.follow(Command::Archive(one.clone(), false));
+    rig.write(" The last words.");
+    rig.tell(Message::Section(Section::Books));
+    rig.follow(Command::AskTrash(one.clone()));
+    rig.click("Move to the trash");
+    assert!(rig.app.project.is_none() && !one.exists());
+    rig.show("after-the-trash");
+    let trash = rig.home.path().join("Trash").join("files");
+    let old = files::Store::open(&trash.join(one.file_name().unwrap())).unwrap();
+    assert!(old.book.pads[0].text.contains("The last words."));
+    assert!(rig.app.shelf.books.is_empty() && rig.app.settings.last.as_os_str().is_empty());
+    rig.make("Two");
+    rig.write("Text of the next book.");
+    assert!(rig.text(0).contains("next book"));
+}
+
+#[test]
+fn a_book_that_can_not_go_to_the_trash_stays_open() {
+    let mut rig = Rig::new();
+    rig.make("One");
+    rig.write("Text of the only book.");
+    let one = rig.project().folder.clone();
+    std::fs::write(rig.home.path().join("Trash"), "no folder").unwrap();
+    rig.follow(Command::Trash(one.clone()));
+    assert_eq!(rig.project().folder, one);
+    assert!(rig.text(0).contains("only book"));
+    assert!(rig.app.told.is_some());
 }
 
 #[test]

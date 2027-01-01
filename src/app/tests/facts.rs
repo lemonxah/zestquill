@@ -63,14 +63,19 @@ fn library() -> (Wiki, Receiver<String>) {
                     .replace("%20", " ")
                     .replace('+', " ")
             };
-            let (topic, id) = (part("srsearch="), part("pageids="));
-            let body = if id.is_empty() {
+            let (topic, id, own) = (part("srsearch="), part("pageids="), part("titles="));
+            let page = |place: Option<usize>| {
+                let (title, text) = place.map_or((own.as_str(), ""), |place| PAGES[place]);
+                json!({"query": {"pages": [{"title": title, "extract": text}]}})
+            };
+            let body = if !own.is_empty() {
+                page(PAGES.iter().position(|(title, _)| *title == own))
+            } else if id.is_empty() {
                 let place = PAGES.iter().position(|(title, _)| *title == topic);
                 let found = place.map(|place| json!({"title": topic, "pageid": place + 1}));
                 json!({"query": {"search": Vec::from_iter(found)}})
             } else {
-                let (title, text) = PAGES[id.parse::<usize>().unwrap() - 1];
-                json!({"query": {"pages": [{"title": title, "extract": text}]}})
+                page(Some(id.parse::<usize>().unwrap() - 1))
             };
             let body = body.to_string();
             let length = body.len();
@@ -78,7 +83,9 @@ fn library() -> (Wiki, Receiver<String>) {
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
             );
-            let asked = if id.is_empty() {
+            let asked = if !own.is_empty() {
+                format!("title {own}")
+            } else if id.is_empty() {
                 topic
             } else {
                 format!("page {id}")
@@ -204,7 +211,12 @@ fn only_ticked_topics_are_looked_up_and_then_compared() {
     let sent: Vec<String> = asked.try_iter().collect();
     assert_eq!(
         sent,
-        ["Boiling point", "page 1", "Tide", "page 2", "Salt fish"]
+        [
+            "title Boiling point",
+            "title Tide",
+            "title Salt fish",
+            "Salt fish"
+        ]
     );
     for (words, why, answer) in [
         (
@@ -248,7 +260,11 @@ fn only_ticked_topics_are_looked_up_and_then_compared() {
     rig.follow(Command::Check(Check::Again));
     let question = rig.check_asked();
     rig.checked(&question, &named(&CLAIMS));
-    assert!(rig.tells("3 chosen"));
+    assert!(rig.tells("2 chosen"));
+    rig.click("Look up");
+    rig.until_told("Compares article 1 of 1");
+    let sent: Vec<String> = asked.try_iter().collect();
+    assert_eq!(sent, ["title Salt fish", "Salt fish"]);
     assert_eq!(rig.book().pads[0].text, DRAFT);
 }
 

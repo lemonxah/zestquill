@@ -19,9 +19,12 @@ const SEARCH: [&str; 7] = [
     "srlimit=5",
     "srprop=redirecttitle",
 ];
-const PAGE: [&str; 8] = [
+const PAUSE: &str = "60";
+const STATUS: &str = "\n%{http_code}";
+const PAGE: [&str; 9] = [
     "action=query",
     "format=json",
+    "redirects=1",
     "formatversion=2",
     "prop=extracts|pageprops",
     "ppprop=disambiguation",
@@ -41,6 +44,8 @@ pub struct Article {
 pub struct Wiki {
     near: Option<u16>,
 }
+
+type Found = Option<(String, String)>;
 
 struct Site {
     address: String,
@@ -82,7 +87,19 @@ fn link(language: &str, title: &str) -> String {
     link
 }
 
-fn reason(code: Option<i32>) -> String {
+fn is_title(topic: &str) -> bool {
+    !topic.contains(['|', '#', '<', '>', '[', ']', '{', '}', '\u{1f}'])
+}
+
+fn end_of(topic: &str) -> Option<&str> {
+    let (_, end) = topic.rsplit_once(" of ")?;
+    Some(end.trim()).filter(|end| !end.is_empty())
+}
+
+fn reason(code: Option<i32>, status: &str) -> String {
+    if status == "429" {
+        return "Wikipedia asks for a pause, try again in a minute".into();
+    }
     match code {
         Some(5..=7 | 35 | 60) => "Wikipedia can not be reached",
         Some(28) => "the connection is too slow",
@@ -114,6 +131,8 @@ impl Site {
         curl.args(["--disable", "--silent", "--fail", "--get", "--compressed"]);
         curl.args(["--proto", self.protocol, "--max-redirs", "0"]);
         curl.args(["--connect-timeout", "5", "--max-time", "15"]);
+        curl.args(["--retry", "1", "--retry-max-time", PAUSE]);
+        curl.args(["--write-out", STATUS]);
         curl.args(["--max-filesize", &LARGEST.to_string()]);
         curl.args(["--user-agent", AGENT]);
         for part in parts {
@@ -142,12 +161,15 @@ impl Site {
             let _ = child.kill();
         }
         let status = child.wait().map_err(|error| error.to_string())?;
+        let end = answer.iter().rposition(|byte| *byte == b'\n');
+        let end = end.unwrap_or(answer.len());
+        let code = String::from_utf8_lossy(&answer[end..]);
         if !status.success() || !is_whole {
-            return Err(reason(status.code()));
+            return Err(reason(status.code(), code.trim()));
         }
-        let answer: Option<Value> = serde_json::from_slice(&answer).ok();
+        let answer: Option<Value> = serde_json::from_slice(&answer[..end]).ok();
         let answer = answer.filter(|own| own["query"].is_object());
-        answer.ok_or_else(|| reason(None))
+        answer.ok_or_else(|| reason(None, ""))
     }
 
     fn search(&self, topic: &str) -> Result<Vec<u64>, String> {
@@ -164,15 +186,41 @@ impl Site {
         Ok(found.filter_map(|own| own["pageid"].as_u64()).collect())
     }
 
-    fn page(&self, id: u64) -> Result<Option<(String, String)>, String> {
+    fn page(&self, id: u64) -> Result<Found, String> {
         let mut curl = self.curl(&PAGE);
         curl.args(["--data", &format!("pageids={id}")]);
-        let answer = self.ask(curl, "")?;
+        Ok(Self::read(&self.ask(curl, "")?))
+    }
+
+    fn titled(&self, topic: &str) -> Result<Found, String> {
+        if !is_title(topic) {
+            return Ok(None);
+        }
+        let mut curl = self.curl(&PAGE);
+        curl.args(["--data-urlencode", "titles@-"]);
+        Ok(Self::read(&self.ask(curl, topic)?))
+    }
+
+    fn read(answer: &Value) -> Found {
         let page = &answer["query"]["pages"][0];
         let word = |name: &str| page[name].as_str().unwrap_or_default().trim().to_owned();
         let (title, text) = (word("title"), word("extract"));
         let is_fine = page["pageprops"].is_null() && !title.is_empty() && !text.is_empty();
-        Ok(is_fine.then_some((title, text)))
+        is_fine.then_some((title, text))
+    }
+
+    fn find(&self, topic: &str) -> Result<Found, String> {
+        let own = self.titled(topic)?;
+        if own.is_some() {
+            return Ok(own);
+        }
+        for id in self.search(topic)?.into_iter().take(PAGES) {
+            let own = self.page(id)?;
+            if own.is_some() {
+                return Ok(own);
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -200,13 +248,15 @@ impl Wiki {
             return Ok(None);
         }
         let site = self.site(&language);
-        for id in site.search(&topic)?.into_iter().take(PAGES) {
-            if let Some((title, text)) = site.page(id)? {
-                let link = link(&language, &title);
-                return Ok(Some(Article { title, text, link }));
-            }
+        let mut found = site.find(&topic)?;
+        if let Some(end) = end_of(&topic).filter(|_| found.is_none()) {
+            found = site.find(end)?;
         }
-        Ok(None)
+        Ok(found.map(|(title, text)| Article {
+            link: link(&language, &title),
+            title,
+            text,
+        }))
     }
 }
 

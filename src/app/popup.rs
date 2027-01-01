@@ -265,10 +265,8 @@ fn of_book(path: &std::path::Path, is_archived: bool, is_open: bool) -> Vec<Item
         item("pencil", "Rename", Command::NameBook(path())),
         item("file-archive", "Pack into one file", Command::Pack(path())),
         item("folder", "Show the folder", Command::ShowFolder(path())),
-        item("library", archive, Command::Archive(path(), !is_archived)).only_if(!is_open),
-        item("trash-2", "Move to the trash", Command::AskTrash(path()))
-            .only_if(!is_open)
-            .apart(),
+        item("library", archive, Command::Archive(path(), !is_archived)),
+        item("trash-2", "Move to the trash", Command::AskTrash(path())).apart(),
     ]
 }
 

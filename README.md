@@ -98,7 +98,8 @@ In English books, quotation marks and apostrophes that are typed on the page or 
 
 - The local model reads the text and names up to six statements, and for each one a topic such as "Tide". Names of the cards and of the pages of the world are never offered as a topic, and the model is told to leave out what is made up for the book. In a long text, the six are spread over it.
 - The topics are shown in a list below the text. Each one can be changed or left out. Nothing was sent until then.
-- "Look up" sends the ticked topics to Wikipedia in the language of the book, for example `en.wikipedia.org`, and nothing else: no sentence of the book, no name and no account. Of the first articles that are found, the one whose title fits the topic is loaded.
+- "Look up" sends the ticked topics to Wikipedia in the language of the book, for example `en.wikipedia.org`, and nothing else: no sentence of the book, no name and no account. The article with this title is loaded, otherwise the first one that the search finds.
+- Wikipedia answers about ten requests in a minute, and a topic takes one to four. If it asks for a pause, the program waits up to a minute and tries once more. A topic that got "no answer" can be looked up with "Check again" later. The topics, the ticks and the articles of the check before are kept there, so only what is missing is sent.
 - The program takes the sentences of the article that are closest to the statement. The local model picks the one that speaks about it and compares it with the words of the text. The list shows this sentence and "agrees", "differs" or "not found". A click on the article opens it in the browser, a click on the quote goes to it. "Not a mistake" takes a statement out of later checks.
 - For a book with "Keep this book on this computer" (gear, "How this book is written"), nothing is looked up.
 - A program with an account, see "Who writes", is never asked for this. Only the model on this computer reads the text and the articles.
@@ -281,7 +282,7 @@ Folder of a book:
 | `taken.json` | The passages that scratch pads were taken from, written when there are some |
 | `checked.json` | What is "not a mistake" in this book, written when there is some |
 | `spelling.json` | Known words of this book and the places that are ignored, written when there are some |
-| `import/lore.json` | The lore text that is being read and what was found in it. "Throw away" and "Another text" delete it |
+| `import/lore.json` | The lore text that is being read and what was found in it. "Throw away", pressed twice, and "Another text" delete it. After "Throw away" the text stands in the field again until the book is closed |
 | `notes/sources.json` | The sentences of a lore text that cards, pages and points were made from, written when there are some |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |

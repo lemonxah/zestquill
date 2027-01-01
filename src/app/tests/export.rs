@@ -11,7 +11,7 @@ impl Rig {
         self.tell(Message::Export(number, own));
     }
 
-    fn pick(&mut self, change: impl FnOnce(&mut Choice)) {
+    pub fn pick(&mut self, change: impl FnOnce(&mut Choice)) {
         let mut choice = Choice::read(&self.book().export);
         change(&mut choice);
         self.press(Own::Choice(Box::new(choice)));
@@ -21,7 +21,7 @@ impl Rig {
         self.app.press.as_ref().unwrap().is_busy()
     }
 
-    fn pressed(&mut self) {
+    pub fn pressed(&mut self) {
         for _ in 0..6000 {
             while let Ok(message) = self.news.try_recv() {
                 self.tell(message);
@@ -35,7 +35,7 @@ impl Rig {
         panic!("the press never ends");
     }
 
-    fn open_press(&mut self) {
+    pub fn open_press(&mut self) {
         self.follow(Command::Export);
         let room = {
             let mut shown = self.simulator();
@@ -50,7 +50,7 @@ impl Rig {
         self.simulator().find(text).is_ok()
     }
 
-    fn write_file(&mut self, path: PathBuf) {
+    pub fn write_file(&mut self, path: PathBuf) {
         let ask = Ask::Export("The Post at the Ford.epub".into());
         self.tell(Message::Picked(ask, Some(path)));
     }

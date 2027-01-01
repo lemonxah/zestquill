@@ -181,7 +181,7 @@ impl App {
         });
         match own {
             Some((chapter, range, true)) => self.begin_check(paper, chapter, range),
-            Some((chapter, range, false)) => self.begin_facts((paper, chapter, range)),
+            Some((chapter, range, false)) => self.begin_facts((paper, chapter, range), true),
             None => Task::none(),
         }
     }
