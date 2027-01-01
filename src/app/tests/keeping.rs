@@ -65,3 +65,37 @@ fn a_card_made_by_hand_stays_when_the_last_turn_is_taken_out() {
     assert_eq!(rig.turns().len(), 1);
     rig.has_all();
 }
+
+#[test]
+fn every_turn_stays_with_its_owner_when_a_word_is_replaced_everywhere() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    rig.say(HERS);
+    rig.answer(RAIN);
+    let turns = |rig: &Rig| {
+        let own = rig.book().pieces.iter().filter(|piece| !piece.is_out);
+        own.map(|piece| (piece.id, piece.by, piece.text.replace('3', "e")))
+            .collect::<Vec<_>>()
+    };
+    let before = turns(&rig);
+    assert!(before.len() >= 3);
+    rig.follow(Command::Find);
+    rig.tell(Message::Type(Line::Find, "e".into()));
+    rig.tell(Message::Type(Line::New, "3".into()));
+    rig.click("All");
+    assert!(
+        rig.book()
+            .pieces
+            .iter()
+            .any(|piece| piece.text.contains('3'))
+    );
+    assert_eq!(turns(&rig), before);
+    rig.follow(Command::Undo);
+    assert!(
+        rig.book()
+            .pieces
+            .iter()
+            .all(|piece| !piece.text.contains('3'))
+    );
+    assert_eq!(turns(&rig), before);
+}

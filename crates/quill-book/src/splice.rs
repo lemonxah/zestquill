@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
+const GAP: &str = "\n\n";
 const LONG: usize = 3600;
 const PART: usize = 1800;
 
@@ -46,6 +47,27 @@ pub fn difference(old: &str, new: &str) -> Option<Cut> {
         until: old.len() - end,
         new: from..new.len() - end,
     })
+}
+
+fn cuts(old: &str, new: &str) -> Vec<Cut> {
+    let (mut from, mut start) = (0, 0);
+    let (mut before, mut after) = (old.split(GAP), new.split(GAP));
+    let mut cuts = Vec::new();
+    loop {
+        match (before.next(), after.next()) {
+            (Some(one), Some(two)) => {
+                cuts.extend(difference(one, two).map(|cut| Cut {
+                    from: from + cut.from,
+                    until: from + cut.until,
+                    new: start + cut.new.start..start + cut.new.end,
+                }));
+                from += one.len() + GAP.len();
+                start += two.len() + GAP.len();
+            }
+            (None, None) if cuts.len() > 1 => return cuts,
+            _ => return difference(old, new).into_iter().collect(),
+        }
+    }
 }
 
 fn is_blank(text: &str) -> bool {
@@ -134,12 +156,24 @@ impl Book {
         if self.chapter(chapter).is_none() {
             return false;
         }
-        let old = self.text(chapter);
-        let Some(cut) = difference(&old, new) else {
-            return false;
-        };
+        let mut old = self.text(chapter);
+        let cuts = cuts(&old, new);
+        for cut in cuts.iter().rev() {
+            let middle = &new[cut.new.clone()];
+            let next = [&old[..cut.from], middle, &old[cut.until..]].concat();
+            let cut = Cut {
+                new: cut.from..cut.from + middle.len(),
+                ..*cut
+            };
+            self.rewrite_at(chapter, &old, &next, cut);
+            old = next;
+        }
+        !cuts.is_empty()
+    }
+
+    fn rewrite_at(&mut self, chapter: u32, old: &str, new: &str, cut: Cut) {
         self.carry_remarks(chapter, cut.from, cut.until, cut.new.len());
-        self.carry_pads(chapter, &old, new, &cut);
+        self.carry_pads(chapter, old, new, &cut);
         let seen = self.seen(chapter);
         let last = seen.len().saturating_sub(1);
         let at = |point: usize| {
@@ -179,7 +213,6 @@ impl Book {
             piece.gap.insert_str(0, &carried);
         }
         self.put(chapter, places, made);
-        true
     }
 
     fn made(
@@ -302,6 +335,68 @@ mod tests {
         assert!(all(&book)[0].2 && all(&book)[2].2);
         assert!(!book.rewrite(book.now, &book.text(book.now)));
         assert!(!book.rewrite(77, "x"));
+    }
+
+    #[test]
+    fn a_change_at_many_places_keeps_every_piece() {
+        let mut book = told();
+        let ids: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
+        let text = book.text(book.now).replace('e', "3");
+        assert!(book.rewrite(book.now, &text));
+        assert_eq!(book.text(book.now), text);
+        assert_eq!(
+            all(&book),
+            [
+                (By::Writer, "J3m op3ns th3 door.", false),
+                (By::Mate, "Mara looks up. \u{201e}You?\u{201c}", true),
+                (By::Writer, "\"M3,\" sh3 says.", false),
+            ]
+        );
+        let now: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
+        assert_eq!(ids, now);
+        let text = format!("*{text}*").replace("\n\n", "*\n\n*");
+        assert!(book.rewrite(book.now, &text));
+        assert_eq!(book.text(book.now), text);
+        let now: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
+        assert_eq!(ids, now);
+        assert_eq!(all(&book)[2].1, "*\"M3,\" sh3 says.*");
+    }
+
+    #[test]
+    fn a_remark_and_a_pad_stay_at_their_words_when_many_places_change() {
+        let mut book = told();
+        let id = book.now;
+        let text = book.text(id);
+        let from = text.find("looks up").unwrap();
+        book.remark(id, from, from + 8, "Why?").unwrap();
+        let pin = book.pin(id, text.find("Mara").unwrap(), false);
+        let pad = book.new_pad(pin, 0).unwrap();
+        assert!(book.rewrite(id, &text.replace('e', "eee")));
+        let now = book.text(id);
+        let remark = &book.remarks[0];
+        assert_eq!(&now[remark.from..remark.until], "looks up");
+        let pin = book.pad(pad).unwrap().pin.clone().unwrap();
+        assert!(now[book.spot(&pin).unwrap()..].starts_with("Mara looks"));
+    }
+
+    #[test]
+    fn a_name_is_changed_quickly_in_a_long_chapter() {
+        let mut book = book();
+        let page = "Mara goes on through the rain and looks for the door again. ".repeat(5);
+        for count in 0..400 {
+            let by = if count % 2 == 0 { By::Writer } else { By::Mate };
+            book.add(by, page.trim(), Vec::new());
+        }
+        let ids: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
+        let text = book.text(book.now).replace("Mara", "Maralind");
+        let start = std::time::Instant::now();
+        assert!(book.rewrite(book.now, &text));
+        let time = start.elapsed();
+        println!("changed {} words in {time:?}", book.words());
+        assert_eq!(book.text(book.now), text);
+        let now: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
+        assert_eq!(ids, now);
+        assert!(time < std::time::Duration::from_secs(3));
     }
 
     #[test]
