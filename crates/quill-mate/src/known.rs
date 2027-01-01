@@ -342,7 +342,8 @@ pub fn people(book: &Book, is_help: bool) -> String {
         text.push_str(&format!("- {line}\n"));
     }
     let away = book.stage.cast.iter().filter(|card| !card.is_here);
-    let away = away.filter(|card| card.owner != Owner::Writer && !card.who.is_empty());
+    let away = away.filter(|card| card.owner != Owner::Writer && !card.is_unnamed());
+    let away = away.filter(|card| !card.who.is_empty());
     let away = away.take(MOST_AWAY).map(|card| brief(&head(card), 12));
     let away: Vec<String> = away.collect();
     if !away.is_empty() {

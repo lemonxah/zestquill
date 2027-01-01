@@ -9,6 +9,22 @@ const MOST_ALL: usize = 5000;
 const FIELD: usize = 20_000;
 const LINE: usize = 4000;
 const NAME: usize = 120;
+pub const UNNAMED: &str = "New character";
+const NO_NAMES: [&str; 13] = [
+    "the",
+    "new",
+    "old",
+    "young",
+    "little",
+    "big",
+    "small",
+    "good",
+    "poor",
+    "dear",
+    "great",
+    "character",
+    "person",
+];
 const PLACE: usize = 120;
 const MOST_NAMES: usize = 60;
 const MOST_RELATIONS: usize = 1000;
@@ -131,7 +147,7 @@ pub struct Stage {
 
 fn names(name: &str) -> Vec<String> {
     let words = plain(name);
-    let is_long = |word: &&String| word.chars().count() >= 3 && *word != "the";
+    let is_long = |word: &&String| word.chars().count() >= 3 && !NO_NAMES.contains(&word.as_str());
     let long: Vec<String> = words.iter().filter(is_long).cloned().collect();
     let is_plain = !name.contains(char::is_uppercase);
     if is_plain || long.is_empty() {
@@ -317,6 +333,12 @@ impl Card {
     pub fn names(&self) -> Vec<String> {
         let all = std::iter::once(&self.name).chain(&self.others);
         all.flat_map(|name| names(name)).collect()
+    }
+
+    pub fn is_unnamed(&self) -> bool {
+        let rest = self.name.strip_prefix(UNNAMED).map(str::trim);
+        let is_number = |rest: &str| rest.chars().all(|letter| letter.is_ascii_digit());
+        self.others.is_empty() && rest.is_some_and(is_number)
     }
 
     fn is_called(&self, words: &[String]) -> bool {

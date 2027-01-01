@@ -2,13 +2,15 @@ use crate::dead;
 use crate::known::{brief, ended, lasting, named, place, place_note};
 use crate::prompts::{LIMITS, MILD, OPEN, head};
 use crate::recall::{self, Shared};
+use crate::said::quotes;
+use crate::settled::Settled;
 use quill_book::Ask;
 use quill_book::book::{Book, By, Card, Field, Piece};
 use quill_book::mark::{is_break, unmarked};
 use quill_book::moment::Moment;
 use quill_book::notes::roots;
 use quill_book::points::walk;
-use quill_book::words::{count, listed, plain};
+use quill_book::words::{count, has_words, listed, plain};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -20,6 +22,9 @@ const NOTES: usize = 450;
 const PASSAGES: usize = 900;
 const MOST_PASSAGES: usize = 14;
 const LAST: usize = 300;
+const WHOLE: usize = 3000;
+const FIRST: usize = 80;
+const BEGINNING: usize = 400;
 const NEWEST: usize = 3;
 const MOST_NAMED: usize = 3;
 const LINE: usize = 60;
@@ -36,6 +41,39 @@ const MOST_HEADS: usize = 30;
 const SMALL: usize = 25;
 const BEFORE: f32 = 0.5;
 const LATE: f32 = 0.4;
+const LEAST: usize = 6;
+const SAME: usize = 8;
+const QUOTES: [&str; 18] = [
+    "line",
+    "lines",
+    "sentence",
+    "sentences",
+    "paragraph",
+    "paragraphs",
+    "passage",
+    "quote",
+    "text",
+    "wording",
+    "words",
+    "says",
+    "say",
+    "wrote",
+    "written",
+    "first",
+    "beginning",
+    "last",
+];
+const STARTS: [&str; 9] = [
+    "first",
+    "begin",
+    "begins",
+    "beginning",
+    "start",
+    "starts",
+    "started",
+    "opening",
+    "earliest",
+];
 const COMMON: [&str; 52] = [
     "what",
     "when",
@@ -234,8 +272,28 @@ fn found(all: &[Passage], wanted: &BTreeMap<String, f32>, until: usize) -> BTree
     chosen
 }
 
+fn asks_for_the_beginning(talk: &[Arc<Piece>]) -> bool {
+    let hers = talk.iter().rev().find(|piece| piece.by == By::Writer);
+    let words = hers.map_or(Vec::new(), |piece| plain(&piece.text));
+    words.iter().any(|word| STARTS.contains(&word.as_str()))
+}
+
 fn quoted(book: &Book, talk: &[Arc<Piece>]) -> String {
     let all = passages(book);
+    let line = |passage: &Passage| format!("{} {}\n", code(book, passage), passage.text);
+    let whole: usize = all.iter().map(|own| count(&own.text)).sum();
+    if whole > 0 && whole <= WHOLE {
+        let text: String = all.iter().filter(|own| !own.is_break).map(line).collect();
+        return format!(
+            "The whole text of the book, from its first line to its last, word for word. The first line of it is the first line of the book:\n{text}{}",
+            newest(book, talk, &all)
+        );
+    }
+    let most = if asks_for_the_beginning(talk) {
+        BEGINNING
+    } else {
+        FIRST
+    };
     let mut left = LAST;
     let last = all.iter().rev().take_while(|own| {
         let long = count(&own.text);
@@ -245,9 +303,22 @@ fn quoted(book: &Book, talk: &[Arc<Piece>]) -> String {
         is_fine
     });
     let from = all.len() - last.count();
-    let chosen = found(&all, &asked(book, talk), from);
+    let mut room = most;
+    let first = all[..from].iter().take_while(|own| {
+        let is_fine = room > 0 && !own.is_break;
+        room = room.saturating_sub(count(&own.text));
+        is_fine
+    });
+    let begun = first.count();
+    let mut chosen = found(&all, &asked(book, talk), from);
+    chosen.retain(|place| *place >= begun);
     let mut text = String::new();
-    let line = |passage: &Passage| format!("{} {}\n", code(book, passage), passage.text);
+    if begun > 0 {
+        let first: String = all[..begun].iter().map(line).collect();
+        text.push_str(&format!(
+            "The book begins with these lines, word for word:\n{first}"
+        ));
+    }
     if !chosen.is_empty() {
         text.push_str("Passages of the book that fit to the question:\n");
         text.extend(chosen.into_iter().map(|place| line(&all[place])));
@@ -354,11 +425,16 @@ fn cast(book: &Book, talk: &[Arc<Piece>]) -> String {
     if !others.is_empty() {
         text.push_str(&format!("Other characters: {}.\n", others.join("; ")));
     }
-    let here: Vec<&str> = book.stage.here().map(|card| card.name.as_str()).collect();
-    if !here.is_empty() && !book.pieces.is_empty() {
-        text.push_str(&format!("There in the last scene: {}.\n", listed(&here)));
-    }
     text
+}
+
+fn standing(book: &Book) -> String {
+    let here: Vec<&str> = book.stage.here().map(|card| card.name.as_str()).collect();
+    let here = (!here.is_empty() && !book.pieces.is_empty())
+        .then(|| format!("There in the last scene: {}.", listed(&here)));
+    let settled = Settled::of(book).known();
+    let lines = here.into_iter().chain(settled);
+    lines.map(|line| format!("{line}\n")).collect()
 }
 
 fn storyline(book: &Book, sight: Sight) -> String {
@@ -473,9 +549,57 @@ pub fn told_for(
     text.push_str(&recall::told(&notes));
     Told {
         system: text.trim_end().to_owned(),
-        words: quoted(book, talk),
+        words: format!("{}{}", quoted(book, talk), standing(book)),
         used,
     }
+}
+
+pub fn asks_for_words(text: &str) -> bool {
+    plain(text)
+        .iter()
+        .any(|word| QUOTES.contains(&word.as_str()))
+}
+
+fn bare(text: &str) -> Vec<String> {
+    let words = plain(&unmarked(text)).into_iter();
+    words.map(|word| word.replace('\'', "")).collect()
+}
+
+pub fn misquoted(book: &Book, asked: &str, answer: &str) -> Option<String> {
+    if !asks_for_words(asked) {
+        return None;
+    }
+    let found = quotes(answer).into_iter().map(|own| &answer[own.place]);
+    let known: Vec<Vec<String>> = book
+        .chapters
+        .iter()
+        .map(|own| bare(&book.text(own.id)))
+        .collect();
+    let pads: Vec<Vec<String>> = book.pads.iter().map(|own| bare(&own.text)).collect();
+    let asked = bare(asked);
+    let wrong = found.into_iter().find(|quote| {
+        let words = bare(quote);
+        let first = &words[..words.len().min(SAME)];
+        let is_known = |text: &Vec<String>| has_words(text, first);
+        let is_told = known.iter().chain(&pads).any(is_known) || has_words(&asked, first);
+        words.len() >= LEAST && !is_told
+    });
+    wrong.map(str::to_owned)
+}
+
+fn without_misquotes<'a>(book: &Book, talk: &[&'a Arc<Piece>]) -> Vec<&'a Arc<Piece>> {
+    let mut left: Vec<&Arc<Piece>> = Vec::new();
+    for piece in talk {
+        let asked = left.last().filter(|own| own.by == By::Writer);
+        let is_wrong = piece.by == By::Mate
+            && asked.is_some_and(|asked| misquoted(book, &asked.text, &piece.text).is_some());
+        if is_wrong {
+            left.pop();
+        } else {
+            left.push(piece);
+        }
+    }
+    left
 }
 
 pub fn turns(book: &Book, talk: &[Arc<Piece>], ask: &Ask) -> Vec<Arc<Piece>> {
@@ -487,6 +611,7 @@ pub fn turns(book: &Book, talk: &[Arc<Piece>], ask: &Ask) -> Vec<Arc<Piece>> {
     };
     let mut left = TURNS;
     let fine: Vec<&Arc<Piece>> = talk.iter().filter(is_fine).collect();
+    let fine = without_misquotes(book, &fine);
     let near = fine.iter().rev().take(MOST_TURNS).enumerate();
     let near = near.take_while(|(place, piece)| {
         let long = count(&piece.text);
@@ -720,6 +845,32 @@ mod tests {
         let text = ask(&book, 20, "Where did the cart get stuck?");
         assert!(text.contains("[14.1] The river falls."), "{text}");
         assert!(text.contains("[2] begins: Jem sorts the letters"), "{text}");
+    }
+
+    #[test]
+    fn a_short_book_is_read_whole_and_of_a_long_one_the_first_line_is_known() {
+        let first = "its early morning just after the shop opened, Jem has some coffee.";
+        let answer = "The bell above the door chimes as Jem turns a page. ".repeat(30);
+        let mut book = Book::new("a");
+        book.add(By::Writer, first, Vec::new());
+        for _ in 0..5 {
+            book.add(By::Mate, answer.trim(), Vec::new());
+        }
+        let text = ask(&book, 0, "please tell me the state of the shop");
+        assert!(
+            text.contains(&format!("the first line of the book:\n[1.1] {first}")),
+            "{text}"
+        );
+        assert_eq!(text.matches(answer.trim()).count(), 5);
+        for _ in 0..30 {
+            book.add(By::Mate, answer.trim(), Vec::new());
+        }
+        let text = ask(&book, 0, "What is the first line?");
+        assert!(
+            text.contains(&format!("word for word:\n[1.1] {first}")),
+            "{text}"
+        );
+        assert!(count(&text) < 4200, "{}", count(&text));
     }
 
     #[test]

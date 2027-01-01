@@ -42,7 +42,7 @@ use iced::widget::text_editor::Action;
 use lengths::Typed;
 use line::Line;
 pub(crate) use panel::start_id;
-use quill_book::{Book, Degree, Desk, Mode, Pin};
+use quill_book::{Book, Degree, Desk, Guests, Mode, Pin};
 use quill_local::{Accounts, Mind, News, Places, Shelf, States, Who, has_ollama};
 use quill_mate::{Lengths, Question, Slot};
 use seat::Seat;
@@ -112,6 +112,7 @@ pub enum Message {
     Mode(Mode),
     Script(bool),
     Turns(Degree),
+    Guests(Guests),
     Words(Degree, String),
     FirstWords,
     Adult(bool),
@@ -599,6 +600,7 @@ impl App {
             }
             Message::Script(is_script) => project.set(|book| book.way.is_script = is_script),
             Message::Turns(turns) => project.set(|book| book.way.turns = turns),
+            Message::Guests(guests) => project.set(|book| book.way.guests = guests),
             Message::Adult(is_on) => project.set(|book| book.set_adult(is_on)),
             Message::Several(id) => {
                 let ids = seat.answers_from(project, id);

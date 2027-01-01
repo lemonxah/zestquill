@@ -4,7 +4,9 @@ use super::dead;
 use super::known;
 use super::pacing;
 use super::pick::Turn;
+use super::present::Gate;
 use super::said;
+use super::settled::Settled;
 use super::stale::Hit;
 use super::style::{self, Style, Tense};
 use super::worn::{last_start, worn};
@@ -299,6 +301,14 @@ pub fn tell(book: &Book, style: Style, turn: &Turn) -> String {
             format!("Stop as soon as {lead} has said or done something that {own} can answer."),
         )
     };
+    let guests = match turn.gate {
+        Gate::Open => {
+            "If somebody has to come or to be named, take one of the known people. A new name only if none of them fits."
+        }
+        _ => {
+            "Nobody else comes in or joins them, and nobody who is somewhere else acts or speaks here. Only the other writer brings people in."
+        }
+    };
     let is_slow = book.pace().is_slow();
     let around = if is_slow {
         "What the place looks, sounds and smells like belongs to the turn. No strangers and no finds"
@@ -316,7 +326,7 @@ pub fn tell(book: &Book, style: Style, turn: &Turn) -> String {
         "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
         1. Answer first. Take up exactly what {own} said and did last: {lead} answers the words and notices the act. {then}\n\
         2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}, and wait for an answer. Your text calls {own} by name.\n\
-        3. Stay with those who are there and with what is there. {around}, unless the other writer brings them or asks for them. If somebody has to come or to be named, take one of the known people. A new name only if none of them fits.\n\
+        3. Stay with those who are there and with what is there. {around}, unless the other writer brings them or asks for them. {guests}\n\
         4. {stop} No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
         5. {words} Everybody knows only what they have seen or heard.\n\
         {}\n\
@@ -458,6 +468,16 @@ fn pace(book: &Book, turn: &Turn) -> Option<String> {
     known.map(str::to_owned)
 }
 
+fn only_these(book: &Book) -> Option<String> {
+    let here = names(book.stage.here());
+    (here.len() > 1).then(|| {
+        format!(
+            "Only {} are there. Nobody else is in the place, and nobody comes in.",
+            listed(&here)
+        )
+    })
+}
+
 pub fn more(book: &Book, turn: &Turn, wish: &str, is_last: bool, faults: &[Fault]) -> String {
     let mut lines: Vec<String> = faults.iter().map(|fault| fault.words().into()).collect();
     if turn.is_staying {
@@ -476,6 +496,11 @@ pub fn more(book: &Book, turn: &Turn, wish: &str, is_last: bool, faults: &[Fault
         lines.push(format!("If it fits: {}.", turn.spark));
     }
     lines.push(format!("Tell something new and repeat nothing. {DONE}"));
+    let settled = Settled::of(book);
+    if turn.gate == Gate::Shut {
+        lines.extend(only_these(book));
+    }
+    lines.extend(settled.told());
     lines.extend(pace(book, turn));
     lines.push(format!(
         "Write the next part now, {wish}, only the text of the story."
@@ -501,6 +526,7 @@ pub fn stage(
     } else {
         format!("Place now: {}.", turn.cue.place)
     };
+    let settled = Settled::of(book);
     let mut lines = vec![place, memory.trim_end().to_owned()];
     lines.retain(|line| !line.is_empty());
     if !is_help {
@@ -509,10 +535,13 @@ pub fn stage(
     if !turn.opening.is_empty() {
         lines.push(turn.opening.clone());
     }
+    if !turn.guest.is_empty() {
+        lines.push(turn.guest.clone());
+    }
     if !turn.nudge.is_empty() {
         lines.push(format!("If it fits: {}.", turn.nudge));
     }
-    if !turn.names.is_empty() {
+    if !turn.names.is_empty() && turn.guest.is_empty() {
         lines.push(format!(
             "If somebody new needs a name, and only then: {}.",
             turn.names.join(", ")
@@ -551,6 +580,7 @@ pub fn stage(
             stands.join("; ")
         ));
     }
+    lines.extend(settled.told());
     if let Some(dead) = dead::told(book) {
         lines.push(format!("{dead} {GONE}"));
     }
@@ -592,6 +622,9 @@ pub fn stage(
         if let Some(start) = last_start(book) {
             lines.push(format!("Do not begin with \"{start}\" again."));
         }
+    }
+    if turn.gate == Gate::Shut {
+        lines.extend(only_these(book));
     }
     if turn.is_staying {
         lines.push(stay(turn.openness));

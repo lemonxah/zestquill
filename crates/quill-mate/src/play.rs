@@ -20,6 +20,7 @@ use super::moves::Mover;
 use super::opening;
 use super::outside::{self, Home};
 use super::pick::{self, Turn};
+use super::present;
 use super::recall::{self, Chosen, Shared};
 use super::stale::Stale;
 use super::start::Start;
@@ -138,6 +139,8 @@ pub struct Play {
     is_resting: bool,
     is_out: bool,
     is_talk_home: bool,
+    misquote: Option<String>,
+    late: present::Late,
     rests: u8,
 }
 
@@ -173,6 +176,8 @@ impl Play {
             is_resting: false,
             is_out: false,
             is_talk_home: false,
+            misquote: None,
+            late: present::Late::default(),
             rests: 0,
         }
     }
@@ -264,7 +269,7 @@ impl Play {
         match desk {
             Desk::Story => (self.round, self.soon) = (None, None),
             Desk::Chat(chat) => {
-                self.is_talk_home = false;
+                (self.is_talk_home, self.misquote) = (false, None);
                 self.talks.retain(|own| *own != chat);
                 let is_other = |keep: &Keep| keep.chat != Some(chat);
                 self.keep = self.keep.take().filter(is_other);
@@ -366,6 +371,7 @@ impl Play {
 
     pub fn write(&mut self, words: &str) -> bool {
         let heard = asides::split(words);
+        self.look_around();
         let trouble = if self.book.is_full() {
             Some(Trouble::Full)
         } else {
@@ -480,7 +486,14 @@ impl Play {
         });
     }
 
+    pub(super) fn look_around(&mut self) {
+        if present::leave_out_unseen(&mut self.book) {
+            self.touch(Change::Quiet);
+        }
+    }
+
     pub fn go_on(&mut self, wish: &str) {
+        self.look_around();
         let last = self.book.pieces.last();
         let is_open = last.is_some_and(|piece| piece.by == By::Writer);
         let wishes = last.filter(|_| is_open).map(|piece| piece.wishes.clone());

@@ -154,7 +154,12 @@ impl Start {
             }
             own.stands = if count(&stands) < 3 { rub } else { stands };
         }
-        for other in list(value, "others").iter().take(MOST_OTHERS) {
+        let most = if self.others.is_empty() {
+            0
+        } else {
+            MOST_OTHERS
+        };
+        for other in list(value, "others").iter().take(most) {
             if let Some(card) = Self::card(other, Owner::Shared) {
                 book.stage.add(card);
             }

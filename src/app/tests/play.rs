@@ -3,7 +3,7 @@ use crate::play::{DRAFT, FOOT, Message as Own, TURNS};
 use iced::Event;
 use iced::widget::text_editor::{Action, Edit};
 use iced::window::Event::RedrawRequested;
-use quill_book::{By, Degree, Desk, Mode, Owner};
+use quill_book::{By, Degree, Desk, Guests, Mode, Owner};
 use quill_local::{Mind, News as Heard, State};
 use quill_mate::{Job, Question};
 use serde_json::json;
@@ -362,6 +362,19 @@ fn the_way_of_the_play_is_chosen_for_each_book() {
     rig.show("play-alone");
     rig.tell(own(Own::Mode(Mode::Play)));
     assert!(rig.app.is_play_shown());
+}
+
+#[test]
+fn how_often_new_people_come_is_chosen_for_each_book() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let foot = rig.bounds(FOOT);
+    rig.tell(own(Own::Guests(Guests::Sometimes)));
+    assert_eq!(rig.bounds(FOOT), foot);
+    assert_eq!(rig.book().way.guests, Guests::Sometimes);
+    rig.show("play-guests");
+    rig.tell(own(Own::Way));
+    rig.show("play-way-guests");
 }
 
 fn say(text: &str) {

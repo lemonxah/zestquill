@@ -128,7 +128,8 @@ fn chapter(book: &Book, place: usize) -> String {
 
 #[test]
 fn a_book_becomes_files_and_comes_back_the_same() {
-    let book = padded();
+    let mut book = padded();
+    book.way.guests = crate::Guests::Seldom;
     let files = render(&book, "The Cellar.quill");
     for path in [
         "chapters/01-the-inn-a-beginning.md",

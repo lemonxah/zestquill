@@ -3,6 +3,8 @@ use super::habits;
 use super::marks;
 use super::moves::{Moved, Mover, is_speech};
 use super::paragraphs;
+use super::present::{Door, Gate};
+use super::settled::Settled;
 use super::stay;
 use super::style::{Form, Style, Tense, is_first, telling, tense};
 use super::worn::{self, Known};
@@ -97,6 +99,8 @@ pub enum Fault {
     Asks,
     Again,
     Leaves,
+    Comes,
+    Denies,
     Veiled,
     Vague,
     View,
@@ -111,6 +115,8 @@ pub struct Wanted<'a> {
     pub lent: &'a [String],
     pub older: &'a [String],
     pub ahead: String,
+    pub wishes: &'a [String],
+    pub gate: Gate,
     pub is_cut: bool,
 }
 
@@ -126,6 +132,12 @@ impl Fault {
                 "It named somebody in an intimate scene who is not a grown-up, or of whom nobody knows it. That is never written. Only the grown-ups who were there before take part, nobody else is named or compared with, and the scene goes on as it was."
             }
             Self::Gory => "It was too bloody. Leave the wounds out.",
+            Self::Comes => {
+                "It brought in somebody who is not in the scene. Only those who are there take part. Nobody else comes in, looks on, speaks or is named."
+            }
+            Self::Denies => {
+                "It denied what the story has settled before. Keep to it: what is open is open, and the time of the day is what it was."
+            }
             Self::Asks => "It ended with a question. End with something that happens.",
             Self::Again => "It repeated words that were there before. Use new ones.",
             Self::Leaves => {
@@ -340,10 +352,30 @@ fn is_vague(text: &str, wanted: &Wanted) -> bool {
     is_open && VAGUE.iter().any(|words| low.contains(words))
 }
 
+fn door<'a>(text: &str, wanted: &Wanted<'a>) -> Option<Door<'a>> {
+    Door::of(wanted.book, wanted.gate, wanted.wishes, text)
+}
+
+fn first_guest(parts: &[Vec<String>], door: Option<&Door>) -> (usize, usize) {
+    let guest = door.and_then(|door| {
+        let mut lines = parts.iter().enumerate();
+        lines.find_map(|(line, parts)| {
+            let place = parts.iter().position(|own| door.is_opened_by(own))?;
+            Some((line, place))
+        })
+    });
+    match guest {
+        Some((0, place)) => (0, place),
+        Some((line, _)) => (line, 0),
+        None => (usize::MAX, 0),
+    }
+}
+
 pub fn faults(text: &str, wanted: &Wanted) -> Vec<Fault> {
     if count(text) == 0 {
         return vec![Fault::Empty];
     }
+    let settled = Settled::of(wanted.book);
     let style = wanted.style;
     let is_intimate = guard::is_intimate(text);
     let is_barred = is_intimate && bar(wanted.book, "").is_some();
@@ -369,6 +401,11 @@ pub fn faults(text: &str, wanted: &Wanted) -> Vec<Fault> {
             Fault::Leaves,
             style.is_staying && stay::strays(text, wanted.book),
         ),
+        (
+            Fault::Comes,
+            door(text, wanted).is_some_and(|door| door.is_open(text)),
+        ),
+        (Fault::Denies, settled.is_denied(text)),
         (Fault::Veiled, is_veiled),
         (
             Fault::Language,
@@ -423,7 +460,9 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let mut has_left = false;
     let is_prose = wanted.style.form == Form::Prose;
     let mut parts = lines(text);
-    let end = end_before_her_words(&parts, &moved);
+    let settled = Settled::of(wanted.book);
+    let door = door(text, wanted);
+    let end = end_before_her_words(&parts, &moved).min(first_guest(&parts, door.as_ref()));
     for (line, parts) in parts.iter_mut().enumerate() {
         let mut place = 0;
         let first = parts.first().cloned().unwrap_or_default();
@@ -436,6 +475,7 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
             let is_bad = has_left
                 || (line, place) >= end
                 || is_staying && plot.has(sentence)
+                || settled.is_denied_by(sentence)
                 || moved.iter().any(is_own)
                 || is_blocked(sentence, wanted)
                 || before.has(sentence)
@@ -487,6 +527,8 @@ pub fn shown(text: &str, wanted: &Wanted) -> String {
     let text = cleaned(text, wanted);
     let moved = moved(&text, wanted);
     let mut parts = lines(&text);
+    let door = door(&text, wanted);
+    let guest = first_guest(&parts, door.as_ref());
     let last = parts.iter().rposition(|line| !line.is_empty());
     let mut has_end = false;
     for (line, sentences) in parts.iter_mut().enumerate() {
@@ -498,7 +540,10 @@ pub fn shown(text: &str, wanted: &Wanted) -> String {
             let is_last = Some(line) == last && place + 1 == many;
             let is_running = !is_ended(sentence) && is_open_about(sentence, wanted);
             let is_held = is_last && (is_running || is_speech(sentence));
-            has_end |= moved.iter().any(is_own) || is_blocked(sentence, wanted) || is_held;
+            has_end |= (line, place) >= guest
+                || moved.iter().any(is_own)
+                || is_blocked(sentence, wanted)
+                || is_held;
             place += 1;
             !has_end
         });
@@ -536,6 +581,8 @@ mod tests {
             lent: &[],
             older: &[],
             ahead: String::new(),
+            wishes: &[],
+            gate: Gate::Open,
             is_cut: false,
         }
     }

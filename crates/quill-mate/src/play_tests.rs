@@ -1,11 +1,11 @@
 use super::*;
 use crate::ask::{Form, Job, Question};
-use quill_book::Degree;
 use quill_book::book::Pronoun;
 use quill_book::chats::Desk;
 use quill_book::notes::{Kind, Note};
 use quill_book::samples::book;
 use quill_book::way::Mode;
+use quill_book::{Degree, Guests};
 use serde_json::json;
 
 fn brief() -> Way {
@@ -1569,4 +1569,162 @@ fn a_story_that_is_begun_again_does_not_stay_in_the_old_place() {
         assert!(!all.contains("castle library"), "{all}");
         assert!(all.contains("The story begins here: "), "{all}");
     }
+}
+
+#[test]
+fn nobody_walks_into_a_close_scene() {
+    let mut play = close_play(Mode::Play);
+    let mut olive = Card::new("Olive", Owner::Shared);
+    (olive.is_here, olive.who) = (false, "a silent partner".into());
+    play.book.stage.add(olive);
+    let mut unnamed = Card::new("New character", Owner::Shared);
+    unnamed.is_kept = true;
+    play.book.stage.add(unnamed);
+    play.book.stage.card_mut("Tobin").unwrap().is_here = false;
+    play.book
+        .add(By::Writer, "Jem begins a new kiss.", Vec::new());
+    let question = asked(&mut play, "");
+    let told = format!("{} {}", question.system, question.words);
+    assert!(
+        told.contains("Only Jem and Mara are there. Nobody else is in the place"),
+        "{told}"
+    );
+    for name in ["Olive", "New character", "Tobin"] {
+        assert!(!told.contains(name), "{name}: {told}");
+    }
+    let stays = "Mara pulls the blanket over both of them and laughs about the cold. \"Closer,\" she says, and she means it.";
+    let comes = "Across the room, Olive looks up from her book. She shakes her head.";
+    play.answer(question.number, &format!("{stays}\n\n{comes}"));
+    while let Some(question) = play.ask() {
+        play.answer(question.number, &usual(&question, ""));
+    }
+    assert_eq!(play.book.pieces.last().unwrap().text, stays);
+    let card = play.book.stage.card("New character").unwrap();
+    assert!(!card.is_here && !card.is_filled);
+}
+
+#[test]
+fn whoever_the_writer_brings_in_is_there() {
+    let mut play = close_play(Mode::Play);
+    play.book.stage.card_mut("Tobin").unwrap().is_here = false;
+    play.book
+        .add(By::Writer, "Tobin comes in and stares.", Vec::new());
+    let question = asked(&mut play, "");
+    let told = format!("{} {}", question.system, question.words);
+    assert!(told.contains("Tobin"), "{told}");
+    let text = "Tobin turns to the wall and says that he has seen nothing at all.";
+    play.answer(question.number, text);
+    assert_eq!(play.book.pieces.last().unwrap().text, text);
+}
+
+#[test]
+fn what_the_first_line_settled_reaches_every_later_answer() {
+    let mut play = play(false);
+    let first = "It is early morning, just after the shop opened.";
+    play.book.add(By::Writer, first, Vec::new());
+    for _ in 0..9 {
+        play.book
+            .add(By::Mate, "Mara puts a cup on the shelf.", Vec::new());
+        play.book.add(By::Writer, "Jem turns a page.", Vec::new());
+    }
+    let question = asked(&mut play, "");
+    let (_, notes) = question.words.split_once("NOTES FOR YOU").unwrap();
+    assert!(notes.contains(first), "{notes}");
+    let late = "Mara looks at the clock. \"The shop opens in an hour,\" she says. She wipes the counter and puts the cups in a row.";
+    play.answer(question.number, late);
+    while let Some(question) = play.ask() {
+        play.answer(question.number, &usual(&question, ""));
+    }
+    let last = &play.book.pieces.last().unwrap().text;
+    assert!(
+        !last.contains("opens in an hour") && last.contains("wipes"),
+        "{last}"
+    );
+}
+
+#[test]
+fn new_people_come_only_as_often_as_it_was_chosen() {
+    for (guests, range) in [(Guests::Never, 0..=0), (Guests::Often, 12..=14)] {
+        let mut play = play(false);
+        play.book.way.guests = guests;
+        play.book.stage.card_mut("Tobin").unwrap().is_here = false;
+        play.book.add(By::Writer, "Jem sits down.", Vec::new());
+        let mut came = 0;
+        for _ in 0..40 {
+            let question = asked(&mut play, "");
+            let comes = question.words.contains("comes into the scene");
+            came += usize::from(comes);
+            let is_closed = question
+                .system
+                .contains("Only the other writer brings people in.");
+            assert_eq!(is_closed, !comes);
+            play.stop();
+            play.book.add(By::Mate, "Mara nods.", Vec::new());
+            play.book.add(By::Writer, "Jem nods.", Vec::new());
+        }
+        assert!(range.contains(&came), "{guests:?}: {came}");
+        let mut close = close_play(Mode::Play);
+        close.book.way.guests = guests;
+        for _ in 0..20 {
+            let question = asked(&mut close, "");
+            assert!(!question.words.contains("comes into the scene"));
+            close.stop();
+        }
+    }
+}
+
+#[test]
+fn somebody_who_turns_up_uninvited_is_told_away() {
+    let mut play = play(false);
+    play.book.stage.card_mut("Tobin").unwrap().is_here = false;
+    play.book.add(By::Writer, "Jem sits down.", Vec::new());
+    let question = asked(&mut play, "");
+    let text = "Mara puts a bowl on the table and wipes her hands on the towel. \"Eat,\" she says, \"before it is cold.\"";
+    play.answer(
+        question.number,
+        &format!("{text}\n\nTobin comes down the stairs."),
+    );
+    assert_eq!(play.book.pieces.last().unwrap().text, text);
+}
+
+#[test]
+fn a_line_that_the_book_does_not_have_is_not_quoted() {
+    let mut play = play(false);
+    let first = "its early morning just after the shop opened, Jem has some coffee";
+    play.book.add(By::Writer, first, Vec::new());
+    let chat = play.book.new_chat("");
+    let wrong =
+        "It is: \"The bell above the door chimed softly as Jem stepped into the bookstore.\"";
+    play.book.say(chat, By::Writer, "what is the first line?");
+    play.book.say(chat, By::Mate, wrong);
+    let now = play.book.now;
+    play.talk(chat, "please check the first line again", now);
+    let question = play.ask().unwrap();
+    let messages = format!("{:?}", question.messages());
+    assert!(!messages.contains("The bell above the door"), "{messages}");
+    assert!(question.words.contains(first));
+    play.answer(question.number, wrong);
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Talk);
+    assert!(
+        question
+            .words
+            .contains("These words do not stand in the book")
+    );
+    let right = format!("It is: \"{first}\"");
+    play.answer(question.number, &right);
+    let pieces = &play.book.chat(chat).unwrap().pieces;
+    assert_eq!((pieces.len(), pieces[3].text.as_str()), (4, right.as_str()));
+    play.talk(chat, "and the first line says it is open?", now);
+    let question = play.ask().unwrap();
+    let (lines, rest) = question
+        .words
+        .split_once("There in the last scene")
+        .unwrap();
+    assert!(lines.contains(first) && rest.contains("The story has settled this"));
+    play.answer(
+        question.number,
+        &right.replace("its early", "It\u{2019}s early"),
+    );
+    assert_eq!(play.book.chat(chat).unwrap().pieces.len(), 6);
 }

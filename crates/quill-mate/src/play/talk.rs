@@ -12,10 +12,14 @@ const LENGTH: u32 = 900;
 const HEAT: f32 = 0.2;
 const WARM: f32 = 0.7;
 const BESIDE: &str = "How the author gets an answer: look for the lines above that answer the \
-question, the older and the newer ones, and tell in your own words what they say, with the number \
-of each line behind it, like [1.1]. Of two lines the newer one counts: who has died is dead. If \
-the question asks for something that no line names, such as the colour of a coat or the reason for \
-a habit, say that the book does not say it, and name the line that comes closest.";
+question, the older and the newer ones. Of two lines the newer one counts: who has died is dead. \
+What plainly follows from a line counts as said. If no line names what is asked for, such as the \
+colour of a coat or the reason for a habit, say that the book does not say it, even if the \
+question sounds as if it did. If there is a line, answer in a short sentence of your own, with the \
+number of the line behind it, like [1.1], and with nothing in it that the line does not tell.";
+const LINE: &str = " Only if the author asks for a line of the book, give it word for word as it \
+stands above, and never a line that does not stand there. If the author asks what it says or \
+means, answer that first.";
 const FRESH: &str = "The newest lines count: who has died is dead. The ideas are told in a \
 sentence or two each, not written as a scene, and they have no number.";
 const INVENTS: [&str; 9] = [
@@ -214,11 +218,22 @@ impl Play {
         } else {
             (BESIDE, HEAT)
         };
+        let line = if !is_open && fellow::asks_for_words(&asked) {
+            LINE
+        } else {
+            ""
+        };
         let mut words = if told.words.is_empty() {
             asked
         } else {
-            format!("{}\n{note}\n\nThe author asks: {asked}", told.words)
+            format!("{}\n{note}{line}\n\nThe author asks: {asked}", told.words)
         };
+        if let Some(wrong) = &self.misquote {
+            words.push_str(&format!(
+                "\n\n(These words do not stand in the book: \"{}\" Look at the lines above again and answer with what really stands there.)",
+                short(wrong, 200)
+            ));
+        }
         if !wish.is_empty() {
             words.push_str(&format!("\n\n(For this answer: {wish})"));
         }
@@ -258,7 +273,13 @@ impl Play {
         if fine == Err(Trouble::Declined) && self.talk_comes_home() {
             return;
         }
-        self.is_talk_home = false;
+        if self.misquote.is_none() {
+            self.misquote = self.misquoted(text);
+            if self.misquote.is_some() {
+                return;
+            }
+        }
+        (self.is_talk_home, self.misquote) = (false, None);
         let chat = self.talks.remove(0);
         match fine {
             Ok(text) => {
@@ -280,6 +301,15 @@ impl Play {
             }
             Err(trouble) => self.trouble = Some(trouble),
         }
+    }
+
+    fn misquoted(&self, text: &str) -> Option<String> {
+        let asked = self.talks.first().and_then(|chat| {
+            let pieces = self.book.leaf(Desk::Chat(*chat)).iter().rev();
+            let mut hers = pieces.filter(|piece| piece.by == By::Writer);
+            hers.next().map(|piece| piece.text.as_str())
+        });
+        fellow::misquoted(&self.book, asked.unwrap_or_default(), text)
     }
 
     fn keep_here(&mut self, chat: u32, ids: impl Iterator<Item = u32>) {

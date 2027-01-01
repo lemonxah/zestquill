@@ -3,6 +3,7 @@ use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
 use crate::guard::{self, Bar};
+use crate::present::Gate;
 use crate::style::Form;
 use crate::{gather, marks, opening, paragraphs, prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
@@ -156,8 +157,18 @@ impl Play {
             lent,
             older: &self.older,
             ahead: self.ahead(),
+            wishes: self.wishes(),
+            gate: self
+                .round
+                .as_ref()
+                .map_or(Gate::Open, |round| round.turn.gate),
             is_cut,
         }
+    }
+
+    fn wishes(&self) -> &[String] {
+        let round = self.round.as_ref();
+        round.map_or(&[], |round| &round.turn.wishes)
     }
 
     fn judge_writer(&mut self, value: &Value) {

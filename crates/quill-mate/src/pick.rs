@@ -1,4 +1,5 @@
 use super::pacing;
+use super::present::{self, Gate};
 use super::scene::Cue;
 use super::seeds::{NAMES, NUDGES, draw};
 use quill_book::Degree;
@@ -26,6 +27,8 @@ pub struct Turn {
     pub is_staying: bool,
     pub openness: Degree,
     pub cue: Cue,
+    pub gate: Gate,
+    pub guest: String,
 }
 
 fn is_free(card: &Card) -> bool {
@@ -45,7 +48,7 @@ fn named(book: &Book) -> Vec<String> {
     found.into_iter().map(|(_, name)| name).collect()
 }
 
-pub fn speakers(book: &Book, chance: &mut Chance) -> Vec<String> {
+pub fn speakers(book: &Book, is_closed: bool, chance: &mut Chance) -> Vec<String> {
     let last = book.pieces.last();
     let is_short = last.is_none_or(|piece| count(&piece.text) <= SHORT);
     let most = if is_short { MOST - 1 } else { MOST };
@@ -64,7 +67,10 @@ pub fn speakers(book: &Book, chance: &mut Chance) -> Vec<String> {
         add(&mut found, own);
     }
     let now = book.pieces.len();
-    let others = book.stage.here().filter(|card| card.owner == Owner::Shared);
+    let others = book.stage.here().filter(|card| {
+        let is_there = !is_closed || present::is_near(book, card);
+        card.owner == Owner::Shared && is_there
+    });
     let quiet = others.min_by_key(|card| card.last);
     let quiet = quiet.filter(|card| {
         now.saturating_sub(card.last) >= SILENT || found.is_empty() || chance.part() < 0.3
@@ -153,7 +159,7 @@ mod tests {
             Vec::new(),
         );
         for seed in 0..40 {
-            let found = speakers(&book, &mut Chance::from(seed));
+            let found = speakers(&book, false, &mut Chance::from(seed));
             assert_eq!(found[0], "Odile");
             assert!(found.len() <= 2 && !found.contains(&"Jem".to_owned()));
         }
@@ -170,7 +176,7 @@ mod tests {
                 "Jem waits and listens to the rain on the roof.",
                 Vec::new(),
             );
-            let found = speakers(&book, &mut chance);
+            let found = speakers(&book, false, &mut chance);
             assert!((1..=MOST).contains(&found.len()), "{found:?}");
             book.add(
                 By::Mate,
@@ -210,7 +216,7 @@ mod tests {
             .skip(1)
             .for_each(|card| card.is_here = false);
         book.add(By::Writer, "Jem is alone.", Vec::new());
-        assert!(speakers(&book, &mut Chance::from(1)).is_empty());
+        assert!(speakers(&book, false, &mut Chance::from(1)).is_empty());
     }
 
     #[test]

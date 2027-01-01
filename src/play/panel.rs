@@ -1,5 +1,5 @@
 use super::follow::follow;
-use super::foot::bound;
+use super::foot::{bound, guests_told};
 use super::seat::{Seat, Tab};
 use super::{MEASURE, Message, NEAR, TURNS};
 use crate::app::project::Project;
@@ -73,6 +73,12 @@ impl App {
             let editor = calm(asks(self.marked(editor, &own), own, [6, 10]));
             parts = parts.push(column![small(style, title), editor].spacing(4));
         }
+        let now = project.book.way.guests;
+        let guests = column![
+            small(style, "New people who turn up later"),
+            self.guest_choice(style, now, guests_told(now)),
+        ];
+        parts = parts.push(guests.spacing(4));
         parts = parts.push(self.genre_choice("Genre", 0, &project.book.genre.main));
         let parts = parts.padding([6, 14]).max_width(style.size * MEASURE);
         scroll(style, container(parts).center_x(Fill))

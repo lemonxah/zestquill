@@ -8,6 +8,7 @@ use crate::settings::Split;
 use crate::{proof, spelling};
 use iced::Task;
 use iced::widget::operation;
+use quill_book::cast::UNNAMED;
 use quill_book::find::What;
 use quill_book::pages::Pick;
 use quill_book::{Card, Entry, Kind, Note, Owner, Quotes, Shift, Stand};
@@ -457,7 +458,7 @@ impl App {
         };
         match command {
             Command::NewCard => {
-                add_card(project, "New character", "");
+                add_card(project, UNNAMED, "");
                 self.settings.side.is_open = true;
                 let id = line_id(Line::Name);
                 return Task::batch([focus(id.clone()), operation::select_all(id)]);
@@ -532,7 +533,7 @@ impl App {
             }
             Command::ThoughtToCard(id) => {
                 if let Some(text) = taken_thought(project, id) {
-                    add_card(project, "New character", &text);
+                    add_card(project, UNNAMED, &text);
                     self.settings.side.is_open = true;
                 }
             }

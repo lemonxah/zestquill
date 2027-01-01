@@ -63,4 +63,4 @@ pub use remarks::Remark;
 pub use spelling::Spelling;
 pub use spot::{Here, Spot};
 pub use taken::Passage;
-pub use way::{Mode, Way};
+pub use way::{Guests, Mode, Way};

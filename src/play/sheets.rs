@@ -7,12 +7,12 @@ use iced::{Center, Fill, Right};
 use quill_book::book::By;
 use quill_book::mark::unmarked;
 use quill_book::words::short;
-use quill_book::{Degree, Mode};
+use quill_book::{Degree, Guests, Mode};
 
 const AROUND: f32 = 9.0;
 const LEAST: f32 = 12.0;
 const WISH: &str = "play wish";
-pub const STYLES: &str = "Story: Jem opens the door. \u{201c}Is anyone here?\u{201d}\n\
+const STYLES: &str = "Story: Jem opens the door. \u{201c}Is anyone here?\u{201d}\n\
                           Script: Jem: *opens the door* Is anyone here?";
 const STYLE_NOTE: &str = "In a role play, this decides how the AI writes its answers. The words \
                           of your own text stay as you typed them, and what is already in the \
@@ -27,6 +27,11 @@ const NOTES: &str = "By itself: the AI reads what you and it have written and fi
                      characters, relationships, places, things, history, rules, languages and \
                      events. It starts when nothing was typed for 20 seconds. What you wrote on \
                      a page yourself stays. For all books.";
+
+pub const GUESTS: &str = "How often the AI brings in somebody who is not in the scene, known or \
+                          new: seldom in about 1 of 20 answers, sometimes in 1 of 8, often in 1 \
+                          of 3. With \u{201c}Never\u{201d} only you bring people in. Nobody comes \
+                          into a sex scene that is kept.";
 
 fn about(mode: Mode) -> &'static str {
     match mode {
@@ -78,6 +83,19 @@ impl App {
         let modes =
             Mode::ALL.map(|mode| self.pick_button(mode.name(), mode == now, Message::Mode(mode)));
         row(modes).spacing(6).into()
+    }
+
+    pub(super) fn guest_row(&self, now: Guests, is_play: bool) -> Element<'_> {
+        let all = Guests::ALL.map(|own| -> Element<'_> {
+            let look = if own == now {
+                Look::Selected
+            } else {
+                Look::Outlined
+            };
+            let message = is_play.then_some(app::Message::Play(Message::Guests(own)));
+            text_button(self.style, own.name(), look, message).into()
+        });
+        row(all).spacing(6).into()
     }
 
     pub(crate) fn way_sheet(&self) -> Element<'_> {
@@ -152,6 +170,12 @@ impl App {
             line_of(style, "Style", forms.spacing(6)),
             faint(STYLES),
             faint(STYLE_NOTE),
+            line_of(
+                style,
+                "New people",
+                self.guest_row(way.guests, way.mode == Mode::Play)
+            ),
+            faint(GUESTS),
             line_of(style, "Length of answers", self.length_rows(way.turns)),
             wrapped(style, lengths::hint())
                 .size(style.size * SMALL)

@@ -4,7 +4,9 @@ use crate::ask::{self, Form, Job, Question};
 use crate::gather::{self, Part};
 use crate::guard::Bar;
 use crate::pick::Turn;
+use crate::present::{self, Gate};
 use crate::seeds::{DAYS, SPEECHES};
+use crate::settled::Settled;
 use crate::style::{LONGER, Style};
 use crate::{checks, dead, known, opening, outside, pick, prompts, recall, scene, sparks, stay};
 use quill_book::book::{Book, By, Card, Chapter, Owner, Piece, prose};
@@ -310,7 +312,7 @@ impl Play {
         let is_told = !self.book.pieces.is_empty();
         let is_empty = |card: &&Card| {
             let is_wanted = card.owner == Owner::Mate || is_told && card.owner == Owner::Shared;
-            card.is_here && !card.is_filled && is_wanted
+            card.is_here && self.is_to_fill(card) && is_wanted
         };
         if let Some(card) = self.book.stage.cast.iter().find(is_empty) {
             return Some(Work::Card(card.name.clone()));
@@ -325,12 +327,26 @@ impl Play {
         if let Some(work) = sums.or_else(|| self.ungathered()) {
             return Some(work);
         }
-        let is_bare = |card: &&Card| !card.is_filled && card.owner == Owner::Shared && is_told;
+        let is_bare =
+            |card: &&Card| self.is_to_fill(card) && card.owner == Owner::Shared && is_told;
         let mut bare = self.book.stage.cast.iter().filter(is_bare);
         if let Some(card) = bare.next().filter(|_| !self.way.is_silent) {
             return Some(Work::Card(card.name.clone()));
         }
         self.unnamed_chat()
+    }
+
+    fn is_to_fill(&self, card: &Card) -> bool {
+        let is_told = || {
+            let mut pieces = self.book.pieces.iter();
+            pieces.any(|piece| card.is_named(&plain(&piece.text)))
+        };
+        !card.is_filled && !card.is_unnamed() && (!card.is_kept || is_told())
+    }
+
+    fn is_staying_now(&self) -> bool {
+        let wishes = self.round.as_ref().map(|round| &round.turn.wishes[..]);
+        self.way.is_staying && stay::is_on(&self.book, wishes.unwrap_or_default())
     }
 
     fn who_speaks(&mut self) -> Vec<String> {
@@ -339,7 +355,8 @@ impl Play {
             let here = here.filter(|card| card.owner != Owner::Writer);
             here.map(|card| card.name.clone()).collect()
         } else {
-            pick::speakers(&self.book, &mut self.chance)
+            let is_closed = self.is_staying_now() || Settled::of(&self.book).is_alone();
+            pick::speakers(&self.book, is_closed, &mut self.chance)
         };
         let dead = dead::dead(&self.book);
         let (gone, left): (Vec<String>, Vec<String>) =
@@ -354,6 +371,7 @@ impl Play {
     }
 
     fn prepare(&mut self) {
+        self.look_around();
         let wishes = self.round.as_ref().map(|round| round.turn.wishes.clone());
         let wishes = wishes.unwrap_or_default().into_iter();
         let orders: Vec<Order> = wishes
@@ -374,6 +392,7 @@ impl Play {
         let mut speakers = answers.unwrap_or_else(|| self.who_speaks());
         let cue = self.round.as_ref().map(|round| round.turn.cue.clone());
         let cue = cue.unwrap_or_default();
+        let (cue_is_new, cue_place) = (cue.is_new, cue.place.clone());
         if !is_ordered && cue.is_new {
             speakers.truncate(1);
         } else if !is_ordered && !cue.to.is_empty() {
@@ -390,10 +409,7 @@ impl Play {
             let own = self.book.stage.of(Owner::Writer);
             lent.extend(own.map(|card| card.name.clone()));
         }
-        let is_staying = self.way.is_staying && {
-            let wishes = self.round.as_ref().map(|round| &round.turn.wishes[..]);
-            stay::is_on(&self.book, wishes.unwrap_or_default())
-        };
+        let is_staying = self.is_staying_now();
         let is_erotic = self.book.is_adult && self.book.genre.names().contains(&EROTICA);
         let wishes = self.round.as_ref().map(|round| round.turn.wishes.clone());
         let opening = if self.is_help() && (!is_staying || self.book.pieces.is_empty()) {
@@ -419,11 +435,38 @@ impl Play {
             nudge
         };
         let tired = self.tired();
+        let is_alone = Settled::of(&self.book).is_alone();
+        let is_led_on = cue_is_new || !cue_place.is_empty();
         let names = if is_staying {
             Vec::new()
         } else {
             pick::names(&self.book, &mut self.chance)
         };
+        let guest = if is_staying || cue_is_new || self.is_help() {
+            None
+        } else if is_led_on {
+            present::put_off(&self.book, &mut self.late);
+            None
+        } else {
+            present::guest(&self.book, &names, &mut self.late, &mut self.chance)
+        };
+        let gate = match (&guest, self.is_help()) {
+            _ if is_staying => Gate::Shut,
+            (Some(_), _) => Gate::Open,
+            _ if is_led_on => Gate::Open,
+            _ if is_alone => Gate::Shut,
+            (None, true) => Gate::Open,
+            (None, false) => Gate::Known,
+        };
+        let names = if gate == Gate::Open {
+            names
+        } else {
+            Vec::new()
+        };
+        let guest = guest.unwrap_or_default();
+        if !guest.name.is_empty() && !speakers.contains(&guest.name) {
+            speakers.push(guest.name.clone());
+        }
         if let Some(round) = &mut self.round {
             round.turn.speakers = speakers;
             round.turn.lent = lent;
@@ -432,6 +475,7 @@ impl Play {
             round.turn.tired = tired;
             round.turn.names = names;
             round.turn.is_staying = is_staying;
+            (round.turn.gate, round.turn.guest) = (gate, guest.line);
             round.turn.openness = self.way.openness;
             round.is_ready = true;
         }
@@ -565,14 +609,22 @@ impl Play {
             then = Cow::Owned(outside::copy(&then, known::window(&then)));
             (style.is_held, style.page) = (self.book.is_adult, self.book.page_now());
         }
-        let bare = style.is_staying.then(|| stay::without_plot(&then));
+        let bare = style
+            .is_staying
+            .then(|| stay::without_plot(&then, &round.turn.wishes));
         let book = bare.as_ref().unwrap_or(&then);
         let mut used = if is_outside {
             recall::choose(book, &[], LARGE)
         } else {
             self.memory()
         };
-        used.retain(|chosen| !style.is_staying || !chosen.part.is_plot());
+        used.retain(|chosen| {
+            let is_away = chosen.part == recall::Part::People;
+            !style.is_staying || !chosen.part.is_plot() && !is_away
+        });
+        if round.turn.gate == Gate::Shut {
+            used.retain(|chosen| !present::names_away(&then, &chosen.text));
+        }
         let (first, part) = (
             longer::first(style, book.way.mode),
             longer::part(style, round.told.count()),

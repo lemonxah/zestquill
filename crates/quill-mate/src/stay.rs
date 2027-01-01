@@ -1,7 +1,7 @@
 use super::checks;
 use super::guard;
 use super::style::telling;
-use quill_book::book::Book;
+use quill_book::book::{Book, Owner};
 use quill_book::notes::{Kind, roots};
 use quill_book::words::{count, has_words, plain, sentences};
 use std::collections::BTreeSet;
@@ -230,8 +230,19 @@ pub fn is_plot(kind: Kind) -> bool {
     )
 }
 
-pub fn without_plot(book: &Book) -> Book {
+pub fn without_plot(book: &Book, wishes: &[String]) -> Book {
     let mut book = book.clone();
+    let last = book.pieces.iter().rev().take(LOOKS_BACK);
+    let last: Vec<String> = last.map(|piece| piece.text.clone()).collect();
+    let asked = last
+        .iter()
+        .map(String::as_str)
+        .chain(wishes.iter().map(String::as_str));
+    let asked: Vec<Vec<String>> = asked.map(plain).collect();
+    book.stage.cast.retain(|card| {
+        let is_asked = || asked.iter().any(|words| card.is_named(words));
+        card.is_here || card.owner != Owner::Shared || is_asked()
+    });
     book.notes.retain(|note| !is_plot(note.kind));
     book.points.clear();
     let cards = book.stage.cast.iter_mut();

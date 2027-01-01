@@ -3,7 +3,7 @@ use super::lengths::LENGTHS;
 use super::minds::{NO_MIND, NO_PROGRAM, Need};
 use super::place::{NAME, pin_name};
 use super::seat::{AsOf, Seat, Tab};
-use super::sheets::{STYLES, length};
+use super::sheets::{GUESTS, length};
 use super::{DRAFT, FOOT, MEASURE, Message};
 use crate::app::command::Command;
 use crate::app::project::Project;
@@ -20,11 +20,12 @@ use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{button, column, container, row, space, tooltip};
 use iced::{Background, Center, Color, Fill, FillPortion, Size};
-use quill_book::{Degree, Mode, Owner};
+use quill_book::{Degree, Guests, Mode, Owner};
 
 const LINES: f32 = 5.0;
 const DRAFT_PART: f32 = 0.22;
 const BUTTON: f32 = 5.4;
+const NARROW: f32 = 25.0;
 const TO_PAD: &str = "Write in a scratch pad. What stands in the field goes along";
 const NOTHING: &str = "Nothing of this gets into the book.";
 const PLACES: &str = "The answers know the book up to the end of this chapter and nothing that \
@@ -60,6 +61,13 @@ pub(super) fn talk_ground(style: Style) -> Color {
         style.accent,
         if style.is_dark { 0.13 } else { 0.11 },
     )
+}
+
+pub(super) fn guests_told(guests: Guests) -> String {
+    match guests.one_in() {
+        None => "Never, only you bring people in".to_owned(),
+        Some(many) => format!("{}, 1 of {many} answers", guests.name()),
+    }
 }
 
 impl App {
@@ -140,7 +148,15 @@ impl App {
         }
     }
 
-    fn story_options<'a>(&'a self, project: &'a Project) -> Element<'a> {
+    pub(super) fn guest_choice(&self, style: Style, now: Guests, name: String) -> Element<'_> {
+        let all = Guests::ALL.map(|own| Choice(own, guests_told(own)));
+        let all = choice(style, all.to_vec(), Some(Choice(now, name)), |own| {
+            app::Message::Play(Message::Guests(own.0))
+        });
+        hinted(self.style, all, GUESTS, tooltip::Position::Top)
+    }
+
+    fn story_options<'a>(&'a self, project: &'a Project, wide: f32) -> Element<'a> {
         let (style, way) = (self.small_style(), project.book.way);
         let above = tooltip::Position::Top;
         let lengths = self.settings.lengths();
@@ -159,19 +175,19 @@ impl App {
         if way.mode == Mode::Help {
             return row![turns.width(Fill), space().width(Fill)].into();
         }
-        let forms = [(false, "Story"), (true, "Script")];
-        let forms = forms.map(|(own, name)| Choice(own, name.to_owned()));
-        let name = if way.is_script { "script" } else { "story" };
-        let form = Choice(way.is_script, format!("Style: {name}"));
-        let forms = choice(style, forms.to_vec(), Some(form), |own| {
-            app::Message::Play(Message::Script(own.0))
-        });
-        let forms = container(hinted(self.style, forms, STYLES, above));
+        let name = way.guests.name().to_lowercase();
+        let is_narrow = wide < self.style.size * NARROW;
+        let (now, part) = if is_narrow {
+            (format!("New: {name}"), 7)
+        } else {
+            (format!("New people: {name}"), 9)
+        };
+        let guests = container(self.guest_choice(style, way.guests, now));
         let to_pad = app::Message::Do(Command::Take(Take::Draft));
         row![
-            turns.width(FillPortion(8)),
+            turns.width(FillPortion(7)),
             space().width(6),
-            forms.width(FillPortion(7)),
+            guests.width(FillPortion(part)),
             space().width(6),
             sized_button(
                 self.style,
@@ -248,7 +264,7 @@ impl App {
         let own = Where::Draft(tab);
         let field = asks(self.marked(field, &own), own, [6, 10]);
         let options = match tab {
-            Tab::Story => self.story_options(project),
+            Tab::Story => self.story_options(project, wide),
             Tab::Talk => self.talk_options(project, seat, wide),
         };
         let high = ROW.max(self.small_style().size * 1.3 + 12.0);
