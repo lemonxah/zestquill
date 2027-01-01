@@ -3,7 +3,8 @@ use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
 use crate::guard::{self, Bar};
-use crate::{gather, opening, prompts, reading};
+use crate::style::Form;
+use crate::{gather, marks, opening, paragraphs, prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
 use quill_book::chats::Desk;
 use quill_book::words::{count, short};
@@ -64,6 +65,7 @@ impl Play {
                     round.place = Some(opening::found(&self.book, wishes, &value));
                 }
             }
+            Work::Scene => self.see(&value),
             Work::Card(name) => self.fill_card(&name, &value),
             Work::Read(pieces, open) => {
                 if let Some((from, place)) = self.places(&pieces) {
@@ -283,6 +285,14 @@ impl Play {
             return;
         }
         let text = self.stale.thinned(&text);
+        let text = marks::even(&text, &self.book, self.style().form);
+        let speakers = self.round.as_ref().map(|round| &round.turn.speakers[..]);
+        let style = self.style();
+        let text = if self.is_help() || style.is_first || style.form == Form::Script {
+            text
+        } else {
+            paragraphs::named_start(&self.book, &text, speakers.unwrap_or_default())
+        };
         if self.needs_judge(&text) {
             self.soon = Some(Work::Judge(Some(text)));
         } else {

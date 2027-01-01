@@ -149,7 +149,10 @@ fn paragraphs_without_an_entry_are_listed() {
         .collect();
     assert_eq!(
         open,
-        ["The bread here is always grey and nobody complains about it."]
+        [
+            "Nobody has cleaned the bell for years.",
+            "The bread here is always grey and nobody complains about it."
+        ]
     );
 }
 
@@ -267,18 +270,43 @@ fn two_names_are_joined_when_the_text_says_so() {
 }
 
 #[test]
+fn a_question_about_two_names_without_an_answer_is_given_up() {
+    let text = "The Grey Fox steals bread.\n\nMarta Venn sells it. Marta Venn is the Grey Fox.";
+    let mut lore = Lore::new(vec![Source {
+        name: String::new(),
+        text: text.into(),
+    }]);
+    let names = json!({"entries": [
+        ["The Grey Fox", "person", []],
+        ["Marta Venn", "person", ["the Grey Fox"]],
+    ]});
+    let mut count = 0;
+    while let Some(question) = lore.question(1, &Stage::default()) {
+        let is_first = question.system == forms::NAMES;
+        lore.hear(&if is_first {
+            names.to_string()
+        } else {
+            "no".into()
+        });
+        count += 1;
+        assert!(count < 20);
+    }
+    assert!(lore.is_done());
+}
+
+#[test]
 fn an_open_paragraph_is_put_somewhere() {
     let mut lore = run(Lore::new(sources()));
     let open = lore.unsorted(lore.found());
-    let new = lore.put(open[0], Sort::Rule);
+    let new = lore.put(open[1], Sort::Rule);
     assert_eq!(
         lore.entry(new).unwrap().name,
         "The bread here is always grey and nobody"
     );
-    assert!(lore.unsorted(lore.found()).is_empty());
+    assert_eq!(lore.unsorted(lore.found()), [open[0]]);
     lore.entry_mut(new).unwrap().fields.clear();
     let ilse = by(&lore, "Ilse Marrow").id;
-    lore.put_to(open[0], ilse);
+    lore.put_to(open[1], ilse);
     assert!(
         by(&lore, "Ilse Marrow")
             .text(Slot::What)
@@ -303,5 +331,154 @@ fn an_entry_of_another_kind_keeps_its_words() {
     assert_eq!(
         lore.entry(id).unwrap().name,
         "Keeps order in Low Harrow. Limps"
+    );
+}
+
+const LETTER: &str = "Dear Marta,
+
+Greta mends nets. She is forty.
+
+How it goes: a net is stolen. Greta asks the baker. They find Emil, who asks them for one more \
+day. On the last morning the net hangs in the church. Why is it blue?
+
+One rule for the whole book: nobody shouts.
+
+Maybe you could hide a net in every picture.
+
+Yours, Walter";
+
+fn told_by(question: &Question) -> String {
+    let answer = if question.system == forms::NAMES {
+        json!({"entries": [
+            ["Greta", "person", []],
+            ["Emil", "person", []],
+            ["Marta", "person", []],
+            ["Walter", "person", []],
+        ]})
+    } else if question.system == forms::COURSE {
+        json!({"steps": [
+            [1, "happens", "a net is stolen"],
+            [2, "is", "Greta asks the baker"],
+            [3, "happens", "They find Emil, who asks them for one more day"],
+            [3, "happens", "They find Emil."],
+            [4, "happens", "Greta burns the boat."],
+            [5, "remark", "Why is it blue?"],
+            [4, "happens", "The net hangs in the church."],
+        ]})
+    } else if question.system == forms::FACTS {
+        json!({"facts": [
+            [1, "Greta", "what", "mends nets"],
+            [2, "Greta", "age", "forty"],
+            [5, "Emil", "relation", "asks Greta for one more day"],
+        ]})
+    } else {
+        json!({"found": [], "pairs": [], "doubts": []})
+    };
+    answer.to_string()
+}
+
+#[test]
+fn what_happens_becomes_points_in_their_order() {
+    let mut lore = Lore::new(vec![Source {
+        name: String::new(),
+        text: LETTER.into(),
+    }]);
+    let mut asked = Vec::new();
+    while let Some(question) = lore.question(1, &Stage::default()) {
+        lore.hear(&told_by(&question));
+        asked.push(question);
+    }
+    let courses = asked.iter().filter(|own| own.system == forms::COURSE);
+    let courses: Vec<&str> = courses.map(|own| own.words.as_str()).collect();
+    assert_eq!(courses.len(), 1);
+    assert!(courses[0].contains("[1] How it goes") && !courses[0].contains("mends"));
+    let later = asked.iter().filter(|own| own.system == forms::FACTS);
+    assert!(
+        later.clone().count() == 1
+            && later
+                .into_iter()
+                .all(|own| !own.words.contains("Emil, who"))
+    );
+    let all = |sort: Sort| -> Vec<&str> {
+        let own = lore.found().iter().filter(|found| found.sort == sort);
+        own.map(|found| found.text(Slot::What)).collect()
+    };
+    let steps = [
+        "A net is stolen.",
+        "Greta asks the baker.",
+        "They find Emil, who asks them for one more day.",
+        "On the last morning the net hangs in the church.",
+    ];
+    assert_eq!(all(Sort::Point), steps);
+    assert_eq!(all(Sort::Rule), ["Nobody shouts."]);
+    assert_eq!(
+        all(Sort::Thought),
+        ["Maybe you could hide a net in every picture."]
+    );
+    assert!(by(&lore, "Emil").field(Slot::Tie).is_none());
+    let names = lore.found().iter().map(Found::title);
+    assert!(
+        names
+            .into_iter()
+            .all(|name| name != "Marta" && name != "Walter")
+    );
+    assert_eq!(lore.unsorted(lore.found()), []);
+}
+
+#[test]
+fn only_a_part_with_a_course_gets_the_question_for_it() {
+    let mut lore = Lore::new(sources());
+    let mut number = 0;
+    while let Some(question) = lore.question(number, &Stage::default()) {
+        assert!(question.system != forms::COURSE);
+        lore.hear(&stand_in(&question));
+        number += 1;
+    }
+}
+
+#[test]
+fn a_paragraph_that_mostly_describes_gives_no_points() {
+    let text =
+        "At the top lies the harbour. Then come the houses. Then the church. Greta waits there.";
+    let mut lore = Lore::new(vec![Source {
+        name: String::new(),
+        text: text.into(),
+    }]);
+    lore.question(1, &Stage::default()).unwrap();
+    lore.hear("{\"entries\": []}");
+    let question = lore.question(2, &Stage::default()).unwrap();
+    assert_eq!(question.system, forms::COURSE);
+    let steps = json!({"steps": [
+        [1, "is", "at the top lies the harbour"],
+        [2, "is", "then come the houses"],
+        [3, "is", "then the church"],
+        [4, "happens", "Greta waits there"],
+    ]});
+    lore.hear(&steps.to_string());
+    assert!(lore.found().iter().all(|found| found.sort != Sort::Point));
+}
+
+#[test]
+fn the_topic_of_a_paragraph_is_who_they_are() {
+    let text = "The Net Menders. I see them at night. Emil waits. Emil sings. Emil sits. Emil eats. \
+They are led by Greta.";
+    let mut lore = Lore::new(vec![Source {
+        name: String::new(),
+        text: text.into(),
+    }]);
+    lore.question(1, &Stage::default()).unwrap();
+    let names = json!({"entries": [
+        ["The Net Menders", "group", []],
+        ["Greta", "person", []],
+        ["Emil", "person", []],
+    ]});
+    lore.hear(&names.to_string());
+    lore.question(2, &Stage::default()).unwrap();
+    lore.hear("{\"facts\": [[1, \"The Net Menders\", \"leader\", \"Greta\"]]}");
+    let found = by(&lore, "The Net Menders");
+    let leader = found.field(Slot::Leader).unwrap();
+    assert_eq!(
+        spoken(leader.facts[0].spot, &lore.sources),
+        "They are led by Greta."
     );
 }

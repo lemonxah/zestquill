@@ -265,6 +265,7 @@ impl Seat {
         let does = match asked.job {
             Job::Start | Job::Place => "Thinks about the beginning",
             Job::Card => "Thinks about a character",
+            Job::Scene => "Looks who is there",
             Job::Read => "Reads what happened",
             Job::Judge => "Checks the text",
             Job::Mend => "Replaces worn-out phrases",

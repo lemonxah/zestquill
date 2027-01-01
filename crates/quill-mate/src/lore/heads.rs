@@ -1,9 +1,13 @@
+use super::cues;
 use super::names::{self, bare, is_name};
 use super::sort::{Slot, Sort};
 use super::text::{Row, told};
 use quill_book::words::plain;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
+const FEW: usize = 2;
+const SECTIONS: usize = 2;
 const LIGHT: [&str; 30] = [
     "my",
     "the",
@@ -260,6 +264,14 @@ const WORDS: [(Sort, &[&str]); 16] = [
         ],
     ),
     (Sort::Genre, &["genre", "genres"]),
+];
+const SINGLE: [(Sort, &[&str]); 3] = [
+    (
+        Sort::Rule,
+        &["rule", "law", "regel", "gesetz", "reël", "wet"],
+    ),
+    (Sort::Promise, &["question", "frage", "vraag"]),
+    (Sort::Thought, &["idea", "wish", "idee", "wunsch", "wens"]),
 ];
 const LABELS: [(Label, &[&str]); 20] = [
     (Label::Name, &["name", "full name", "naam"]),
@@ -521,8 +533,21 @@ pub fn split_name(head: &str) -> Option<(&str, Option<&str>)> {
     (!is_name_too).then_some((name, Some(rest).filter(|rest| !rest.is_empty())))
 }
 
+pub fn has_title(rows: &[&Row], is_section: &dyn Fn(&str) -> bool) -> bool {
+    let told = || rows.iter().filter(|row| !row.is_head);
+    let Some(title) = told().next().and_then(|row| row.heads.first()) else {
+        return false;
+    };
+    let below = told().filter_map(|row| row.heads.get(1..)).flatten();
+    let below: BTreeSet<&String> = below.collect();
+    let sections = below.into_iter().filter(|head| is_section(head));
+    sections.take(SECTIONS).count() == SECTIONS
+        && sort_of(title).is_none()
+        && told().all(|row| row.heads.first() == Some(title))
+}
+
 pub fn owner(row: &Row, text: &str) -> Option<Owner> {
-    let heads = &row.heads;
+    let heads = row.heads.get(usize::from(row.is_titled)..)?;
     let place = heads.iter().rposition(|head| sort_of(head).is_some());
     let sort = place.and_then(|place| sort_of(&heads[place]));
     let under = heads.get(place.map_or(0, |place| place + 1)..)?;
@@ -549,6 +574,31 @@ pub fn owner(row: &Row, text: &str) -> Option<Owner> {
     })
 }
 
+fn kind_of(label: &str) -> Option<Sort> {
+    let words = plain(label);
+    let has = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
+    let own = sort_of(label).filter(|sort| !Sort::NAMED.contains(sort));
+    own.or_else(|| {
+        let own = SINGLE.iter().find(|(_, known)| has(known));
+        let is_open = cues::is_undecided(label).then_some(Sort::Promise);
+        own.map(|(sort, _)| *sort).or(is_open)
+    })
+}
+
+pub fn kind(row: &Row, text: &str) -> Option<(Sort, Row)> {
+    let is_free = |head: &String| sort_of(head).is_none_or(|sort| sort == Sort::World);
+    let is_free = row.heads.iter().all(is_free) && owner(row, text).is_none();
+    if is_free && row.sentences.len() <= FEW && cues::is_maybe(&text[row.at.clone()]) {
+        return Some((Sort::Thought, row.clone()));
+    }
+    let (label, rest) = split_label(text, row.at.clone()).filter(|_| is_free)?;
+    let sort = kind_of(&label)?;
+    let mut row = row.clone();
+    let first = row.sentences.first_mut()?;
+    (first.start, row.at.start) = (rest.start, rest.start);
+    (rest.start < first.end).then_some((sort, row))
+}
+
 pub fn used(row: &Row, text: &str) -> Use {
     if row.is_head {
         return Use::Asked;
@@ -573,6 +623,9 @@ pub fn used(row: &Row, text: &str) -> Use {
         && !told.is_empty()
     {
         return Use::Box(own.clone(), told);
+    }
+    if let Some((sort, _)) = kind(row, text) {
+        return Use::Story(sort);
     }
     match sort {
         Some(sort) if !Sort::NAMED.contains(&sort) => Use::Story(sort),
@@ -655,6 +708,24 @@ draws maps.\n\n# Rules\n\nMaps are law.";
         let known = [Slot::Age, Slot::Hides].map(Label::Slot);
         assert_eq!(labels, [Label::Name, known[0], known[1]]);
         assert_eq!(all[2].1, "the map is false");
+    }
+
+    #[test]
+    fn a_label_can_say_what_the_sentence_is() {
+        let text = "One rule for the whole book: nobody shouts.";
+        let (sort, row) = kind(&rows(text)[0], text).unwrap();
+        assert_eq!((sort, &text[row.at]), (Sort::Rule, "nobody shouts."));
+        for text in [
+            "She has a rule. It is this: nobody shouts.",
+            "# Greta\n\nHer rule: nobody shouts.",
+            "# Greta\n\nMaybe she is forty.",
+        ] {
+            assert_eq!(uses(text), [Use::Asked], "{text}");
+        }
+        let text = "What I have not solved: who ties the knots? Not Greta.";
+        assert_eq!(uses(text), [Use::Story(Sort::Promise)]);
+        let text = "And maybe there is a knot on every page.";
+        assert_eq!(uses(text), [Use::Story(Sort::Thought)]);
     }
 
     #[test]

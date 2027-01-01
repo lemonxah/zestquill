@@ -6,7 +6,7 @@ use crate::guard::Bar;
 use crate::pick::Turn;
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::{LONGER, Style};
-use crate::{checks, dead, known, opening, outside, pick, prompts, recall, sparks, stay};
+use crate::{checks, dead, known, opening, outside, pick, prompts, recall, scene, sparks, stay};
 use quill_book::book::{Book, By, Card, Chapter, Owner, Piece, prose};
 use quill_book::chats::Desk;
 use quill_book::genre::EROTICA;
@@ -25,6 +25,7 @@ const HEAT: f32 = 0.8;
 const HOTTER: f32 = 0.95;
 pub(super) const COOL: f32 = 0.2;
 const TOKENS: usize = 2;
+const NEAR: usize = 5;
 
 type Asked = (String, String, Form);
 
@@ -195,6 +196,9 @@ impl Play {
             if has_own && self.is_to_place() {
                 return Some(Work::Place);
             }
+            if has_own && self.is_to_see() {
+                return Some(Work::Scene);
+            }
             self.prepare();
         }
         Some(Work::Tell)
@@ -207,6 +211,45 @@ impl Play {
             let is_staying = self.way.is_staying && stay::is_on(&self.book, wishes);
             self.is_help() && !is_staying && opening::is_to_find(&self.book, wishes)
         })
+    }
+
+    fn faced(&self) -> &str {
+        let known = self.faced.as_ref().filter(|(id, _)| {
+            let place = self.book.place_of(*id);
+            place.is_some_and(|place| place + NEAR >= self.book.pieces.len())
+        });
+        known.map_or("", |(_, name)| name)
+    }
+
+    fn is_to_see(&mut self) -> bool {
+        let Some(round) = self.round.as_ref().filter(|round| !round.has_cue) else {
+            return false;
+        };
+        let is_staying = self.way.is_staying && stay::is_on(&self.book, &round.turn.wishes);
+        let is_fit = !self.is_help() && !self.is_outside() && !is_staying;
+        let is_to_see = is_fit && scene::is_to_ask(&self.book, self.faced());
+        if let Some(round) = self.round.as_mut().filter(|_| is_to_see) {
+            round.has_cue = true;
+        }
+        is_to_see
+    }
+
+    pub(super) fn see(&mut self, value: &serde_json::Value) {
+        let cue = scene::heard(&self.book, value, self.faced());
+        let last = self.book.pieces.last().map(|piece| piece.id);
+        let new = if cue.is_new {
+            Some(cue.to.clone())
+        } else {
+            scene::noticed(&self.book)
+        };
+        if let Some((last, new)) = last.zip(new) {
+            self.faced = Some((last, new));
+        } else if !cue.to.is_empty() {
+            self.faced = None;
+        }
+        if let Some(round) = &mut self.round {
+            round.turn.cue = cue;
+        }
     }
 
     fn unclear(&mut self) -> Option<Work> {
@@ -326,7 +369,17 @@ impl Play {
         let answers: Option<Vec<String>> =
             answers.map(|names| names.into_iter().filter(is_hers).collect());
         let is_outside = self.is_outside();
-        let speakers = answers.unwrap_or_else(|| self.who_speaks());
+        let is_ordered = answers.is_some();
+        let mut speakers = answers.unwrap_or_else(|| self.who_speaks());
+        let cue = self.round.as_ref().map(|round| round.turn.cue.clone());
+        let cue = cue.unwrap_or_default();
+        if !is_ordered && cue.is_new {
+            speakers.truncate(1);
+        } else if !is_ordered && !cue.to.is_empty() {
+            speakers.retain(|name| *name != cue.to);
+            speakers.insert(0, cue.to);
+            speakers.truncate(2);
+        }
         let lent = orders.into_iter().filter_map(|order| match order {
             Order::Lend(name) => Some(name),
             _ => None,
@@ -406,6 +459,7 @@ impl Play {
                 let wishes = &self.round.as_ref()?.turn.wishes;
                 self.form(Job::Place, opening::searched(book, wishes), 80, 0.0)
             }
+            Work::Scene => self.form(Job::Scene, scene::asked(book, self.faced()), 100, 0.0),
             Work::Card(name) => {
                 let seed = self.chance.number();
                 let card = self.book.stage.card(name)?;
@@ -480,7 +534,7 @@ impl Play {
         style
     }
 
-    fn is_help(&self) -> bool {
+    pub(super) fn is_help(&self) -> bool {
         self.book.way.mode == Mode::Help
     }
 
@@ -516,7 +570,7 @@ impl Play {
         };
         used.retain(|chosen| !style.is_staying || !chosen.part.is_plot());
         let (first, part) = (
-            longer::part(style, 0),
+            longer::first(style, book.way.mode),
             longer::part(style, round.told.count()),
         );
         let more = round.told.is_begun().then(|| {
@@ -526,6 +580,7 @@ impl Play {
         let faults: &[_] = if more.is_some() { &[] } else { &round.faults };
         let memory = recall::told(&used);
         let wish = first.wish();
+        let most = if more.is_some() { 0 } else { first.most() };
         let mut turn = Turn {
             ahead: self.ahead(),
             ..round.turn.clone()
@@ -549,12 +604,12 @@ impl Play {
             system: if self.is_help() {
                 prompts::passage(book, style)
             } else {
-                prompts::tell(book, style, book.is_adult)
+                prompts::tell(book, style, &turn)
             },
             turns,
             words,
             form: None,
-            length: u32::try_from(part.most() * TOKENS + 40).unwrap_or(600),
+            length: u32::try_from(part.most().max(most) * TOKENS + 40).unwrap_or(600),
             heat: if is_again { HOTTER } else { HEAT },
             can_leave: false,
         };

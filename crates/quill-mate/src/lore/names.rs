@@ -187,6 +187,29 @@ pub fn is_proper(name: &str) -> bool {
         .any(|word| word.starts_with(char::is_uppercase))
 }
 
+pub fn is_written(name: &str, sentence: &str) -> bool {
+    let own = bare(name);
+    let words = sentence.split_whitespace().flat_map(|token| {
+        let is_big = token.trim_start_matches(|own: char| !own.is_alphanumeric());
+        let is_big = is_big.starts_with(char::is_uppercase);
+        plain(token).into_iter().map(move |word| (word, is_big))
+    });
+    let words: Vec<(String, bool)> = words.collect();
+    let parts = words.windows(own.len().max(1)).enumerate();
+    let mut parts = parts.filter(|(_, part)| part.iter().map(|(word, _)| word).eq(&own));
+    let Some(first) = parts.next() else {
+        return true;
+    };
+    let is_big = |(at, part): (usize, &[(String, bool)])| {
+        let mut own = part.iter().enumerate();
+        own.any(|(place, (word, is_big))| {
+            let is_start = at + place == 0 && part.len() == 1;
+            *is_big && (is_start || at + place > 0 && word.chars().count() > 2)
+        })
+    };
+    is_big(first) || parts.any(is_big)
+}
+
 pub fn is_same(one: &str, two: &str) -> bool {
     let (one, two) = (bare(one), bare(two));
     !one.is_empty() && one == two
@@ -230,6 +253,12 @@ pub fn known(all: &[Found], name: &str, sort: Sort) -> Known {
 
 pub fn stands_in(name: &str, words: &[String]) -> bool {
     has_words(words, &bare(name))
+}
+
+pub fn is_subject(found: &Found, sentence: &str) -> bool {
+    let words = bare(sentence);
+    let is_own = |name: &[String]| words.starts_with(name) && words.len() > name.len() + 1;
+    found.names().any(|name| is_own(&bare(name)))
 }
 
 pub fn are_apart(one: &str, two: &str, words: &[String]) -> bool {
@@ -329,6 +358,28 @@ mod tests {
         ));
         assert!(!apart("Ilse Marrow", "Ilse", "Ilse Marrow and Ilse."));
         assert!(apart("Ilse", "Corin", "Ilse and Corin wait."));
+    }
+
+    #[test]
+    fn a_small_word_is_no_name_because_it_stands_at_the_start_of_a_list() {
+        assert!(!is_written("Library", "They hide in the library."));
+        assert!(!is_written("The lift", "The lift is old."));
+        assert!(!is_written(
+            "Clock tower",
+            "Clock tower and bridge are old."
+        ));
+        assert!(is_written("Library", "It is called the Library."));
+        assert!(is_written("Leavings", "Leavings are dreams."));
+        assert!(is_written("Ilse", "Here waits \"Ilse\"."));
+        assert!(is_written("Rook", "Nobody is here."));
+    }
+
+    #[test]
+    fn a_sentence_about_something_begins_with_it() {
+        let hall = Found::new(Sort::Group, "the hall of lines");
+        assert!(is_subject(&hall, "The Hall of Lines trains her."));
+        assert!(!is_subject(&hall, "She waits in the Hall of Lines."));
+        assert!(!is_subject(&hall, "The Hall of Lines."));
     }
 
     #[test]

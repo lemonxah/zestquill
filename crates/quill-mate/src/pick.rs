@@ -1,4 +1,5 @@
 use super::pacing;
+use super::scene::Cue;
 use super::seeds::{NAMES, NUDGES, draw};
 use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Owner};
@@ -24,6 +25,7 @@ pub struct Turn {
     pub names: Vec<String>,
     pub is_staying: bool,
     pub openness: Degree,
+    pub cue: Cue,
 }
 
 fn is_free(card: &Card) -> bool {

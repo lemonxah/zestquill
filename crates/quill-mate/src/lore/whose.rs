@@ -27,7 +27,9 @@ impl Page<'_> {
         let all = sentences.iter().enumerate();
         let whole = all.filter(|(_, sentence)| check::is_told(value, sentence, known));
         let near = |at: usize| (at != hint, at.abs_diff(last));
-        let whole = whole.map(|(at, _)| at).min_by_key(|at| near(*at));
+        let is_guessed = |at: usize| !check::is_told(value, &sentences[at], &[]);
+        let whole = whole.map(|(at, _)| at);
+        let whole = whole.min_by_key(|at| (is_guessed(*at), near(*at)));
         if let Some(at) = whole {
             return Some((at, true));
         }
@@ -103,7 +105,8 @@ impl Gathered {
         let is_of_person = cues::is_of_person(&sentences[at]);
         let before = self.before(seen, start, at, is_of_person);
         let is_told_on = own.is_empty() || slot == Slot::Tie || cues::has_pronoun(&sentences[at]);
-        if before.contains(&id) && is_told_on {
+        let is_topic = seen.named[start] == [id];
+        if (before.contains(&id) || is_topic) && is_told_on {
             return Some(id);
         }
         let near = if own.is_empty() { &before } else { own };

@@ -15,7 +15,7 @@ use crate::server::{Server, trouble};
 use crate::wall::{Pass, pass};
 use quill_book::Book;
 use quill_files::Ring;
-use quill_mate::Question;
+use quill_mate::{Job, Question};
 use serde_json::{Value, json};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
@@ -28,6 +28,8 @@ const UNUSED: Duration = Duration::from_mins(10);
 const LOOKS: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(90);
 const MOST_TEXT: usize = 400_000;
+const AGAIN: f32 = 1.04;
+const LOOKS_BACK: u32 = 1024;
 const SILENT: &str = "no answer";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +121,10 @@ fn body(mind: Mind, question: &Question) -> Value {
             "min_p": 0.05,
         },
     });
+    if question.job == Job::Tell {
+        body["options"]["repeat_penalty"] = json!(AGAIN);
+        body["options"]["repeat_last_n"] = json!(LOOKS_BACK);
+    }
     if let Some(form) = &question.form {
         body["format"] = form.schema();
     }

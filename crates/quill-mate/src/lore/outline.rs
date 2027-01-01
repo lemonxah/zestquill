@@ -65,7 +65,10 @@ impl Gathered {
                         self.read_box(id, &all, spot(place, &row.at), text);
                     }
                 }
-                Use::Story(sort) => self.read_story(sort, place, &row, text, &mut last),
+                Use::Story(sort) => {
+                    let row = heads::kind(&row, text).map_or(row, |(_, row)| row);
+                    self.read_story(sort, place, &row, text, &mut last);
+                }
                 Use::Asked => {
                     let owner = heads::owner(&row, text).filter(|own| own.sort.is_some());
                     if let Some(owner) = owner {
@@ -143,9 +146,9 @@ impl Gathered {
     ) {
         let all = row.sentences.iter();
         let facts: Vec<(Spot, String)> = all
-            .map(|at| (spot(place, at), told(&text[at.clone()])))
+            .map(|at| (spot(place, at), capital(&told(&text[at.clone()]))))
             .collect();
-        let whole = vec![(spot(place, &row.at), told(&text[row.at.clone()]))];
+        let whole = vec![(spot(place, &row.at), capital(&told(&text[row.at.clone()])))];
         let head = row
             .heads
             .last()
@@ -156,7 +159,7 @@ impl Gathered {
                 for (spot, text) in facts {
                     let is_theme = sort == Sort::Idea && cues::is_theme(&text);
                     let sort = if is_theme { Sort::About } else { sort };
-                    if cues::is_about_book(&text) {
+                    if cues::names_kind(&text) {
                         self.read_genre(spot, &text);
                     }
                     self.single(sort, Fact { text, spot });
@@ -269,18 +272,38 @@ impl Gathered {
         }
     }
 
+    fn nearest(&self, row: &Row) -> Option<u32> {
+        let heads = row.heads.iter().skip(usize::from(row.is_titled)).rev();
+        let mut names = heads.filter_map(|head| heads::split_name(head));
+        names.find_map(|(name, _)| self.known_as(name))
+    }
+
     pub fn read_rest(&mut self, parts: &[Part], sources: &[Source]) {
         let facts = self.found.iter().flat_map(|found| &found.fields);
         let facts = facts.flat_map(|field| field.facts.iter().chain(&field.ways));
         let known: Vec<(Spot, String)> = facts.map(|fact| (fact.spot, fact.text.clone())).collect();
         let known: BTreeSet<(Spot, String)> = known.into_iter().collect();
+        let titled = |source: usize| {
+            let parts = parts.iter().filter(|part| part.source == source);
+            let rows: Vec<&Row> = parts.flat_map(|part| &part.rows).collect();
+            let is_known = |head: &str| self.known_as(head).is_some();
+            heads::has_title(&rows, &|head| {
+                heads::sort_of(head).is_some() || is_known(head)
+            })
+        };
+        let titled: Vec<bool> = (0..sources.len()).map(titled).collect();
         for part in parts {
             let text = sources[part.source].text.as_str();
             let page = Page { part, text };
             for row in part.rows.iter().filter(|row| !row.is_head) {
-                let owner = heads::owner(row, text);
-                let own = owner.as_ref();
-                let Some(id) = own.and_then(|own| self.known_as(&own.name)) else {
+                let under = Row {
+                    is_titled: titled[part.source],
+                    ..row.clone()
+                };
+                let owner = heads::owner(&under, text);
+                let owner = owner.and_then(|own| Some((self.known_as(&own.name)?, own.label)));
+                let owner = owner.or_else(|| Some((self.nearest(&under)?, 0)));
+                let Some((id, label)) = owner else {
                     self.read_free(part.source, row, text, &known);
                     continue;
                 };
@@ -290,7 +313,6 @@ impl Gathered {
                     let own: Vec<&str> = own.map(|(_, text)| text.as_str()).collect();
                     let sentence = page.said(spot);
                     if check::left(&own.join(" "), &sentence, SPARE) {
-                        let label = owner.as_ref().map_or(0, |own| own.label);
                         let from = row.at.start + label;
                         let is_labelled = at.start == row.at.start && from < at.end;
                         let text = if is_labelled {
@@ -303,5 +325,91 @@ impl Gathered {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::text::parts;
+    use super::*;
+
+    const WORLD: &str = "# The Nine Lamps
+
+Everything stands in one file, old and new.
+
+## The lake
+
+The water is black even at noon.
+
+## Characters
+
+### Greta Moss
+She mends nets for the whole harbour.
+
+## Greta Moss
+
+She never sings while the boats are out.";
+
+    fn taken(text: &str, names: &[&str]) -> Vec<(String, String)> {
+        let source = Source {
+            name: String::new(),
+            text: text.into(),
+        };
+        let mut all = Gathered::default();
+        for name in names {
+            all.put(Found::new(Sort::Thing, name));
+        }
+        all.read_rest(&parts(0, text, &|_| true), &[source]);
+        let told = all.found.iter().flat_map(|own| {
+            let fields = own.fields.iter().flat_map(|field| &field.facts);
+            fields.map(|fact| (own.name.clone(), fact.text.clone()))
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn the_title_of_a_whole_world_does_not_take_what_stands_below() {
+        let taken = taken(WORLD, &["The Nine Lamps", "Greta Moss"]);
+        let greta = |text: &str| ("Greta Moss".to_owned(), text.to_owned());
+        assert_eq!(
+            taken,
+            [
+                greta("She mends nets for the whole harbour."),
+                greta("She never sings while the boats are out.")
+            ]
+        );
+    }
+
+    #[test]
+    fn the_nearest_heading_with_an_entry_takes_its_paragraphs() {
+        let text = "## The five hands, one after the other
+
+### The North Hand
+
+Hills, sheep and wind.
+
+### The rest of it
+
+Nobody goes there.";
+        let north = (
+            "The North Hand".to_owned(),
+            "Hills, sheep and wind.".to_owned(),
+        );
+        assert_eq!(taken(text, &["The North Hand"]), [north]);
+    }
+
+    #[test]
+    fn a_file_about_one_character_stays_with_this_character() {
+        let text = "# Greta Moss
+
+## Family
+
+Her brother rows the ferry at night.
+
+## Early life
+
+She grew up above the smokehouse.";
+        let taken = taken(text, &["Greta Moss"]);
+        assert!(taken.len() == 2 && taken.iter().all(|own| own.0 == "Greta Moss"));
     }
 }

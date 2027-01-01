@@ -1,9 +1,10 @@
 use super::{Pen, Play, Question, Work};
 use crate::ask::{self, Job, Side};
 use crate::stale::Hit;
-use crate::{checks, prompts, worn};
+use crate::style::Form;
+use crate::{checks, clauses, marks, prompts, worn};
 use quill_book::book::By;
-use quill_book::words::{count, is_alike, is_ended, sentences};
+use quill_book::words::{count, has_phrase, is_alike, is_ended, sentences};
 use serde_json::Value;
 
 const MENDS: u32 = 2;
@@ -14,6 +15,13 @@ const LEAST: usize = 2;
 const ROOM: usize = 24;
 const TOKENS: usize = 3;
 const HOTTER: f32 = 0.95;
+const COMPARES: [&str; 5] = ["like a", "like an", "like the", "as if", "as though"];
+
+fn is_plain(new: &str, old: &str) -> bool {
+    COMPARES
+        .iter()
+        .all(|words| !has_phrase(new, words) || has_phrase(old, words))
+}
 
 impl Play {
     fn hits(&self, text: &str) -> Vec<Hit> {
@@ -80,10 +88,19 @@ impl Play {
         let mut mended = text.to_owned();
         for (place, hit) in self.hits(text).iter().enumerate().rev() {
             let new = ask::field(value, &(place + 1).to_string());
+            let new = match wanted.style.form {
+                Form::Prose => marks::fitting(&hit.sentence, &new, &self.book),
+                Form::Script => Some(new),
+            };
+            let Some(new) = new else {
+                continue;
+            };
             let most = count(&hit.sentence) * 2 + ROOM;
             let own = sentences(&mended);
             let is_fine = (LEAST..=most).contains(&count(&new))
                 && is_ended(&new)
+                && is_plain(&new, &hit.sentence)
+                && clauses::is_in(&new, wanted.style.tense, &self.book)
                 && self.stale.words(&new).is_none()
                 && !checks::is_refusal(&new)
                 && !own

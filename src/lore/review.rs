@@ -21,10 +21,16 @@ const ROW: f32 = 2.3;
 const NAME: f32 = 10.0;
 const QUOTES: usize = 3;
 const LONG: usize = 240;
+const AROUND: usize = 1500;
 const MOST: usize = 2000;
 
 fn own(message: Message) -> app::Message {
     app::Message::Lore(message)
+}
+
+fn hidden(count: usize) -> Option<String> {
+    let more = count.checked_sub(MOST).filter(|more| *more > 0)?;
+    Some(format!("Not shown here: {} more", number(more)))
 }
 
 fn title(found: &Found) -> String {
@@ -173,7 +179,8 @@ impl App {
                 .align_y(Center)
                 .into()
         });
-        let rows = column(rows).spacing(1).padding(Padding {
+        let more = hidden(count).map(|text| small(style, text).into());
+        let rows = column(rows.chain(more)).spacing(1).padding(Padding {
             right: 10.0,
             ..Padding::ZERO
         });
@@ -188,6 +195,7 @@ impl App {
     fn spot_rows(&self, lore: &Lore) -> Element<'_> {
         let style = self.style;
         let spots = self.reader.marks.unsorted.iter().enumerate();
+        let more = hidden(spots.len()).map(|text| small(style, text).into());
         let rows = spots.take(MOST).map(|(place, spot)| {
             let is_chosen = self.reader.open.spot == Some(place);
             let colour = if is_chosen {
@@ -202,11 +210,11 @@ impl App {
                 .height(style.size * ROW)
                 .into()
         });
-        let rows = column(rows).spacing(1).padding(Padding {
+        let rows = column(rows.chain(more)).spacing(1).padding(Padding {
             right: 10.0,
             ..Padding::ZERO
         });
-        let about = small(style, "Paragraphs that led to no entry");
+        let about = small(style, "What led to no entry");
         column![
             container(about).center_y(style.size * ROW),
             scroll(style, rows).id(Id::new(ENTRIES)).height(Fill)
@@ -428,12 +436,16 @@ impl App {
         });
         let about = "It stays in the book in any case: the whole text is kept as a page under \
                      Notes, Research.";
+        let quiet = |text: String| wrapped(style, text).size(style.size * SMALL);
+        let around = self.reader.open.around.as_ref().map(|text| {
+            let text = quiet(short(text, AROUND)).color(style.muted);
+            column![small(style, "The paragraph it stands in"), text].spacing(4)
+        });
         column![
             row![container(new).width(Fill), container(to).width(Fill)].spacing(8),
             text,
-            wrapped(style, about)
-                .size(style.size * SMALL)
-                .color(style.muted),
+            around,
+            quiet(about.into()).color(style.muted),
         ]
         .spacing(14)
         .into()
@@ -462,8 +474,8 @@ impl App {
             (None, None) => {
                 let has_entries = of_group(lore, reader.group).next().is_some();
                 let text = match (is_open, reader.marks.unsorted.is_empty()) {
-                    (true, true) => "Every paragraph led to an entry.",
-                    (true, false) => "Choose a paragraph on the left.",
+                    (true, true) => "Nothing is left to sort in.",
+                    (true, false) => "Choose a sentence on the left.",
                     (false, _) if has_entries => "Choose an entry on the left.",
                     (false, _) => "Nothing of this kind was found.",
                 };
@@ -530,5 +542,17 @@ impl App {
         .spacing(8)
         .align_y(Center)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_that_are_not_shown_are_counted() {
+        assert_eq!(hidden(MOST), None);
+        let told = hidden(MOST + 1).unwrap();
+        assert_eq!(told, "Not shown here: 1 more");
     }
 }

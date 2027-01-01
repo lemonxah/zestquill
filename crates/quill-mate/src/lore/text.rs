@@ -1,3 +1,5 @@
+use super::heads;
+use super::letter;
 use quill_book::words::{count, plain};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -39,6 +41,7 @@ pub struct Row {
     pub at: Range<usize>,
     pub is_head: bool,
     pub is_item: bool,
+    pub is_titled: bool,
     pub heads: Vec<String>,
     pub sentences: Vec<Range<usize>>,
 }
@@ -105,6 +108,7 @@ fn is_plain_head(line: &str) -> bool {
         && is_open
         && !bare.contains(ENDS)
         && !is_bullet(line)
+        && !letter::is_frame(line)
         && bare.starts_with(|letter: char| letter.is_uppercase() || letter.is_ascii_digit())
 }
 
@@ -141,7 +145,8 @@ fn is_name_end(text: &str) -> bool {
     let Some(bare) = last.strip_suffix('.') else {
         return false;
     };
-    let is_number = !bare.is_empty() && bare.chars().all(|letter| letter.is_ascii_digit());
+    let is_number =
+        (1..=2).contains(&bare.len()) && bare.chars().all(|letter| letter.is_ascii_digit());
     let is_initial = bare.chars().count() == 1 && bare.starts_with(char::is_uppercase);
     is_initial && bare != "I" || is_number || TITLES.contains(&bare.to_lowercase().as_str())
 }
@@ -159,7 +164,7 @@ fn split_long(text: &str, at: Range<usize>, all: &mut Vec<Range<usize>>) {
     all.push(trimmed(text, from..at.end));
 }
 
-fn sentences(text: &str, at: &Range<usize>) -> Vec<Range<usize>> {
+pub fn sentences(text: &str, at: &Range<usize>) -> Vec<Range<usize>> {
     let mut all = Vec::new();
     let mut from = at.start;
     let mut letters = text[at.clone()].char_indices().peekable();
@@ -200,6 +205,7 @@ pub fn rows(text: &str) -> Vec<Row> {
                 at: own,
                 is_head: false,
                 is_item: bullet(line) > 0,
+                is_titled: false,
                 heads: heads.iter().map(|(_, head)| head.clone()).collect(),
             });
             continue;
@@ -210,6 +216,7 @@ pub fn rows(text: &str) -> Vec<Row> {
             at: block.clone(),
             is_head: true,
             is_item: false,
+            is_titled: false,
             heads: heads.iter().map(|(_, head)| head.clone()).collect(),
             sentences: vec![own.clone()],
         });
@@ -217,7 +224,12 @@ pub fn rows(text: &str) -> Vec<Row> {
         heads.push((deep, name.trim_end_matches(':').to_owned()));
     }
     rows.retain(|row| !row.sentences.is_empty());
-    rows
+    let all: Vec<&Row> = rows.iter().collect();
+    let is_titled = heads::has_title(&all, &|head| heads::sort_of(head).is_some());
+    for row in &mut rows {
+        row.is_titled = is_titled && !row.heads.is_empty();
+    }
+    letter::without_frame(text, rows)
 }
 
 fn split_row(text: &str, row: Row) -> Vec<Row> {
@@ -393,12 +405,12 @@ mod tests {
 
     #[test]
     fn sentences_end_where_they_end() {
-        let text = "Mr. Asante waits... He says: \"Go home. Now.\" J. Crane left on the 3. of May! Is it so?";
+        let text = "Mr. Asante waits... He says: \"Go home. Now.\" J. Crane left on the 3. of May 1961. Is it so?";
         let known = [
             "Mr. Asante waits...",
             "He says: \"Go home.",
             "Now.\"",
-            "J. Crane left on the 3. of May!",
+            "J. Crane left on the 3. of May 1961.",
             "Is it so?",
         ];
         assert_eq!(texts(text)[0], known);

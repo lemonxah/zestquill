@@ -290,3 +290,43 @@ fn a_thing_is_no_place_and_a_place_no_thing() {
     assert_eq!(names(&book, Kind::Place), ["The skiff", "the cave"]);
     assert_eq!(names(&book, Kind::Thing), ["The ledger", "Emil's key"]);
 }
+
+#[test]
+fn furniture_and_passing_things_are_no_places_and_no_world() {
+    let text = "Jem hangs the coat on the hook beside the door and goes up to the loft. The storm beats against the windows. Mara sits down on the chair in the kitchen. Behind the market stands the Door, an inn.";
+    let mut book = read(&[text]);
+    let place = |name: &str, inside: &str| json!({"name": name, "inside": inside, "about": "It is mentioned in the text."});
+    let value = json!({
+        "places": [
+            place("The hook", ""), place("The door", ""), place("The loft", "The windows"),
+            place("The chair in the kitchen", ""), place("The kitchen", ""), place("The Door", ""),
+        ],
+        "world": [
+            {"kind": "setting", "name": "The storm", "about": "A storm beats against the windows.", "words": "The storm beats against the windows"},
+        ],
+        "events": [], "line": "", "goes_on": [],
+    });
+    apply(&mut book, 0, 0, &value, Part::World);
+    assert_eq!(
+        names(&book, Kind::Place),
+        ["The loft", "The kitchen", "The Door"]
+    );
+    assert!(names(&book, Kind::World).is_empty());
+}
+
+#[test]
+fn small_gestures_are_no_events() {
+    let text = "Mara offers Jem a bowl of soup. Jem hears steps upstairs. Mara offers Jem the mill if she stays until the spring, and Jem refuses the mill.";
+    let mut book = read(&[text]);
+    let event = |name: &str, about: &str| json!({"name": name, "weight": "main", "about": about});
+    let value = json!({
+        "places": [], "world": [], "line": "", "goes_on": [],
+        "events": [
+            event("Mara offers Jem soup", "Mara offers Jem a bowl of soup."),
+            event("Jem hears steps", "Jem hears steps upstairs."),
+            event("Mara offers Jem the mill", "Mara offers Jem the mill if she stays until the spring."),
+        ],
+    });
+    apply(&mut book, 0, 0, &value, Part::World);
+    assert_eq!(names(&book, Kind::Event), ["Mara offers Jem the mill"]);
+}

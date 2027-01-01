@@ -60,7 +60,7 @@ fn a_piece_of_hers_follows_each_piece_of_the_writer() {
     assert!(play.write("Jem opens the door and she finds something inside."));
     assert!(play.is_writing());
     let jobs = run(&mut play, &[GOOSE]);
-    assert_eq!(jobs, [Job::Tell, Job::Read]);
+    assert_eq!(jobs, [Job::Scene, Job::Tell, Job::Read]);
     assert!(!play.is_writing());
     assert_eq!(play.take_change(), Change::Step);
     assert_eq!(play.take_fresh(), Some(play.book.pieces[1].id));
@@ -615,8 +615,8 @@ fn records_are_made_from_every_text_after_the_story_has_gone_on() {
     assert!(play.has_records_to_make(&play.book));
     assert!(play.write("Jem opens the door and she finds something inside."));
     let jobs = run(&mut play, &[GOOSE]);
-    assert_eq!(jobs[..2], [Job::Tell, Job::Read]);
-    assert!(jobs[2..].iter().all(|job| *job == Job::Gather), "{jobs:?}");
+    assert_eq!(jobs[..3], [Job::Scene, Job::Tell, Job::Read]);
+    assert!(jobs[3..].iter().all(|job| *job == Job::Gather), "{jobs:?}");
     assert!(play.book.pieces.iter().all(|piece| piece.noted == 2));
     assert!(!play.has_records_to_make(&play.book));
     let piece = play.book.piece_mut(1).unwrap();
@@ -831,7 +831,7 @@ fn a_long_turn_goes_on_until_it_is_long_enough() {
     let mut play = long_play(140);
     play.write("Jem opens the door.");
     let question = play.ask().unwrap();
-    assert!(question.words.contains("about 140 words in two or three"));
+    assert!(question.words.contains("about 168 words in two or three"));
     assert!(
         question
             .system
@@ -851,6 +851,60 @@ fn a_long_turn_goes_on_until_it_is_long_enough() {
     play.answer(next.number, LONGER);
     assert_eq!(play.book.pieces.len(), 2);
     assert_eq!(play.book.pieces[1].text, format!("{GOOSE}\n\n{LONGER}"));
+}
+
+#[test]
+fn a_part_that_hands_over_too_early_goes_on_before_it() {
+    let mut play = long_play(300);
+    play.write("Jem opens the door.");
+    let asks = format!("{LONGER}\n\nMara looks at the bag. \"And you? Where do you go?\"");
+    let question = play.ask().unwrap();
+    play.answer(question.number, &asks);
+    let next = play.ask().unwrap();
+    assert_eq!(
+        play.shown(""),
+        format!("{LONGER}\n\nMara looks at the bag.")
+    );
+    assert!(next.words.contains("nobody asks Jem anything"));
+}
+
+#[test]
+fn a_stranger_whom_the_writer_speaks_to_is_played() {
+    let mut play = play(false);
+    play.write("Jem goes out to the gate. \"Who are you?\" she asks the man with the cart.");
+    let scene = play.ask().unwrap();
+    assert_eq!((scene.job, scene.can_leave), (Job::Scene, false));
+    assert!(scene.words.contains("There before: Jem, Mara, Tobin"));
+    let told = json!({"where": "at the gate of the inn", "moved": "yes", "to": "the man with the cart", "is": "a person"});
+    play.answer(scene.number, &told.to_string());
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Tell);
+    for part in [
+        "Jem is somewhere else now: at the gate of the inn.",
+        "You play the man with the cart as well.",
+        "the man with the cart answers this before anything else",
+    ] {
+        assert!(question.words.contains(part), "{part}: {}", question.words);
+    }
+    assert!(
+        question
+            .system
+            .contains("the man with the cart answers the words")
+    );
+    let said = "The man lifts his cap. \"Coal. Nobody here pays for coal.\"";
+    play.answer(question.number, said);
+    assert_eq!(play.book.pieces[1].text, said);
+    play.write("\"Then sell it to me,\" says Jem.");
+    let reading = play.ask().unwrap();
+    assert_eq!(reading.job, Job::Read);
+    play.answer(reading.number, &read());
+    let scene = play.ask().unwrap();
+    assert_eq!(scene.job, Job::Scene);
+    assert!(scene.words.contains("Tobin, the man with the cart"));
+    play.fail(scene.number, false);
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Tell);
+    assert!(question.system.contains("Mara answers the words"));
 }
 
 #[test]

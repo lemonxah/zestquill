@@ -1,0 +1,119 @@
+genre = "fantasy"
+premise = "lighthouse forest girl lights lamp sea comes"
+
+[[entry]]
+name = "Jonna Reed"
+is = "person"
+others = ["Jonna"]
+age = "13"
+pronoun = "she"
+who = "stubborn"
+look = "yellow raincoat"
+wants = "fetched home"
+arc = "stop waiting window"
+ties = ["Bartholomew Tibbet"]
+
+[[entry]]
+name = "Bartholomew Tibbet"
+is = "person"
+others = ["Uncle Barty", "Barty"]
+age = "74"
+pronoun = "he"
+who = "keeps lighthouse"
+speech = "answers question liked asked"
+hides = "put it out himself"
+ties = ["Jonna Reed"]
+
+[[entry]]
+name = "Agda Brandt"
+is = "person"
+others = ["Agda"]
+age = "50"
+pronoun = "she"
+who = "leads Charcoal Guild"
+speech = "never raises voice"
+ties = ["Bartholomew Tibbet"]
+
+[[entry]]
+name = "Wick"
+is = "person"
+who = "heron"
+speech = "only questions"
+
+[[entry]]
+name = "Saltmarsh End"
+is = "place"
+text = "harbour grass"
+
+[[entry]]
+name = "The Long Candle"
+is = "place, thing"
+text = "hundred twelve steps"
+
+[[entry]]
+name = "The Charcoal Guild"
+is = "group"
+text = "nine families burn charcoal"
+"Who leads them" = "Agda"
+
+[[entry]]
+name = "The lamp"
+is = "magic, thing"
+text = "sea one mile closer"
+
+[[entry]]
+name = "The logbook"
+is = "thing"
+text = "under the stairs"
+
+[[entry]]
+is = "rule"
+text = "no chapter end dream"
+
+[[entry]]
+is = "point"
+text = "put off bus suitcase lamp cold"
+
+[[entry]]
+is = "point"
+text = "lights it third evening"
+
+[[entry]]
+is = "point"
+text = "morning salt windows"
+
+[[entry]]
+is = "point"
+text = "Guild gives Barty one week"
+
+[[entry]]
+is = "point"
+text = "finds old logbook stairs brother"
+
+[[entry]]
+is = "point"
+text = "do not speak two days"
+
+[[entry]]
+is = "point"
+text = "seven nights row word home"
+
+[[entry]]
+is = "point"
+text = "Agda climbs steps does not do it"
+
+[[entry]]
+is = "point"
+text = "boat lies grass harbour"
+
+[[entry]]
+is = "promise"
+text = "who is in the boat"
+
+[[entry]]
+is = "idea"
+text = "each chapter begin line logbook"
+
+[[entry]]
+is = "idea"
+text = "list of the words end of the book"

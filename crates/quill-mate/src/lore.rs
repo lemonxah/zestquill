@@ -1,4 +1,5 @@
 mod check;
+mod course;
 mod cues;
 mod dates;
 mod doubts;
@@ -7,8 +8,11 @@ mod found;
 mod gather;
 mod heads;
 mod known;
+mod letter;
 mod names;
 mod outline;
+mod remark;
+mod rest;
 mod review;
 mod sort;
 mod take;
@@ -19,6 +23,7 @@ mod whose;
 
 pub use found::{Choice, Fact, Filled, Found, Pick};
 pub use known::Target;
+pub use rest::around;
 pub use sort::{Slot, Sort};
 pub use take::{Clash, Taken, View};
 pub use text::{Source, Spot, spoken};
@@ -31,6 +36,7 @@ use quill_book::words::{count, plain};
 use quill_book::{Card, Stage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use text::{Part, Row};
 
 const TRIES: u8 = 2;
@@ -46,6 +52,7 @@ const MOST_SIGNS: usize = 1_900_000;
 enum Step {
     #[default]
     Names,
+    Course,
     Facts,
     Story,
     Same,
@@ -67,6 +74,8 @@ pub struct Lore {
     round: u8,
     #[serde(skip)]
     parts: Vec<Part>,
+    #[serde(skip)]
+    courses: BTreeSet<(usize, usize)>,
 }
 
 fn said(sources: &[Source]) -> impl Fn(Spot) -> String {
@@ -104,6 +113,7 @@ impl Lore {
                 text::parts(place, &source.text, &is_asked)
             })
             .collect();
+        self.courses = course::starts(&self.parts, &self.sources);
         if self.step < Step::Same {
             (self.step, self.tries) = (Step::Names, 0);
             if self.at >= self.parts.len() {
@@ -138,7 +148,7 @@ impl Lore {
         let all = self.parts.len() * 3 + 2;
         let done = match self.step {
             Step::Names => self.at * 3,
-            Step::Facts => self.at * 3 + 1,
+            Step::Course | Step::Facts => self.at * 3 + 1,
             Step::Story => self.at * 3 + 2,
             Step::Same => self.parts.len() * 3,
             Step::Doubts => self.parts.len() * 3 + 1,
@@ -201,6 +211,15 @@ impl Lore {
 
     fn part(&self) -> Option<Part> {
         let mut part = self.parts.get(self.at)?.clone();
+        if self.step == Step::Course {
+            let source = part.source;
+            part.rows
+                .retain(|row| self.courses.contains(&(source, row.at.start)));
+        } else if self.step > Step::Course {
+            let (source, points) = (part.source, self.gathered.points());
+            part.rows
+                .retain(|row| row.is_head || !course::is_spent(row, source, &points));
+        }
         if self.round > 0 {
             let source = part.source;
             part.rows
@@ -228,9 +247,21 @@ impl Lore {
         self.round < ROUNDS && open >= LEFT && open * 4 >= all
     }
 
-    fn has_cues(&self) -> bool {
+    fn has_course(&self) -> bool {
         let part = self.parts.get(self.at);
         part.is_some_and(|part| {
+            let mut starts = part.rows.iter().map(|row| (part.source, row.at.start));
+            starts.any(|start| self.courses.contains(&start))
+        })
+    }
+
+    fn has_facts(&self) -> bool {
+        let part = self.part();
+        !self.here.is_empty() && part.is_some_and(|part| part.rows.iter().any(|row| !row.is_head))
+    }
+
+    fn has_cues(&self) -> bool {
+        self.part().is_some_and(|part| {
             let text = &self.sources[part.source].text;
             let rows = part.rows.iter().filter(|row| !row.is_head);
             let mut all = rows.flat_map(|row| &row.sentences);
@@ -263,6 +294,7 @@ impl Lore {
                 known.truncate(MOST_KNOWN);
                 forms::names(heads, &shown, &self.gathered.told(&known))
             }
+            Step::Course => forms::course(heads, &shown, count),
             Step::Facts => forms::facts(heads, &shown, count, &self.gathered.told(&self.here)),
             _ => forms::story(heads, &shown, count),
         })
@@ -283,6 +315,7 @@ impl Lore {
         let sheet = self.sheet()?;
         let system = match self.step {
             Step::Names => forms::NAMES,
+            Step::Course => forms::COURSE,
             Step::Facts => forms::FACTS,
             Step::Same => forms::SAME,
             Step::Doubts => forms::DOUBTS,
@@ -304,6 +337,7 @@ impl Lore {
     pub fn hear(&mut self, answer: &str) {
         let name = match self.step {
             Step::Names => "entries",
+            Step::Course => "steps",
             Step::Facts => "facts",
             Step::Story => "found",
             Step::Same => "pairs",
@@ -347,6 +381,9 @@ impl Lore {
             self.next_part();
             return;
         }
+        if self.step == Step::Same {
+            self.take_same(&[]);
+        }
         self.go_on();
     }
 
@@ -360,6 +397,7 @@ impl Lore {
         };
         match self.step {
             Step::Names => self.here = self.gathered.take_names(&page, rows),
+            Step::Course => self.gathered.take_course(&page, rows),
             Step::Facts => return self.gathered.take_facts(&page, &self.here, rows),
             _ => self.gathered.take_story(&page, rows),
         }
@@ -369,12 +407,27 @@ impl Lore {
     fn go_on(&mut self) {
         self.round = 0;
         match self.step {
-            Step::Names if !self.here.is_empty() => self.step = Step::Facts,
-            Step::Names | Step::Facts if self.has_cues() => self.step = Step::Story,
-            Step::Names | Step::Facts | Step::Story => self.next_part(),
+            Step::Names if self.has_course() => self.step = Step::Course,
+            Step::Names | Step::Course => self.begin_facts(),
+            Step::Facts => self.begin_story(),
+            Step::Story => self.next_part(),
             Step::Same if self.gathered.pairs.is_empty() => self.begin_doubts(),
             Step::Doubts => self.step = Step::Done,
             Step::Same | Step::Done => {}
+        }
+    }
+
+    fn begin_facts(&mut self) {
+        self.step = Step::Facts;
+        if !self.has_facts() {
+            self.begin_story();
+        }
+    }
+
+    fn begin_story(&mut self) {
+        self.step = Step::Story;
+        if !self.has_cues() {
+            self.next_part();
         }
     }
 
@@ -396,6 +449,9 @@ impl Lore {
 
     fn begin_doubts(&mut self) {
         self.gathered.read_rest(&self.parts, &self.sources);
+        self.gathered.read_subjects(&self.parts, &self.sources);
+        let open = self.unsorted(self.found());
+        self.gathered.read_remarks(&open, &self.sources);
         let open = self.unsorted(self.found());
         self.unread.retain(|spot| open.contains(spot));
         self.gathered.settle(&said(&self.sources));
@@ -463,33 +519,5 @@ impl Lore {
                 doubts::take(&mut self.gathered.found, pair);
             }
         }
-    }
-
-    pub fn unsorted(&self, found: &[Found]) -> Vec<Spot> {
-        let facts = |found: &Found| -> Vec<Spot> {
-            let fields = found.fields.iter();
-            let facts = fields.flat_map(|field| field.facts.iter().chain(&field.ways));
-            facts.map(|fact| fact.spot).collect()
-        };
-        let mut known: Vec<Spot> = found.iter().flat_map(facts).collect();
-        known.sort_unstable();
-        let mut open = Vec::new();
-        for (source, own) in self.sources.iter().enumerate() {
-            for row in text::rows(&own.text).into_iter().filter(|row| !row.is_head) {
-                let from =
-                    known.partition_point(|spot| (spot.source, spot.from) < (source, row.at.start));
-                let next = known.get(from);
-                let is_known =
-                    next.is_some_and(|spot| spot.source == source && spot.from < row.at.end);
-                if !is_known {
-                    open.push(Spot {
-                        source,
-                        from: row.at.start,
-                        until: row.at.end,
-                    });
-                }
-            }
-        }
-        open
     }
 }

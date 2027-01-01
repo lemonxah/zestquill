@@ -9,6 +9,7 @@ const NOTHING: [&str; 9] = [
 pub enum Job {
     Start,
     Place,
+    Scene,
     Card,
     Read,
     Tell,

@@ -93,7 +93,7 @@ pub fn quotes(text: &str) -> Vec<Quote> {
     }
 }
 
-fn is_like(card: &Card, word: &str) -> bool {
+pub fn is_like(card: &Card, word: &str) -> bool {
     match card.pronoun {
         Pronoun::She => word == "she",
         Pronoun::He => word == "he",
@@ -102,7 +102,7 @@ fn is_like(card: &Card, word: &str) -> bool {
     }
 }
 
-fn is_called(card: &Card, said: &str) -> bool {
+pub fn is_called(card: &Card, said: &str) -> bool {
     let mut is_apart = true;
     said.split_inclusive([',', '.', '!', '?', '\u{2026}', '\u{2014}', ';'])
         .any(|part| {

@@ -38,6 +38,104 @@ const SORTS: [(&str, Kind); 7] = [
     ("thing", Kind::Thing),
 ];
 
+const PARTS: [&str; 48] = [
+    "chair",
+    "chairs",
+    "table",
+    "floor",
+    "hook",
+    "door",
+    "doorway",
+    "window",
+    "windows",
+    "stove",
+    "fire",
+    "fireplace",
+    "hearth",
+    "shadow",
+    "shadows",
+    "cabinet",
+    "cupboard",
+    "ladder",
+    "stair",
+    "stairs",
+    "staircase",
+    "step",
+    "steps",
+    "bench",
+    "bed",
+    "wall",
+    "walls",
+    "counter",
+    "shelf",
+    "shelves",
+    "desk",
+    "corner",
+    "drawer",
+    "sofa",
+    "couch",
+    "stool",
+    "ceiling",
+    "pouch",
+    "bag",
+    "darkness",
+    "dark",
+    "distance",
+    "outside",
+    "inside",
+    "wardrobe",
+    "gap",
+    "peg",
+    "chest",
+];
+const PASSING: [&str; 16] = [
+    "situation",
+    "storm",
+    "weather",
+    "rain",
+    "wind",
+    "moment",
+    "mood",
+    "atmosphere",
+    "silence",
+    "darkness",
+    "scene",
+    "conversation",
+    "tension",
+    "threat",
+    "danger",
+    "plan",
+];
+const SLIGHT: [&str; 20] = [
+    "hears",
+    "looks",
+    "sits",
+    "stands",
+    "greets",
+    "nods",
+    "smiles",
+    "waits",
+    "listens",
+    "calls",
+    "starts",
+    "begins",
+    "continues",
+    "pours",
+    "serves",
+    "knocks",
+    "points",
+    "glances",
+    "watches",
+    "notices",
+];
+const GIVES: [&str; 6] = ["offers", "gives", "hands", "brings", "cuts", "passes"];
+const SMALL: [&str; 20] = [
+    "soup", "bread", "tea", "coffee", "water", "food", "drink", "cup", "bowl", "mug", "glass",
+    "meal", "blanket", "chair", "seat", "story", "towel", "plate", "stew", "wine",
+];
+const SMALL_WORDS: [&str; 11] = [
+    "the", "of", "in", "at", "by", "near", "behind", "with", "on", "to", "up",
+];
 const TIES: [Column; 3] = [
     column("one", "a name"),
     column("other", "another name"),
@@ -308,20 +406,51 @@ fn is_thing(book: &Book, value: &Value, name: &str) -> bool {
     is_told || book.known_note(Kind::Thing, name).is_some()
 }
 
-fn apply_places(book: &mut Book, id: u32, value: &Value, seen: &BTreeSet<String>) {
+fn is_written_as_name(name: &str, text: &str) -> bool {
+    let bare = name.strip_prefix("The ").or(name.strip_prefix("the "));
+    let bare = bare.unwrap_or(name);
+    let is_name = bare
+        .split(' ')
+        .all(|word| word.starts_with(char::is_uppercase));
+    is_name && text.contains(&format!("the {bare}"))
+}
+
+fn is_one_of(name: &str, known: &[&str], text: &str) -> bool {
+    let words = plain(name);
+    let is_small = |word: &&String| SMALL_WORDS.contains(&word.as_str());
+    let head = words.iter().skip_while(is_small);
+    let head = head.take_while(|word| !is_small(word));
+    let is_known = head
+        .last()
+        .is_some_and(|word| known.contains(&word.as_str()));
+    is_known && !is_written_as_name(name, text)
+}
+
+pub fn is_part(name: &str, text: &str) -> bool {
+    is_one_of(name, &PARTS, text)
+}
+
+fn is_slight(name: &str) -> bool {
+    let words = plain(name);
+    let has = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
+    has(&SLIGHT) || has(&GIVES) && has(&SMALL)
+}
+
+fn apply_places(book: &mut Book, id: u32, value: &Value, seen: &BTreeSet<String>, text: &str) {
     for own in rows(value, "places") {
         let about = short(&field(own, "about"), ABOUT);
         let Some(name) = named_in(&short(&field(own, "name"), NAME), seen) else {
             continue;
         };
         let is_one = book.stage.cast.iter().any(|card| card.name == name);
-        if is_one || is_thing(book, value, &name) {
+        if is_one || is_part(&name, text) || is_thing(book, value, &name) {
             continue;
         }
         let inside = short(&field(own, "inside"), NAME);
         let is_other = plain(&inside) != plain(&name);
         let is_known = book.known_note(Kind::Place, &inside).is_some();
-        let is_shown = || is_in(&inside, seen) && !is_thing(book, value, &inside);
+        let is_shown =
+            || is_in(&inside, seen) && !is_part(&inside, text) && !is_thing(book, value, &inside);
         let inside = if is_other && (is_known || is_shown()) {
             inside
         } else {
@@ -389,7 +518,7 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
     if book.genre.main.is_empty() && genre != UNCLEAR && count(text) >= LEAST {
         genre.clone_into(&mut book.genre.main);
     }
-    apply_places(book, id, value, &seen);
+    apply_places(book, id, value, &seen, text);
     let holds = rows(value, "places");
     let holds: Vec<String> = holds.map(|own| field(own, "inside")).collect();
     for own in rows(value, "world") {
@@ -418,7 +547,8 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
             Kind::Thing
         };
         let has_twin = book.known_note(twin, &name).is_some();
-        let is_bare = plain(&name).iter().any(|word| word == "world");
+        let is_passing = is_one_of(&name, &PASSING, text);
+        let is_bare = is_passing || plain(&name).iter().any(|word| word == "world");
         let is_fine = is_shown && is_whole && !is_of_one && !has_twin && !is_bare;
         if let Some(kind) = kind.filter(|_| is_fine) {
             let note = Note::new(kind, &short(&name, NAME), &short(&about, ABOUT));
@@ -434,7 +564,7 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
             let is_event = Kind::EVENTS.contains(&note.kind);
             is_event && is_told_again(note, &name, &about) || is_line(note)
         });
-        if name.is_empty() || !is_shown || is_known {
+        if name.is_empty() || !is_shown || is_known || is_slight(&name) {
             continue;
         }
         let kind = if own["weight"] == "main" {

@@ -453,7 +453,7 @@ fn what_short_medium_and_long_mean_is_set_by_the_writer() {
     rig.tell(Message::Close);
     rig.say("I sit down.");
     let question = rig.until(Job::Tell);
-    assert!(question.words.contains("about 350 words in several"));
+    assert!(question.words.contains("about 420 words in several"));
     assert!(question.system.contains("Write about 500 words"));
     rig.app.play_heard(question.number, Heard::End(RAIN.into()));
     assert_eq!(rig.turns().len(), 3);

@@ -1,8 +1,9 @@
 use super::Play;
 use crate::checks::{self, Fault, Wanted};
-use crate::sparks;
-use crate::style::Style;
+use crate::style::{Form, Style};
+use crate::{marks, sparks};
 use quill_book::book::{Book, By};
+use quill_book::way::Mode;
 use quill_book::words::count;
 
 const PART: usize = 350;
@@ -12,6 +13,7 @@ const SMALL: usize = 40;
 const TRIES: usize = 4;
 const NEAR: usize = 2;
 const REMEMBERED: usize = 1500;
+const OPENED: usize = 3;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Told {
@@ -28,8 +30,9 @@ fn joined(told: &str, text: &str) -> String {
     }
 }
 
-fn is_enough(style: Style, words: usize) -> bool {
-    !style.is_long() || words * 10 >= style.length * 9
+fn is_enough(style: Style, words: usize, mode: Mode) -> bool {
+    let part = if mode == Mode::Play { 85 } else { 90 };
+    !style.is_long() || words * 100 >= style.length * part
 }
 
 fn tries(style: Style, words: usize) -> usize {
@@ -46,6 +49,19 @@ pub(super) fn part(style: Style, told: usize) -> Style {
     Style {
         length: left.min(PART),
         ..style
+    }
+}
+
+pub(super) fn first(style: Style, mode: Mode) -> Style {
+    let part = part(style, 0);
+    let is_more = mode == Mode::Play && style.is_long() && !style.is_staying;
+    Style {
+        length: if is_more {
+            part.length * 6 / 5
+        } else {
+            part.length
+        },
+        ..part
     }
 }
 
@@ -93,14 +109,21 @@ impl Told {
 impl Play {
     pub(super) fn take(&mut self, text: String) {
         let style = self.style();
+        let mode = self.book.way.mode;
         let Some(round) = &mut self.round else {
             return;
         };
         let told = &mut round.told;
-        if is_enough(style, count(&text)) || told.parts + 1 >= PARTS {
+        if is_enough(style, count(&text), mode) || told.parts + 1 >= PARTS {
             self.accept(text);
             return;
         }
+        let is_open = mode == Mode::Play && style.form == Form::Prose && !style.is_staying;
+        let text = if is_open && told.parts < OPENED {
+            marks::without_handover(&text)
+        } else {
+            text
+        };
         (told.text, told.tries) = (text, 0);
         told.parts += 1;
         round.faults.clear();
@@ -162,8 +185,13 @@ mod tests {
         assert_eq!(lengths, [350, 160, 100]);
         assert!(!is_last(style(500), 0) && is_last(style(500), 340));
         assert_eq!(part(style(140), 125).length, 40);
-        assert!(is_enough(style(60), 9) && is_enough(style(360), 324));
-        assert!(!is_enough(style(360), 279) && !is_enough(style(360), 323));
+        let help = |length, words| is_enough(style(length), words, Mode::Help);
+        let play = |length, words| is_enough(style(length), words, Mode::Play);
+        assert!(help(60, 9) && help(360, 324) && play(60, 9) && play(360, 306));
+        assert!(!help(360, 279) && !help(360, 323) && !play(360, 305));
+        assert_eq!(first(style(180), Mode::Play).length, 216);
+        assert_eq!(first(style(180), Mode::Help).length, 180);
+        assert_eq!(first(style(60), Mode::Play).length, 60);
         assert_eq!([279, 300].map(|words| tries(style(360), words)), [4, 2]);
     }
 

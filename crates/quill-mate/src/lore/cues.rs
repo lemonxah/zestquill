@@ -6,7 +6,43 @@ const BOOK: [&str; 16] = [
     "book", "story", "novel", "reader", "readers", "chapter", "series", "buch", "roman", "leser",
     "kapitel", "boek", "verhaal", "storie", "lesers", "hoofstuk",
 ];
-const THEME: [&str; 6] = ["theme", "asks", "question", "thema", "frage", "tema"];
+const THEME: [&str; 9] = [
+    "theme",
+    "asks",
+    "question",
+    "really about",
+    "thema",
+    "frage",
+    "eigentlich um",
+    "tema",
+    "eintlik oor",
+];
+const IS: [&str; 14] = [
+    "it is",
+    "it's",
+    "this is",
+    "the book is",
+    "this book is",
+    "the story is",
+    "this story is",
+    "the novel is",
+    "es ist",
+    "das buch ist",
+    "die geschichte ist",
+    "dit is",
+    "die boek is",
+    "die storie is",
+];
+const PLAIN_GENRES: [&str; 8] = [
+    "fantasy",
+    "fiction",
+    "sci-fi",
+    "thriller",
+    "steampunk",
+    "space opera",
+    "noir",
+    "krimi",
+];
 const TONE: [&str; 14] = [
     "feel",
     "feels",
@@ -99,7 +135,11 @@ const RULE: [&str; 38] = [
     "wet",
     "verbode",
 ];
-const OPEN: [&str; 14] = [
+const OPEN: [&str; 18] = [
+    "not solved",
+    "still open",
+    "nicht gelöst",
+    "nog oop",
     "not know",
     "don't know",
     "know yet",
@@ -188,6 +228,16 @@ const PRONOUNS: [&str; 26] = [
     "es", "ihr", "ihre", "sein", "seine", "diese", "dieser", "sy", "hy", "dit", "hulle", "haar",
     "each",
 ];
+const MAYBE: [&str; 7] = [
+    "maybe",
+    "perhaps",
+    "what if",
+    "vielleicht",
+    "dalk",
+    "miskien",
+    "wat as",
+];
+const MANY: [&str; 3] = ["them", "ihnen", "hulle"];
 const JOINTS: [&str; 6] = ["and", "but", "und", "aber", "en", "maar"];
 const STEPS: usize = 3;
 
@@ -195,7 +245,11 @@ fn has(words: &[String], known: &[&str]) -> bool {
     known.iter().any(|own| has_words(words, &plain(own)))
 }
 
-fn opening(words: &[String]) -> &[String] {
+fn begins(words: &[String], known: &[&str]) -> bool {
+    known.iter().any(|own| words.starts_with(&plain(own)))
+}
+
+pub fn opening(words: &[String]) -> &[String] {
     let is_joint = words
         .first()
         .is_some_and(|word| JOINTS.contains(&word.as_str()));
@@ -205,7 +259,7 @@ fn opening(words: &[String]) -> &[String] {
 pub fn is_step(sentence: &str) -> bool {
     let words = plain(sentence);
     let words = opening(&words);
-    ORDER.iter().any(|own| words.starts_with(&plain(own)))
+    begins(words, &ORDER)
 }
 
 pub fn begins_with_pronoun(sentence: &str) -> bool {
@@ -219,6 +273,21 @@ pub fn has_pronoun(sentence: &str) -> bool {
     words.iter().any(|word| PRONOUNS.contains(&word.as_str()))
 }
 
+pub fn is_undecided(text: &str) -> bool {
+    has(&plain(text), &OPEN)
+}
+
+pub fn is_maybe(sentence: &str) -> bool {
+    let words = plain(sentence);
+    let words = opening(&words);
+    begins(words, &MAYBE)
+}
+
+pub fn has_many(sentence: &str) -> bool {
+    let words = plain(sentence);
+    words.iter().any(|word| MANY.contains(&word.as_str()))
+}
+
 pub fn is_of_person(sentence: &str) -> bool {
     let words = plain(sentence);
     words.iter().any(|word| PERSONAL.contains(&word.as_str()))
@@ -227,10 +296,10 @@ pub fn is_of_person(sentence: &str) -> bool {
 fn is_start(sentence: &str) -> bool {
     let words = plain(sentence);
     let words = opening(&words);
-    FIRST.iter().any(|own| words.starts_with(&plain(own)))
+    begins(words, &FIRST)
 }
 
-fn is_past(sentence: &str) -> bool {
+pub fn is_past(sentence: &str) -> bool {
     let words = plain(sentence);
     let is_verb = |word: &String| word.len() > 4 && word.ends_with("ed");
     has(&words, &PAST) || words.iter().any(is_verb)
@@ -252,6 +321,19 @@ pub fn line_in(sentence: &str) -> Option<Sort> {
 
 pub fn is_theme(sentence: &str) -> bool {
     has(&plain(sentence), &THEME)
+}
+
+pub fn names_kind(sentence: &str) -> bool {
+    let words = plain(sentence);
+    begins(opening(&words), &IS) || has(&words, &BOOK)
+}
+
+pub fn says_genre(sentence: &str) -> bool {
+    let words = plain(sentence);
+    let words = opening(&words);
+    let genres = check::genres(sentence);
+    let is_plain = |own: &String| PLAIN_GENRES.iter().any(|known| own.contains(known));
+    begins(words, &IS) && (genres.iter().any(is_plain) || has(words, &BOOK) && !genres.is_empty())
 }
 
 pub fn is_about_book(sentence: &str) -> bool {
@@ -325,6 +407,10 @@ mod tests {
             "A quiet fantasy with some mystery in it."
         ));
         assert!(!fits(Sort::Genre, "The mystery of the bell is old."));
+        assert!(says_genre("It is science fiction, I suppose."));
+        assert!(says_genre("This is a detective story."));
+        assert!(!says_genre("It is a mystery to everybody."));
+        assert!(!says_genre("He reads fantasy."));
         assert!(!is_any("The houses stand on stilts."));
         assert!(begins_with_pronoun("And she waits.") && !begins_with_pronoun("Ilse waits."));
     }

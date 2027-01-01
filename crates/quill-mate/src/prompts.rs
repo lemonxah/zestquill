@@ -259,17 +259,19 @@ pub fn is_seen(book: &Book, card: &Card) -> bool {
     texts.any(|text| card.is_named(&plain(&text)))
 }
 
-pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
+pub fn tell(book: &Book, style: Style, turn: &Turn) -> String {
     let own = writers(&book.stage);
-    let limits = limits(style, is_adult_on);
+    let limits = limits(style, book.is_adult);
     let close = closeness(book, style);
     let is_other = |card: &&Card| card.owner != Owner::Writer;
     let mine = mine(book);
-    let is_alone = book
-        .stage
-        .here()
-        .filter(is_other)
-        .all(|card| card.name == mine);
+    let lead = lead(book, turn);
+    let is_alone = !turn.cue.is_new
+        && book
+            .stage
+            .here()
+            .filter(is_other)
+            .all(|card| card.name == mine);
     let others = if is_alone {
         ""
     } else {
@@ -285,7 +287,7 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     } else if style.is_long() {
         (
             format!(
-                "Then {mine} goes on out of what {mine} wants: several things that {mine} does and says, one after the other, told step by step with what is handled, seen and heard."
+                "Then {lead} goes on out of what {lead} wants, and something is different at the end: a thing is told, demanded, refused, decided or done. It is told step by step, with what is handled, seen and heard."
             ),
             format!(
                 "Do not stop after the first answer. {own} does nothing in between. Stop when the turn is as long as it should be, at a point where {own} can answer."
@@ -293,8 +295,8 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
         )
     } else {
         (
-            format!("Then {mine} says or does one thing of an own will, out of what {mine} wants."),
-            format!("Stop as soon as {mine} has said or done something that {own} can answer."),
+            format!("Then {lead} says or does one thing of an own will, out of what {lead} wants."),
+            format!("Stop as soon as {lead} has said or done something that {own} can answer."),
         )
     };
     let is_slow = book.pace().is_slow();
@@ -312,7 +314,7 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     };
     format!(
         "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
-        1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. {then}\n\
+        1. Answer first. Take up exactly what {own} said and did last: {lead} answers the words and notices the act. {then}\n\
         2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}, and wait for an answer. Your text calls {own} by name.\n\
         3. Stay with those who are there and with what is there. {around}, unless the other writer brings them or asks for them. If somebody has to come or to be named, take one of the known people. A new name only if none of them fits.\n\
         4. {stop} No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
@@ -406,8 +408,10 @@ fn answered(book: &Book, turn: &Turn) -> Option<String> {
         let card = book.stage.card(name);
         card.is_some_and(|card| card.is_named(&words))
     };
-    let who = match turn.speakers.iter().find(is_called) {
-        Some(called) => called.clone(),
+    let called = turn.speakers.iter().find(is_called).cloned();
+    let lead = turn.cue.lead().map(|_| lead(book, turn));
+    let who = match lead.or(called) {
+        Some(who) => who,
         None => listed(&names(
             turn.speakers
                 .iter()
@@ -433,6 +437,14 @@ fn answered(book: &Book, turn: &Turn) -> Option<String> {
     }
 }
 
+fn lead(book: &Book, turn: &Turn) -> String {
+    let lead = turn.cue.lead().filter(|name| {
+        let is_acting = turn.speakers.iter().any(|own| own == name);
+        turn.cue.is_new || is_acting
+    });
+    lead.map_or_else(|| mine(book), str::to_owned)
+}
+
 fn mine(book: &Book) -> String {
     let is_other = |card: &&Card| card.owner != Owner::Writer;
     let first = book.stage.here().find(is_other);
@@ -454,8 +466,8 @@ pub fn more(book: &Book, turn: &Turn, wish: &str, is_last: bool, faults: &[Fault
     if book.way.mode == Mode::Help {
         lines.push("The passage is not finished yet. Go on directly behind your last sentence with what happens next, step by step.".into());
     } else {
-        let (own, mine) = (writers(&book.stage), mine(book));
-        lines.push(format!("Your turn is not finished yet. Go on directly behind your last sentence: what {mine} does and says next, step by step, with what is handled, seen and heard. {own} does nothing and says nothing in it."));
+        let (own, lead) = (writers(&book.stage), lead(book, turn));
+        lines.push(format!("Your turn is not finished yet. Go on directly behind your last sentence: what {lead} does and says next, step by step, with what is handled, seen and heard. {own} does nothing and says nothing in it, and nobody asks {own} anything before the last sentence."));
         if is_last && !turn.is_staying {
             lines.push(format!("End at a point where {own} can answer."));
         }
@@ -484,11 +496,15 @@ pub fn stage(
 ) -> String {
     let own = writers(&book.stage);
     let is_help = book.way.mode == Mode::Help;
-    let mut lines = vec![known::place(book), memory.trim_end().to_owned()];
+    let place = if turn.cue.place.is_empty() {
+        known::place(book)
+    } else {
+        format!("Place now: {}.", turn.cue.place)
+    };
+    let mut lines = vec![place, memory.trim_end().to_owned()];
     lines.retain(|line| !line.is_empty());
     if !is_help {
         lines.extend(acting(book, turn));
-        lines.extend(answered(book, turn));
     }
     if !turn.opening.is_empty() {
         lines.push(turn.opening.clone());
@@ -581,8 +597,18 @@ pub fn stage(
         lines.push(stay(turn.openness));
     }
     lines.extend(pace(book, turn));
+    if !is_help {
+        lines.extend(turn.cue.lines(book));
+        lines.extend(answered(book, turn));
+    }
+    let tense = match Style::of(book).tense {
+        _ if is_help => "",
+        Tense::Past => " in the past tense like the other writer,",
+        Tense::Present => " in the present tense like the other writer,",
+        Tense::Unknown => "",
+    };
     lines.push(format!(
-        "Write the next piece now, {wish}, only the text of the story."
+        "Write the next piece now, {wish},{tense} only the text of the story."
     ));
     format!(
         "NOTES FOR YOU, not a part of the story:\n{}",
@@ -607,7 +633,7 @@ pub fn mend(hits: &[Hit]) -> (String, Form) {
             &format!("the new sentence for number {number}"),
         );
     }
-    lines.push("Write a new sentence for each of them. It stands in the same place of the text, so it tells of the same people at the same moment, in the same tense, about as long and as open as the old one, and it fits to the sentence before it and behind it. What somebody says or does with a purpose stays. Only the worn-out part goes. In its place comes something exact that belongs to these people and this place, not another phrase of the same kind. If nothing is lost, make it short and plain.".into());
+    lines.push("Write a new sentence for each of them. It stands in the same place of the text, so it tells of the same people at the same moment, in the same tense, about as long and as open as the old one, and it fits to the sentence before it and behind it. What somebody says or does with a purpose stays. Only the worn-out part goes. In its place comes something exact that belongs to these people and this place, in everyday words and without a comparison, not another phrase of the same kind. What is spoken sounds like somebody talking. If nothing is lost, make it short and plain.".into());
     (lines.join("\n"), form)
 }
 
@@ -934,7 +960,7 @@ mod tests {
         let mut book = started("Jem opened the door. She waited.");
         book.way.turns = Degree::Low;
         let style = Style::of(&book);
-        let system = tell(&book, style, false);
+        let system = tell(&book, style, &turn());
         assert!(system.contains("Never write what Jem does"));
         assert!(system.contains("past tense") && system.contains("one to three sentences"));
         assert!(system.contains("she has buried the owner"));
@@ -953,9 +979,12 @@ mod tests {
 
     #[test]
     fn the_switch_for_adults_reaches_the_instructions() {
-        let book = started("Jem opens the door.");
+        let mut book = started("Jem opens the door.");
         let style = Style::of(&book);
-        let [off, on] = [false, true].map(|is_on| tell(&book, style, is_on));
+        let [off, on] = [false, true].map(|is_on| {
+            book.is_adult = is_on;
+            tell(&book, style, &turn())
+        });
         assert!(off.contains(MILD) && !off.contains(OPEN));
         assert!(on.contains(OPEN) && !on.contains(MILD));
         assert!(off.contains(LIMITS) && on.contains(LIMITS));
@@ -964,14 +993,14 @@ mod tests {
     #[test]
     fn the_view_and_the_form_of_the_writer_are_told() {
         let book = started("I push the door open and hold my breath.");
-        let system = tell(&book, Style::of(&book), false);
+        let system = tell(&book, Style::of(&book), &turn());
         assert!(system.contains("The \"I\" of the story is Jem"));
         let mut book = started("*opens the door* Who's there?");
         book.way.is_script = true;
-        let system = tell(&book, Style::of(&book), false);
+        let system = tell(&book, Style::of(&book), &turn());
         assert!(system.contains("between stars"));
         let book = started("Jem maak die deur oop en sy kry iets wat daar binne lê.");
-        let system = tell(&book, Style::of(&book), false);
+        let system = tell(&book, Style::of(&book), &turn());
         assert!(system.contains("language of the story"));
     }
 

@@ -1,7 +1,7 @@
 use super::marks::{UNSORTED, group_of, of_group};
 use super::{Message, Reader};
 use crate::play::Field;
-use quill_mate::lore::{Found, Lore, Sort};
+use quill_mate::lore::{Found, Lore, Sort, around};
 
 const NAME: usize = 120;
 
@@ -9,6 +9,7 @@ const NAME: usize = 120;
 pub struct Open {
     pub id: Option<u32>,
     pub spot: Option<usize>,
+    pub around: Option<String>,
     pub name: String,
     pub others: String,
     pub fields: Vec<Field>,
@@ -124,6 +125,8 @@ impl Reader {
             Message::Spot(place) => {
                 self.leave_entry();
                 self.open.spot = Some(place);
+                let spot = self.spot().zip(self.lore.as_ref());
+                self.open.around = spot.and_then(|(spot, lore)| around(spot, &lore.sources));
                 return;
             }
             Message::Out(id, is_in) => {

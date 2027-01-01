@@ -146,7 +146,7 @@ fn lore_is_read_by_the_real_model() {
 
 #[test]
 fn the_keys_of_the_texts_are_readable() {
-    for name in ["tidy", "loose", "mixed", "unseen"] {
+    for name in ["tidy", "loose", "mixed", "unseen", "talk"] {
         let path = Path::new("tests/lore").join(name);
         let key = Key::read(&fs::read_to_string(path.with_extension("toml")).unwrap());
         let text = fs::read_to_string(path.with_extension("md")).unwrap();

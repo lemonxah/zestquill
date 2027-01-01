@@ -20,6 +20,19 @@ For each one write a list of three:
 
 One entry for each, never two for the same one. Leave out: the author, the readers, the book, what happens in the story, headings that only name a chapter of the notes, words that are only explained, everyday things.";
 
+pub const COURSE: &str = "You sort the notes of an author into the reference book of a story. Every sentence of the part has a number in brackets. Some of them tell what happens in the book, one thing after the other.
+
+Go through the sentences once, from the first to the last. For each sentence write a list of three:
+1. the number of the sentence
+2. one of these words
+happens: at this point of the story somebody does something, or something changes, also in a small way
+is: the sentence describes a person, a place or a thing, or says what is always so
+before: it happened before the book begins
+remark: the author speaks about the book, or asks a question
+3. what the sentence says, short, in its own words
+
+Nothing is added, nothing is guessed. After the last sentence you stop.";
+
 pub const FACTS: &str = "You sort the notes of an author into the reference book of a story. Every sentence of the part has a number in brackets. The entries of this part are given with their kind.
 
 Go through the sentences once, from the first to the last. For each sentence write down every fact that it tells about an entry, as a list of four:
@@ -162,6 +175,19 @@ pub fn story(heads: &[String], shown: &str, count: usize) -> Sheet {
     Sheet {
         words: under(heads, shown),
         form: Form::default().rows("found", vec![row(&cells)], &about),
+        length: 2000,
+    }
+}
+
+pub fn course(heads: &[String], shown: &str, count: usize) -> Sheet {
+    let words = ["happens", "is", "before", "remark"];
+    let cells = [number(count), one(&words), text()];
+    let about = format!(
+        "{COMPACT} [[1,\"is\",\"the bakery is cold\"],[2,\"happens\",\"Anna opens the oven\"]]"
+    );
+    Sheet {
+        words: under(heads, shown),
+        form: Form::default().rows("steps", vec![row(&cells)], &about),
         length: 2000,
     }
 }

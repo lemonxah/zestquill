@@ -1,5 +1,7 @@
 use super::guard::{self, Bar};
+use super::marks;
 use super::moves::{Moved, Mover, is_speech};
+use super::paragraphs;
 use super::stay;
 use super::style::{Form, Style, Tense, is_first, telling, tense};
 use super::worn::{self, Known};
@@ -10,9 +12,12 @@ use quill_book::words::{
     count, is_alike, is_ended, is_english, joined, lines, plain, sentences, told,
 };
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const SAME: usize = 7;
 const LOOKS_BACK: usize = 8;
+const SAME_LONG: usize = 11;
+const LOOKS_FAR: usize = 120;
 const ENOUGH: usize = 40;
 const TALK: [&str; 12] = [
     "here is",
@@ -170,6 +175,7 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
         Form::Prose => text.replace(['*', '_', '`'], ""),
         Form::Script => text.replace(['_', '`'], ""),
     };
+    let text = marks::even(&text, wanted.book, wanted.style.form);
     let mut lines = lines(&text);
     let last = wanted.book.pieces.last().map_or("", |piece| &piece.text);
     let before = sentences(last);
@@ -183,10 +189,20 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
             break;
         }
     }
-    if wanted.book.way.mode == Mode::Play {
+    if wanted.style.form == Form::Prose {
+        paragraphs::part(wanted.book, &mut lines);
+    }
+    if wanted.book.way.mode == Mode::Play && !wanted.style.is_long() {
         Known::of(wanted.book).thin(&mut lines);
     } else {
         worn::even(wanted.book, &mut lines);
+        let is_open = !wanted.style.is_staying && !guard::is_intimate(&text);
+        if is_open && wanted.style.is_english && wanted.style.form == Form::Prose {
+            worn::without_old_scenery(wanted.book, &mut lines);
+        }
+        if is_open && wanted.book.way.mode == Mode::Play {
+            worn::still(wanted.book, &mut lines);
+        }
     }
     let mut whole = 0;
     let most = wanted.style.most();
@@ -243,24 +259,33 @@ fn moved(text: &str, wanted: &Wanted) -> Vec<Moved> {
     found.collect()
 }
 
-fn runs(text: &str) -> Vec<Vec<String>> {
-    plain(text).windows(SAME).map(<[String]>::to_vec).collect()
+fn runs(text: &str, long: usize) -> Vec<u64> {
+    let key = |run: &[String]| {
+        let mut hasher = DefaultHasher::new();
+        run.hash(&mut hasher);
+        hasher.finish()
+    };
+    plain(text).windows(long).map(key).collect()
 }
 
 struct Before {
     sentences: Vec<String>,
-    runs: HashSet<Vec<String>>,
+    runs: HashSet<u64>,
+    far: HashSet<u64>,
 }
 
 impl Before {
     fn of(wanted: &Wanted) -> Self {
         let pieces = wanted.book.pieces.iter().rev().take(LOOKS_BACK);
+        let far = wanted.book.pieces.iter().rev().skip(LOOKS_BACK);
+        let far = far.take(LOOKS_FAR).filter(|piece| piece.by == By::Mate);
         let known = pieces.map(|piece| piece.text.as_str());
         let known = known.chain(wanted.older.iter().map(String::as_str));
         let known: Vec<&str> = known.chain([wanted.ahead.as_str()]).collect();
         Self {
             sentences: known.iter().flat_map(|text| sentences(text)).collect(),
-            runs: known.iter().flat_map(|text| runs(text)).collect(),
+            runs: known.iter().flat_map(|text| runs(text, SAME)).collect(),
+            far: far.flat_map(|piece| runs(&piece.text, SAME_LONG)).collect(),
         }
     }
 
@@ -271,7 +296,10 @@ impl Before {
     fn has(&self, text: &str) -> bool {
         let own = sentences(text);
         own.iter().any(|own| self.has_sentence(own))
-            || runs(text).iter().any(|run| self.runs.contains(run))
+            || runs(text, SAME).iter().any(|run| self.runs.contains(run))
+            || runs(text, SAME_LONG)
+                .iter()
+                .any(|run| self.far.contains(run))
     }
 }
 
@@ -388,10 +416,13 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let before = Before::of(wanted);
     let plot = stay::Plot::of(wanted.book);
     let mut has_left = false;
+    let is_prose = wanted.style.form == Form::Prose;
     let mut parts = lines(text);
     let end = end_before_her_words(&parts, &moved);
     for (line, parts) in parts.iter_mut().enumerate() {
         let mut place = 0;
+        let first = parts.first().cloned().unwrap_or_default();
+        let mut cut = String::new();
         parts.retain(|sentence| {
             let is_own =
                 |moved: &Moved| moved.is_sure && (moved.line, moved.place) == (line, place);
@@ -402,10 +433,15 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
                 || is_staying && plot.has(sentence)
                 || moved.iter().any(is_own)
                 || is_blocked(sentence, wanted)
-                || before.has(sentence);
+                || before.has(sentence)
+                || is_prose && paragraphs::is_tag(&cut, sentence);
             place += 1;
+            cut = if is_bad { sentence } else { "" }.to_owned();
             !is_bad
         });
+        if is_prose && parts.first() != Some(&first) {
+            paragraphs::name_again(wanted.book, &first, parts);
+        }
     }
     let whole = |parts: &[Vec<String>]| parts.iter().map(Vec::len).sum::<usize>();
     if asks(text)
@@ -584,6 +620,24 @@ mod tests {
         let text = "A goose sits there. \"Who is it?\" asks Jem.\n\nThe goose turns around.";
         let left = repaired(text, &wanted).unwrap();
         assert_eq!(left, "A goose sits there.\n\nThe goose turns around.");
+    }
+
+    #[test]
+    fn what_was_told_long_ago_is_not_told_again() {
+        let mut book = book();
+        let told = "Mara takes the lantern from the hook and turns it round twice. Tobin sees to the mule and the cart in the yard.";
+        book.add(By::Mate, told, Vec::new());
+        for day in 0..20 {
+            book.add(By::Writer, &format!("Day {day} goes by."), Vec::new());
+        }
+        let wanted = wanted(&book);
+        let text = "The water is lower now. Mara takes the lantern from the hook and turns it round twice. Tobin sees to the cart.";
+        assert!(faults(text, &wanted).contains(&Fault::Again));
+        let left = repaired(text, &wanted);
+        assert_eq!(
+            left.as_deref(),
+            Some("The water is lower now. Tobin sees to the cart.")
+        );
     }
 
     #[test]

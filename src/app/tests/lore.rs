@@ -296,6 +296,49 @@ fn entries_are_corrected_before_they_are_taken() {
 }
 
 #[test]
+fn a_sentence_that_led_to_nothing_is_shown_with_its_paragraph() {
+    let text = LORE.replace(
+        "mystery in it.",
+        "mystery in it. The lamps are made of fish skin.",
+    );
+    let mut rig = Rig::lore_read(&text);
+    let spots = rig.app.reader.open_spots();
+    let place = |own: &str| spots.iter().position(|spot| spot.starts_with(own)).unwrap();
+    let (lamps, bread) = (place("The lamps"), place("The bread"));
+    assert!(lamps < bread, "{spots:?}");
+    rig.tell(lore(Own::Group(crate::lore::UNSORTED)));
+    let fixed = [
+        "Not sorted in",
+        "What led to no entry",
+        "Take over",
+        "Throw away",
+    ];
+    let (places, before) = (rig.lore_places(), rig.place_of_all(&fixed));
+    let list = rig.bounds(Id::new(ENTRIES));
+    for (shade, name) in [(Shade::Dark, "dark"), (Shade::Light, "light")] {
+        rig.tell(Message::Shade(shade));
+        for own in [bread, lamps] {
+            rig.tell(lore(Own::Spot(own)));
+            assert_eq!(rig.lore_places(), places);
+            assert_eq!(rig.place_of_all(&fixed), before);
+            assert_eq!(rig.bounds(Id::new(ENTRIES)), list);
+            let more = rig.simulator().find("The paragraph it stands in").is_ok();
+            assert_eq!(more, own == lamps);
+        }
+        rig.show(&format!("lore-18-single-sentence-{name}"));
+    }
+    let corin = rig.lore_id("Corin");
+    rig.tell(lore(Own::PutTo(corin)));
+    let what = rig.lore_field(corin, Slot::What);
+    let found = rig.app.reader.found().iter().find(|own| own.id == corin);
+    let text = &found.unwrap().fields[what].text;
+    assert!(text.contains("The lamps are made of fish skin."), "{text}");
+    let left = rig.app.reader.open_spots();
+    assert_eq!(left.len() + 1, spots.len(), "{left:?}");
+    assert!(!left.contains(&spots[lamps]));
+}
+
+#[test]
 fn a_typed_field_is_taken_back_with_undo() {
     let mut rig = Rig::lore_read(LORE);
     let place = rig.lore_id("Low Harrow");

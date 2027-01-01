@@ -66,13 +66,7 @@ fn a_long_answer_is_shown_whole_in_the_panel() {
     rig.tell(own(Own::Words(Degree::High, "1000".into())));
     rig.tell(own(Own::Turns(Degree::High)));
     rig.say("I sit down.");
-    let who = [
-        "Mara",
-        "Tobin",
-        "The ferryman",
-        "The smith",
-        "The old baker",
-    ];
+    let who = ["Mara", "Tobin", "She", "He", "They"];
     let does = [
         "carries", "drops", "counts", "washes", "hides", "sells", "mends",
     ];
@@ -89,7 +83,7 @@ fn a_long_answer_is_shown_whole_in_the_panel() {
             of(&place, 5)
         )
     };
-    let parts: Vec<String> = (0..160).map(sentence).collect();
+    let parts: Vec<String> = (0..208).map(sentence).collect();
     let parts: Vec<String> = parts.chunks(16).map(|own| own.join(" ")).collect();
     let text = parts.join("\n\n");
     rig.answer(text.trim());

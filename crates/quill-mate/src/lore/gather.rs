@@ -40,11 +40,11 @@ pub struct Page<'a> {
     pub text: &'a str,
 }
 
-fn word(cells: &[Value], place: usize) -> String {
+pub fn word(cells: &[Value], place: usize) -> String {
     told(cells.get(place).and_then(Value::as_str).unwrap_or_default())
 }
 
-fn number(cells: &[Value], place: usize) -> usize {
+pub fn number(cells: &[Value], place: usize) -> usize {
     let number = cells.get(place).and_then(Value::as_u64);
     number
         .and_then(|number| usize::try_from(number).ok())
@@ -241,7 +241,7 @@ impl Gathered {
             .filter_map(|id| self.get(*id))
             .flat_map(|found| found.names().flat_map(|name| plain(name)))
             .collect();
-        let seen = self.seen(page, here);
+        let (seen, points) = (self.seen(page, here), self.points());
         let (mut last, mut count) = (0, 0);
         for cells in rows {
             let (hint, name, text) = (number(cells, 0), word(cells, 1), word(cells, 3));
@@ -262,7 +262,14 @@ impl Gathered {
             let (Some(id), Some(spot)) = (id, page.part.spot(at + 1)) else {
                 continue;
             };
+            if points.contains(&spot) {
+                continue;
+            }
             let sentence = page.said(spot);
+            let own = self.get(id).into_iter().flat_map(Found::names);
+            let own: Vec<String> = own.flat_map(|name| plain(name)).collect();
+            let is_guessed = || !check::is_told(&text, &sentence, &own);
+            let is_whole = is_whole && !(cues::has_many(&sentence) && is_guessed());
             let is_short = count_words(&sentence) <= LONG;
             if !is_whole && (!is_short || slot == Slot::Age) {
                 continue;
@@ -494,8 +501,14 @@ impl Gathered {
             let facts = found.fields.iter().flat_map(|field| &field.facts);
             let spots: BTreeSet<Spot> = facts.map(|fact| fact.spot).collect();
             let is_sure = votes.get(&found.id).is_some_and(|own| own.len() >= SURE);
-            let is_proper = is_sure || !found.sort.is_asked() || names::is_proper(&found.name);
-            !spots.is_empty() && (is_proper || spots.len() > 1) || is_mention && is_proper
+            let mut own = found.spots.iter();
+            let is_written = own.any(|spot| names::is_written(&found.name, &said(*spot)));
+            let is_proper = is_sure
+                || !found.sort.is_asked()
+                || names::is_proper(&found.name) && (is_written || found.spots.is_empty());
+            let is_told = spots.len() > 1
+                || found.sort != Sort::Person && names::is_subject(found, found.text(Slot::What));
+            !spots.is_empty() && (is_proper || is_told) || is_mention && is_proper
         });
         let persons = self.found.iter().filter(|found| found.sort == Sort::Person);
         let known = persons.map(|found| (found.id, self.pronoun(found, said)));

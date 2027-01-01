@@ -73,6 +73,7 @@ pub enum Trouble {
 enum Work {
     Start,
     Place,
+    Scene,
     Card(String),
     Read(Vec<Arc<Piece>>, Vec<u32>),
     Tell,
@@ -96,6 +97,7 @@ struct Round {
     is_judged: bool,
     is_ready: bool,
     has_looked: bool,
+    has_cue: bool,
     place: Option<String>,
     tries: u32,
     mends: u32,
@@ -127,6 +129,7 @@ pub struct Play {
     soon: Option<Work>,
     number: u32,
     older: Vec<String>,
+    faced: Option<(u32, String)>,
     ahead: Option<String>,
     fresh: Option<u32>,
     returned: Option<String>,
@@ -161,6 +164,7 @@ impl Play {
             soon: None,
             number: 0,
             older: Vec::new(),
+            faced: None,
             ahead: None,
             fresh: None,
             returned: None,
@@ -226,9 +230,12 @@ impl Play {
 
     fn desk_of(&self, work: &Work) -> Option<Desk> {
         match work {
-            Work::Start | Work::Place | Work::Judge(_) | Work::Tell | Work::Mend(_) => {
-                Some(Desk::Story)
-            }
+            Work::Start
+            | Work::Place
+            | Work::Scene
+            | Work::Judge(_)
+            | Work::Tell
+            | Work::Mend(_) => Some(Desk::Story),
             Work::Talk => self.talks.first().copied().map(Desk::Chat),
             Work::Keep => {
                 let chat = self.keep.as_ref().and_then(|keep| keep.chat);
@@ -557,13 +564,15 @@ impl Play {
     }
 
     fn keep_unplaced(&mut self) -> bool {
+        let is_scene = self.now == Some(Work::Scene);
         let is_placing = self.now == Some(Work::Place);
-        if is_placing {
+        if is_placing || is_scene {
             self.now = None;
-            let round = self.round.iter_mut();
-            round.for_each(|round| round.place = Some(String::new()));
         }
-        is_placing
+        if let Some(round) = self.round.as_mut().filter(|_| is_placing) {
+            round.place = Some(String::new());
+        }
+        is_placing || is_scene
     }
 
     pub fn fail(&mut self, number: u32, is_declined: bool) {

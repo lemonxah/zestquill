@@ -1,8 +1,9 @@
 use super::moves::BODY;
+use super::paragraphs::name_again;
 use super::said;
 use super::stale::Hit;
 use quill_book::book::{Book, By};
-use quill_book::words::{count, lines, plain, sentences, told};
+use quill_book::words::{count, lines, plain, root, sentences, told};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -14,7 +15,10 @@ const LEAST: usize = 4;
 const SHORTEST: usize = 3;
 const NEAR: usize = 3;
 const TAG: usize = 9;
-const TAGS: [&str; 9] = [
+const BARE: usize = 2;
+const TAGS: [&str; 11] = [
+    "jaw",
+    "knuckles",
     "voice",
     "eyes",
     "gaze",
@@ -25,8 +29,35 @@ const TAGS: [&str; 9] = [
     "lips",
     "face",
 ];
-const TONES: [&str; 6] = ["voice", "tone", "expression", "brow", "brows", "gaze"];
+const TONES: [&str; 8] = [
+    "voice",
+    "tone",
+    "expression",
+    "brow",
+    "brows",
+    "gaze",
+    "jaw",
+    "knuckles",
+];
+const SCENERY: usize = 3;
+const PERSONS: [&str; 7] = ["she", "he", "they", "her", "his", "their", "i"];
 const CLOSE: usize = 2;
+const WAYS: [&str; 10] = [
+    "back", "to", "at", "away", "on", "up", "down", "towards", "toward", "over",
+];
+const GESTURE: usize = 18;
+const LIMBS: [(&str, &[&str]); 5] = [
+    (
+        "hand",
+        &[
+            "hand", "hands", "fingers", "grip", "fist", "fists", "palm", "arm", "knuckles",
+        ],
+    ),
+    ("shoulder", &["shoulder", "shoulders"]),
+    ("eyes", &["eyes", "gaze", "eye", "glance"]),
+    ("brow", &["brow", "brows", "forehead"]),
+    ("heart", &["heart", "pulse", "heartbeat", "breath", "chest"]),
+];
 const FAR: usize = 12;
 const PARTS: [(usize, usize); 2] = [(8, 1), (5, 3)];
 const MOST_AGAIN: usize = 6;
@@ -113,11 +144,20 @@ fn tags(sentence: &str) -> Vec<(Range<usize>, String)> {
         let [whose, what, ..] = &words[..] else {
             return None;
         };
+        let rest = &sentence[pair[1]..];
+        let next = plain(rest);
+        let goes_on =
+            matches!(&next[..], [then, way, ..] if then == "then" && WAYS.contains(&way.as_str()));
         let is_tag = part.starts_with(',')
             && ["his", "her", "their"].contains(&whose.as_str())
             && TAGS.contains(&what.as_str())
-            && words.len() <= TAG;
-        is_tag.then(|| (pair[0]..pair[1], what.clone()))
+            && words.len() <= TAG
+            && !goes_on;
+        let lead = sentence[..pair[0]].rsplit(['.', '!', '?']).next();
+        let is_bare = lead.is_some_and(|lead| count(lead) <= BARE && !lead.contains(MARKS));
+        let is_inside = is_bare && rest.starts_with(',');
+        let end = pair[1] + usize::from(is_inside);
+        is_tag.then(|| (pair[0]..end, what.clone()))
     });
     found.collect()
 }
@@ -147,6 +187,101 @@ pub fn even(book: &Book, lines: &mut [Vec<String>]) {
         let own: Vec<String> = tones(one).collect();
         *one = untagged(one, &known);
         known.extend(own);
+    }
+}
+
+fn limb(word: &str) -> Option<&'static str> {
+    LIMBS
+        .iter()
+        .find(|(_, all)| all.contains(&word))
+        .map(|(name, _)| *name)
+}
+
+fn gesture(sentence: &str) -> Option<String> {
+    let telling = told(sentence);
+    let words = plain(&telling);
+    let [whose, what, ..] = &words[..] else {
+        return None;
+    };
+    let is_whose = ["his", "her", "their"].contains(&whose.as_str()) || whose.ends_with("'s");
+    let first = limb(what).filter(|_| is_whose && words.len() <= GESTURE)?;
+    if telling.contains('"') {
+        return None;
+    }
+    let mut limbs: Vec<&str> = words.iter().filter_map(|word| limb(word)).collect();
+    limbs.sort_unstable();
+    limbs.dedup();
+    if limbs.len() > 1 {
+        return Some(limbs.join(" "));
+    }
+    let next = words[2..].iter().find(|word| !word.ends_with("ly"))?;
+    Some(format!("{first} {}", root(next)))
+}
+
+pub fn still(book: &Book, lines: &mut [Vec<String>]) {
+    let hers = book.pieces.iter().rev().filter(|own| own.by == By::Mate);
+    let near = hers.take(NEAR).flat_map(|own| sentences(&own.text));
+    let mut known: HashSet<String> = near.filter_map(|one| gesture(&one)).collect();
+    for line in lines {
+        let mut at = 0;
+        while at < line.len() {
+            let Some(own) = gesture(&line[at]) else {
+                at += 1;
+                continue;
+            };
+            let is_lead = at == 0 && line.get(1).is_none_or(|next| is_spoken(next));
+            if known.insert(own) || is_lead {
+                at += 1;
+            } else {
+                let old = line.remove(at);
+                if at == 0 {
+                    name_again(book, &old, line);
+                }
+            }
+        }
+    }
+}
+
+fn scenery(book: &Book, sentence: &str) -> Option<HashSet<String>> {
+    let is_named = |word: &String| {
+        let bare = word.strip_suffix("'s").unwrap_or(word).to_owned();
+        let bare = std::slice::from_ref(&bare);
+        book.stage.cast.iter().any(|card| card.is_named(bare))
+    };
+    if sentence.contains(MARKS) {
+        return None;
+    }
+    let words = plain(sentence);
+    let first = words.first()?;
+    if PERSONS.contains(&first.as_str()) || is_named(first) {
+        return None;
+    }
+    let full = words.iter().filter(|word| is_full(word) && !is_named(word));
+    let full: HashSet<String> = full.map(|word| root(word).to_owned()).collect();
+    (full.len() >= SCENERY).then_some(full)
+}
+
+pub fn without_old_scenery(book: &Book, lines: &mut [Vec<String>]) {
+    let hers = book.pieces.iter().rev().filter(|own| own.by == By::Mate);
+    let near = hers.take(NEAR).flat_map(|own| sentences(&own.text));
+    let mut known: Vec<HashSet<String>> = near.filter_map(|one| scenery(book, &one)).collect();
+    let mut is_start = true;
+    for line in lines {
+        line.retain(|sentence| {
+            let is_first = std::mem::take(&mut is_start);
+            let Some(own) = scenery(book, sentence) else {
+                return true;
+            };
+            let is_old = known.iter().any(|known| {
+                let same = known.intersection(&own).count();
+                let least = if own.len() < SCENERY * 2 { 4 } else { 3 };
+                same >= SCENERY && same * 6 >= own.len() * least
+            });
+            if !is_old || is_first {
+                known.push(own);
+            }
+            !is_old || is_first
+        });
     }
 }
 
@@ -299,6 +434,57 @@ mod tests {
     use super::*;
     use quill_book::samples::book;
     use quill_book::words::{joined, lines};
+
+    #[test]
+    fn a_gesture_is_not_told_in_every_answer() {
+        let mut book = book();
+        let before = "Tobin's hand tightened on Mara's shoulder. Mara's eyes widened at the words.";
+        book.add(By::Mate, before, Vec::new());
+        let text = "Tobin nods. His grip on her shoulder tightened, a silent reassurance. \"We go.\"\n\nTobin's fingers pressed into Mara's shoulder. \"We go now.\"\n\nMara's eyes flicked to the door. Her hand closes around the key.";
+        let mut lines = lines(text);
+        still(&book, &mut lines);
+        assert_eq!(
+            joined(&lines),
+            "Tobin nods. \"We go.\"\n\nTobin's fingers pressed into Mara's shoulder. \"We go now.\"\n\nMara's eyes flicked to the door. Her hand closes around the key."
+        );
+    }
+
+    #[test]
+    fn the_same_scenery_is_not_told_twice() {
+        let mut book = book();
+        let before =
+            "Mara nods. Water seeps through the cracks in the floor and runs to the hearth.";
+        book.add(By::Mate, before, Vec::new());
+        let text = "Water seeps through the cracks in the floor.\n\nMara sits down. Outside, water seeps in through the cracks of the floor. The wind takes two tiles from the roof.\n\nA gust of wind takes another tile from the roof. Mara seeps water through the cracks. \"Water seeps through the cracks in the floor.\" The candle dies.";
+        let mut lines = lines(text);
+        without_old_scenery(&book, &mut lines);
+        assert_eq!(
+            joined(&lines),
+            "Water seeps through the cracks in the floor.\n\nMara sits down. The wind takes two tiles from the roof.\n\nMara seeps water through the cracks. \"Water seeps through the cracks in the floor.\" The candle dies."
+        );
+    }
+
+    #[test]
+    fn an_aside_goes_with_both_of_its_commas() {
+        let known: HashSet<String> = ["expression", "voice", "gaze"].map(str::to_owned).into();
+        for (text, wanted) in [
+            ("Jem, her expression serious, nodded.", "Jem nodded."),
+            (
+                "\"No,\" she said, her voice low, and left.",
+                "\"No,\" she said, and left.",
+            ),
+            (
+                "Mara nods at him, her expression grave, then leaves.",
+                "Mara nods at him, then leaves.",
+            ),
+            (
+                "Mara stops, her gaze on the door, then back on Jem.",
+                "Mara stops, her gaze on the door, then back on Jem.",
+            ),
+        ] {
+            assert_eq!(untagged(text, &known), wanted);
+        }
+    }
 
     #[test]
     fn words_that_come_again_and_again_are_found() {
