@@ -33,7 +33,7 @@ const MOST_KEPT: usize = 8;
 const MOST_USED: usize = 120;
 const MOST_WISHES: usize = 6;
 const MOST_USES: usize = 8;
-const MOST_TAKES: usize = 20;
+const MOST_TAKES: usize = 200;
 const LINE: usize = 240;
 const MOST_SECTIONS: usize = 400;
 const KEY: usize = 40;
@@ -554,11 +554,14 @@ mod tests {
         };
         piece.change("New.".into());
         assert_eq!(piece.takes, ["Old."]);
-        for count in 0..40 {
+        for count in 0..250 {
             piece.pick(0);
             piece.add_take(&format!("{count}"));
         }
-        assert_eq!((piece.takes.len(), piece.text.as_str()), (MOST_TAKES, "39"));
+        assert_eq!(
+            (piece.takes.len(), piece.text.as_str()),
+            (MOST_TAKES, "249")
+        );
     }
 
     #[test]

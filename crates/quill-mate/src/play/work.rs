@@ -6,7 +6,7 @@ use crate::guard::Bar;
 use crate::pick::Turn;
 use crate::seeds::{DAYS, SPEECHES};
 use crate::style::{LONGER, Style};
-use crate::{checks, known, opening, outside, pick, prompts, recall, sparks, stay};
+use crate::{checks, dead, known, opening, outside, pick, prompts, recall, sparks, stay};
 use quill_book::book::{Book, By, Card, Chapter, Owner, Piece, prose};
 use quill_book::chats::Desk;
 use quill_book::genre::EROTICA;
@@ -289,6 +289,26 @@ impl Play {
         self.unnamed_chat()
     }
 
+    fn who_speaks(&mut self) -> Vec<String> {
+        let found = if self.is_outside() {
+            let here = self.book.stage.here();
+            let here = here.filter(|card| card.owner != Owner::Writer);
+            here.map(|card| card.name.clone()).collect()
+        } else {
+            pick::speakers(&self.book, &mut self.chance)
+        };
+        let dead = dead::dead(&self.book);
+        let (gone, left): (Vec<String>, Vec<String>) =
+            found.into_iter().partition(|name| dead.contains(name));
+        if !left.is_empty() || gone.is_empty() {
+            return left;
+        }
+        let here = self.book.stage.here();
+        let here = here.filter(|card| card.owner != Owner::Writer && !dead.contains(&card.name));
+        let first = here.min_by_key(|card| (card.owner != Owner::Mate, card.last));
+        first.map_or(gone, |card| vec![card.name.clone()])
+    }
+
     fn prepare(&mut self) {
         let wishes = self.round.as_ref().map(|round| round.turn.wishes.clone());
         let wishes = wishes.unwrap_or_default().into_iter();
@@ -306,13 +326,7 @@ impl Play {
         let answers: Option<Vec<String>> =
             answers.map(|names| names.into_iter().filter(is_hers).collect());
         let is_outside = self.is_outside();
-        let speakers = if is_outside && answers.is_none() {
-            let here = self.book.stage.here();
-            let here = here.filter(|card| card.owner != Owner::Writer);
-            here.map(|card| card.name.clone()).collect()
-        } else {
-            answers.unwrap_or_else(|| pick::speakers(&self.book, &mut self.chance))
-        };
+        let speakers = answers.unwrap_or_else(|| self.who_speaks());
         let lent = orders.into_iter().filter_map(|order| match order {
             Order::Lend(name) => Some(name),
             _ => None,

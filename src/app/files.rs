@@ -16,6 +16,7 @@ pub enum Ask {
     Open,
     Home,
     Pack(PathBuf),
+    Copy,
     Export(String),
     Cover,
 }
@@ -32,6 +33,10 @@ pub fn pick(ask: Ask, start: PathBuf) -> Task<Message> {
             }
             Ask::Home => {
                 let dialog = dialog.set_title("Folder for new books");
+                dialog.pick_folder().await
+            }
+            Ask::Copy => {
+                let dialog = dialog.set_title("Folder for a copy of the book");
                 dialog.pick_folder().await
             }
             Ask::Pack(folder) => {
@@ -161,6 +166,9 @@ impl App {
         {
             return Ok(());
         }
+        if !self.is_saved_first() {
+            return Ok(());
+        }
         let opened = Store::open(&whole)?;
         let project = self.enter(opened.store, opened.book);
         project.damages = opened.damages;
@@ -195,6 +203,9 @@ impl App {
         let Some(Popup::New(new)) = self.popup.clone() else {
             return Task::none();
         };
+        if !self.is_saved_first() {
+            return Task::none();
+        }
         let title = new.title.trim();
         let title = if title.is_empty() { "New book" } else { title };
         let folder = folder_for(&self.home(), title);
@@ -326,9 +337,30 @@ impl App {
             }
             Command::Trash(folder) => self.trash(&folder),
             Command::ChooseHome => return pick(Ask::Home, self.home()),
+            Command::SaveCopy => return pick(Ask::Copy, self.dirs.documents.clone()),
             _ => {}
         }
         Task::none()
+    }
+
+    fn save_copy(&mut self, home: &Path) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        let folder = folder_for(home, &project.book.title);
+        match Store::create(&folder, &project.book) {
+            Ok(_) => self.tell(format!("A copy is in {}", folder.display()), None),
+            Err(error) => self.tell(error.to_string(), None),
+        }
+    }
+
+    fn is_saved_first(&mut self) -> bool {
+        let saved = self.project.as_mut().map_or(Ok(()), Project::save_last);
+        if let Err(error) = &saved {
+            let text = format!("This book stays open because it could not be saved: {error}");
+            self.tell(text, None);
+        }
+        saved.is_ok()
     }
 
     fn trash(&mut self, folder: &Path) {
@@ -368,6 +400,7 @@ impl App {
                 Ok(count) => self.tell(format!("{count} files were packed."), None),
                 Err(error) => self.tell(error.to_string(), None),
             },
+            Ask::Copy => self.save_copy(&path),
             Ask::Export(_) => self.start_export(path),
             Ask::Cover => self.take_cover(&path),
         }

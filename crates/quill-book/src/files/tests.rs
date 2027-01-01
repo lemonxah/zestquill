@@ -344,7 +344,9 @@ fn an_emptied_or_missing_chapter_comes_back_from_its_copy() {
 fn an_old_version_is_brought_back_and_the_new_one_kept() {
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("a");
-    let book = full();
+    let mut book = full();
+    let first = book.new_pad(None, 5).unwrap();
+    book.pad_mut(first).unwrap().text = "Before the flood.".into();
     let mut store = Store::create(&folder, &book).unwrap();
     store.version(&book, "Before a deletion").unwrap();
     let mut new = book.clone();
@@ -359,6 +361,20 @@ fn an_old_version_is_brought_back_and_the_new_one_kept() {
     let back = store.restore(&new, old).unwrap();
     assert_same(&back, &book);
     assert_eq!(store.versions().len(), 3);
+    new.title = "Another name".into();
+    new.spelling.add("Brannoch");
+    new.pads[0].text = "Written after that.".into();
+    let pad = new.new_pad(None, 9).unwrap();
+    let chat = new.chats[0].id;
+    let asked = new.say(chat, By::Writer, "Who has the key?").unwrap();
+    let back = store.restore(&new, old).unwrap();
+    assert_eq!(chapter(&back, 0), chapter(&book, 0));
+    assert_eq!((&back.pads, &back.chats), (&new.pads, &new.chats));
+    assert_eq!((&back.title, &back.spelling), (&new.title, &new.spelling));
+    assert!(back.pad(pad).is_some() && back.next >= asked);
+    new.pads.clear();
+    let back = store.restore(&new, old).unwrap();
+    assert_eq!(back.pads, book.pads);
     std::fs::write(folder.join("versions/2020-01-01.zip"), "no zip").unwrap();
     let bad = store
         .versions()
@@ -802,4 +818,42 @@ fn what_a_later_version_wrote_stays() {
     assert_eq!(text(&folder, "play/turns.json"), "later");
     assert_eq!(text(&folder, "more.json"), "later");
     assert!(text(&folder, "characters/mary.md").contains("later 6"));
+}
+
+#[test]
+fn an_old_plan_of_a_save_that_failed_never_comes_back_over_newer_text() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("a");
+    let mut book = Book::new("a");
+    let id = book.new_chapter("One");
+    book.rewrite(id, "First text.");
+    let mut store = Store::create(&folder, &book).unwrap();
+    let old = super::lay::render(&book, "a.quill");
+    super::plan::put(&folder, &old).unwrap();
+    book.rewrite(id, "Newer text.");
+    store.save(&book).unwrap();
+    assert!(!folder.join("cache/saving.zip").exists());
+    drop(store);
+    assert_eq!(Store::open(&folder).unwrap().book.text(id), "Newer text.");
+}
+
+#[test]
+fn a_text_that_was_also_changed_outside_is_put_aside_at_the_end() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("a");
+    let mut book = Book::new("a");
+    let id = book.new_chapter("One");
+    book.rewrite(id, "First text.");
+    let mut store = Store::create(&folder, &book).unwrap();
+    let path = folder.join("chapters/01-one.md");
+    let theirs = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, theirs.replace("First", "Their")).unwrap();
+    book.rewrite(id, "My text.");
+    assert_eq!(store.save(&book).unwrap().outside.len(), 1);
+    store.save_last(&book).unwrap();
+    drop(store);
+    assert_eq!(Store::open(&folder).unwrap().book.text(id), "Their text.");
+    let aside = std::fs::read_dir(folder.join("versions/aside")).unwrap();
+    let texts = aside.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+    assert!(texts.into_iter().any(|text| text.contains("My text.")));
 }

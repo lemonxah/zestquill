@@ -1,3 +1,4 @@
+use crate::dead;
 use crate::known::{brief, ended, lasting, named, place, place_note};
 use crate::prompts::{LIMITS, MILD, OPEN, head};
 use crate::recall::{self, Shared};
@@ -451,6 +452,9 @@ pub fn told_for(
     text.push_str(&law);
     text.push_str(&storyline(book, sight));
     text.push_str(&cast(book, talk));
+    if let Some(dead) = dead::told(book) {
+        text.push_str(&format!("{dead}\n"));
+    }
     let chapters = told(book);
     if !chapters.is_empty() {
         text.push_str(&format!("What happens in the chapters:\n{chapters}"));

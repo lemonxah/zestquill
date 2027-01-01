@@ -211,7 +211,7 @@ impl Store {
 
     pub fn save(&mut self, book: &Book) -> Result<Saved, Trouble> {
         let files = render(book, &self.name);
-        let is_wide = self.is_wide(&files);
+        let is_wide = self.is_wide(&files) || plan::is_open(&self.folder);
         if is_wide {
             plan::put(&self.folder, &files)?;
         }
@@ -255,9 +255,23 @@ impl Store {
         Ok(saved)
     }
 
-    pub fn close(&mut self, book: &Book) -> Result<Saved, Trouble> {
+    pub fn save_last(&mut self, book: &Book) -> Result<(), Trouble> {
+        self.save(book)?;
+        let files = render(book, &self.name);
+        for path in std::mem::take(&mut self.asked) {
+            let ours = files.get(&path);
+            let is_other =
+                |ours: &&Vec<u8>| disk::read(&self.folder.join(&path)).ok() != Some(ours.to_vec());
+            if let Some(ours) = ours.filter(is_other) {
+                self.put_aside(&path, ours)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn close(&mut self, book: &Book) -> Result<(), Trouble> {
         self.kept = None;
-        self.save(book)
+        self.save_last(book)
     }
 
     pub fn look(&mut self) -> Vec<Outside> {
@@ -343,6 +357,6 @@ impl Store {
             return Err(Trouble::Zip(built.damages[0].what.clone()));
         }
         self.version(book, "before going back")?;
-        Ok(built.book)
+        Ok(book.with_older(&built.book))
     }
 }

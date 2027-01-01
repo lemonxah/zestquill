@@ -3,8 +3,11 @@ use quill_book::files::{Outside, Store, Version};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
+const ENDED: &str = "The part of the program that saves has ended.";
+
 pub enum Order {
     Save(Box<Book>, u64),
+    SaveLast(Box<Book>, Sender<Result<(), String>>),
     Look,
     Version(Box<Book>, String),
     Versions,
@@ -58,6 +61,10 @@ impl<F: Fn(News)> Desk<F> {
     fn follow(&mut self, order: Order) {
         match order {
             Order::Save(book, number) => self.save(&book, number),
+            Order::SaveLast(book, answer) => {
+                let saved = self.store.save_last(&book);
+                let _ = answer.send(saved.map_err(|error| error.to_string()));
+            }
             Order::Look => {
                 let outside = self.store.look();
                 if !outside.is_empty() {
@@ -118,6 +125,12 @@ impl Keeper {
 
     pub fn order(&self, order: Order) {
         let _ = self.orders.send(order);
+    }
+
+    pub fn save_last(&self, book: &Book) -> Result<(), String> {
+        let (answer, saved) = channel();
+        self.order(Order::SaveLast(Box::new(book.clone()), answer));
+        saved.recv().unwrap_or_else(|_| Err(ENDED.into()))
     }
 
     pub fn end(&mut self) {

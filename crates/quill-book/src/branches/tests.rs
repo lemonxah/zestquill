@@ -138,3 +138,30 @@ fn unknown_words_in_the_file_stay_and_a_damaged_file_is_kept_aside() {
     let drawing = Drawing::of(&opened.book, Order::Happened);
     assert!(drawing.bends.is_empty() && drawing.marks.len() == 2);
 }
+
+#[test]
+fn what_was_linked_by_hand_stays_when_its_turn_is_read_again() {
+    let (mut book, [main, one, two], [event, other]) = book();
+    for note in &mut book.notes {
+        note.from = Some(5);
+    }
+    let gone = BTreeSet::from([5]);
+    let ids = |book: &Book| book.notes.iter().map(|own| own.id).collect::<Vec<_>>();
+    let mut plain = book.clone();
+    plain.touch_lines(event, &[main]);
+    plain.forget(&gone);
+    assert!(plain.notes.is_empty());
+    let mut linked = book.clone();
+    linked.touch_line(event, one, true);
+    linked.forget(&gone);
+    assert_eq!(ids(&linked), [one, event]);
+    assert_eq!(linked.touched(event), [one]);
+    let mut forked = book.clone();
+    forked.leave_at(two, other, Some(main));
+    forked.forget(&gone);
+    assert_eq!(ids(&forked), [main, two, other]);
+    let point = book.add_point(None, "The bell rings.").unwrap();
+    book.point_mut(point).unwrap().lines.push(one);
+    book.forget(&gone);
+    assert_eq!(ids(&book), [one]);
+}

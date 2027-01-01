@@ -223,17 +223,6 @@ impl Book {
         self.pads.sort_by_key(|pad| pad.id);
         self.find_pads();
     }
-
-    pub fn keep_pads_of(&mut self, old: &Self) {
-        let mut pads = old.pads.clone();
-        let is_lost = |pad: &&Pad| old.pad(pad.id).is_none();
-        pads.extend(self.pads.iter().filter(is_lost).cloned());
-        pads.sort_by_key(|pad| pad.id);
-        self.next = self.next.max(old.next);
-        self.pads = pads;
-        self.play.clone_from(&old.play);
-        self.find_pads();
-    }
 }
 
 #[cfg(test)]
@@ -340,8 +329,7 @@ mod tests {
         let old = book.clone();
         book.drop_pad(gone);
         book.pad_mut(pad).unwrap().text = "New.".into();
-        let mut back = old;
-        back.keep_pads_of(&book);
+        let back = book.with_older(&old);
         let texts: Vec<&str> = back.pads.iter().map(|pad| pad.text.as_str()).collect();
         assert_eq!(texts, ["New.", ""]);
     }

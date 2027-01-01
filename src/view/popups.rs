@@ -98,6 +98,7 @@ impl App {
             Popup::Entries => (self.entries_sheet(), None),
             Popup::Both(both) => (self.both_sheet(both), None),
             Popup::Versions(versions) => (self.versions_sheet(versions.as_deref()), None),
+            Popup::Unsaved(error) => (self.unsaved_sheet(error), None),
             Popup::Trash(folder, title) => (
                 self.trash_sheet(title, Command::Trash(folder.clone())),
                 None,
@@ -401,6 +402,33 @@ impl App {
             container(rows).height(340),
         ];
         sheet(style, 520.0, parts)
+    }
+
+    fn unsaved_sheet<'a>(&'a self, error: &'a str) -> Element<'a> {
+        let style = self.style;
+        let text = "What was changed since it was saved last is lost if the program is closed \
+                    now. A copy of the book without its pictures can be saved in another folder, \
+                    for example on another disk.";
+        let copy = do_it(Command::SaveCopy);
+        let buttons = row![
+            text_button(
+                style,
+                "Close without saving",
+                Look::Danger,
+                Some(Message::Leave)
+            ),
+            space().width(Fill),
+            text_button(style, "Keep it open", Look::Outlined, Some(Message::Close)),
+            text_button(style, "Save a copy", Look::Outlined, copy),
+            text_button(style, "Try again", Look::Primary, Some(Message::Quit)),
+        ];
+        let parts = column![
+            title(style, "The book could not be saved"),
+            wrapped(style, error).color(style.danger),
+            wrapped(style, text),
+            buttons.spacing(8),
+        ];
+        sheet(style, 620.0, parts)
     }
 
     fn trash_sheet<'a>(&'a self, name: &'a str, trash: Command) -> Element<'a> {

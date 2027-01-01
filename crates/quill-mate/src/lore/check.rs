@@ -1,3 +1,4 @@
+use super::names::bare;
 use quill_book::Pronoun;
 use quill_book::genre::GUIDES;
 use quill_book::words::{has_words, plain, root};
@@ -301,15 +302,19 @@ pub fn age(value: &str, sentence: &str) -> Option<u16> {
 }
 
 pub fn pronoun(sentences: &[String], name: &str) -> Option<(Pronoun, usize)> {
+    let title = bare(name);
     let count = |known: &[&str]| {
-        let has = |words: &Vec<String>| words.iter().any(|word| known.contains(&word.as_str()));
+        let has = |words: &Vec<String>| {
+            let own = words.iter().position(|word| title.contains(word));
+            let first = words.iter().position(|word| known.contains(&word.as_str()));
+            first.is_some_and(|first| own.is_none_or(|own| own < first))
+        };
         let words = sentences.iter().map(|sentence| plain(sentence));
         let places = words.enumerate().filter(|(_, words)| has(words));
         places.map(|(place, _)| place).collect::<Vec<_>>()
     };
     let (she, he, they) = (count(&SHE), count(&HE), count(&THEY));
     let is_clear = |own: &[usize], other: &[usize]| own.len() > other.len() * 2;
-    let title = plain(name);
     let has = |titles: &[&str]| title.iter().any(|word| titles.contains(&word.as_str()));
     if is_clear(&she, &he) {
         Some((Pronoun::She, she[0]))
@@ -407,6 +412,12 @@ mod tests {
             Some((Pronoun::She, 0))
         );
         assert_eq!(of(&["A boat."], "Pim"), None);
+        let guest = "He gets help: Mina Drew, eleven, who thinks that he is wrong.";
+        assert_eq!(of(&[guest], "Mina Drew"), None);
+        assert_eq!(
+            of(&[guest, "She has two plaits."], "Mina Drew"),
+            Some((Pronoun::She, 1))
+        );
     }
 
     #[test]

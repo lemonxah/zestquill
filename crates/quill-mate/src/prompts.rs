@@ -1,5 +1,6 @@
 use super::ask::{Form, Side};
 use super::checks::Fault;
+use super::dead;
 use super::known;
 use super::pacing;
 use super::pick::Turn;
@@ -31,6 +32,8 @@ pub const MOODS: [&str; 7] = [
 ];
 
 const DONE: &str = "What has happened stays so: what is off is off, what is open is open, and nobody does it a second time.";
+const GONE: &str =
+    "Who is dead stays dead and does nothing any more, unless the author asks for it.";
 const NOW: &str = "how it is at the very end of the piece, one entry for each person who is there: \"NAME = where and how they sit, stand or lie, what they hold, wounds\"";
 const CLOTHES: &str = "the clothes of each person who is there, at the very end of the piece: \"NAME = what they wear; what is open; what is off and where it lies\". Begin with what was so before the piece and change only what the piece changes. Leave out what is not known";
 const SOFTLY: &str = "Sex is told softly: what people feel and say, looks, breath and touches. What the bodies do is hinted at and not named.";
@@ -531,6 +534,9 @@ pub fn stage(
             "How it is now, before your piece: {}. {DONE}",
             stands.join("; ")
         ));
+    }
+    if let Some(dead) = dead::told(book) {
+        lines.push(format!("{dead} {GONE}"));
     }
     for name in &turn.lent {
         lines.push(format!(

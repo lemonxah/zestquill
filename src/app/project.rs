@@ -301,11 +301,21 @@ impl Project {
         self.changed = Some(Instant::now());
     }
 
-    pub fn close(&mut self) {
+    pub fn save_last(&mut self) -> Result<(), String> {
         self.leave();
-        if !self.is_saved() || self.changed.is_some() {
-            self.save();
+        if self.is_saved() && self.changed.is_none() && self.outside.is_empty() {
+            return Ok(());
         }
+        let saved = self.keeper.save_last(&self.book);
+        match &saved {
+            Ok(()) => (self.changed, self.trouble, self.saved) = (None, None, self.number),
+            Err(error) => self.failed(error.clone()),
+        }
+        saved
+    }
+
+    pub fn close(&mut self) {
+        let _ = self.save_last();
         self.keeper.end();
     }
 
@@ -344,7 +354,7 @@ impl Project {
     }
 
     pub fn replace_book(&mut self, book: Book) {
-        self.steps.note_whole(&self.book);
+        self.steps.note_whole(&self.book, &book);
         self.is_waiting = false;
         self.book = book;
         self.shown_again();
@@ -463,8 +473,9 @@ impl Project {
         self.take_name();
         let (old, new) = (self.first_name.clone(), self.name.clone());
         if matches!(self.chosen, Chosen::Note(_)) && old != new {
-            if !old.is_empty() && !new.is_empty() {
-                self.change_all(|book| book.change_links(&old, &new));
+            let mut book = self.book.clone();
+            if !old.is_empty() && !new.is_empty() && book.change_links(&old, &new) {
+                self.change_all(|own| *own = book);
             }
             self.first_name = new;
         }
@@ -594,6 +605,10 @@ impl Project {
     pub fn set(&mut self, change: impl FnOnce(&mut Book)) {
         change(&mut self.book);
         self.touch();
+    }
+
+    pub fn depth(&self) -> usize {
+        self.steps.depth()
     }
 
     pub fn has_back(&self) -> bool {

@@ -68,6 +68,7 @@ pub enum Popup {
     About,
     Versions(Option<Vec<quill_book::files::Version>>),
     Trash(PathBuf, String),
+    Unsaved(String),
     Way,
     Ages,
     Avoid,

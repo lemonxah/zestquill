@@ -1,6 +1,7 @@
 mod asides;
 mod ask;
 mod checks;
+mod dead;
 mod fellow;
 mod gather;
 mod guard;

@@ -454,7 +454,8 @@ impl Gathered {
         let own = own.into_iter().filter(|spot| !self.is_shared(found, *spot));
         let mut spots: Vec<Spot> = own.collect();
         if spots.is_empty() {
-            spots.extend(found.first());
+            let is_alone = |spot: &Spot| names::persons_in(&said(*spot), &self.found).len() < 2;
+            spots.extend(found.first().filter(is_alone));
         }
         let texts: Vec<String> = spots.iter().map(|spot| said(*spot)).collect();
         let (pronoun, place) = check::pronoun(&texts, &found.name)?;

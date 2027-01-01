@@ -16,7 +16,7 @@ fn own(text: &str) -> Vec<&str> {
     parts.filter(|own| !own.is_empty()).collect()
 }
 
-fn alike(one: &[&str], two: &[&str]) -> Vec<(usize, usize)> {
+pub(crate) fn alike(one: &[&str], two: &[&str]) -> Vec<(usize, usize)> {
     let start = one.iter().zip(two).take_while(|(one, two)| one == two);
     let start = start.count();
     let (left, right) = (&one[start..], &two[start..]);

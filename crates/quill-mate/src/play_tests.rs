@@ -1419,3 +1419,35 @@ fn an_errand_waits_for_the_questions_of_the_writer() {
     assert_eq!(play.take_brought(), Some(None));
     assert_eq!(play.trouble, None);
 }
+
+#[test]
+fn the_dead_are_named_and_not_chosen_to_speak() {
+    for is_hosted in [true, false] {
+        let mut play = play(is_hosted);
+        let own = play.book.stage.own().unwrap().name.clone();
+        play.write("Jem opens the door.");
+        let telling = play.ask().unwrap();
+        assert!(!telling.words.contains("Dead: "));
+        play.answer(telling.number, GOOSE);
+        let reading = play.ask().unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&read()).unwrap();
+        value["happened"] = json!("Jem finds Tobin dead behind the door.");
+        play.book.stage.add(Card::new("Tobin", Owner::Shared));
+        play.answer(reading.number, &value.to_string());
+        let tobin = play.book.stage.card_mut("Tobin").unwrap();
+        (tobin.is_here, tobin.last) = (true, 0);
+        for _ in 0..12 {
+            play.write("Jem looks at Tobin and waits.");
+            let telling = play.ask().unwrap();
+            assert!(
+                telling
+                    .words
+                    .contains("Dead: Tobin. Who is dead stays dead")
+            );
+            let turn = &play.round.as_ref().unwrap().turn;
+            assert!(!turn.speakers.contains(&"Tobin".to_owned()));
+            assert!(turn.speakers.contains(&own));
+            play.stop();
+        }
+    }
+}

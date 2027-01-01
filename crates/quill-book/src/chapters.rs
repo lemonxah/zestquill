@@ -113,9 +113,17 @@ impl Book {
     pub fn range(&self, chapter: u32) -> Range<usize> {
         let is_own = |piece: &Arc<Piece>| piece.chapter == chapter;
         let from = self.pieces.iter().position(is_own);
-        let from = from.unwrap_or(self.pieces.len());
+        let from = from.unwrap_or_else(|| self.place_for(chapter));
         let own = self.pieces[from..].iter().take_while(|piece| is_own(piece));
         from..from + own.count()
+    }
+
+    fn place_for(&self, chapter: u32) -> usize {
+        let (now, own) = (self.order(self.now), self.order(chapter));
+        let key = |place: usize| (place <= now, place);
+        let later = |piece: &Arc<Piece>| key(self.order(piece.chapter)) > key(own);
+        let place = self.pieces.iter().position(later);
+        place.unwrap_or(self.pieces.len())
     }
 
     pub fn arrange(&mut self) {

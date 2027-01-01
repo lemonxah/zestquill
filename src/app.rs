@@ -96,6 +96,7 @@ pub enum Message {
     Next(bool),
     ListAt(f32, f32),
     Quit,
+    Leave,
     News(u64, News),
     Picked(files::Ask, Option<PathBuf>),
     ListWidth(f32),
@@ -294,6 +295,11 @@ impl App {
         self.keep_settings();
     }
 
+    fn leave(&mut self) -> Task<Message> {
+        self.end();
+        iced::exit()
+    }
+
     fn news(&mut self, news: News) -> Task<Message> {
         let Some(project) = &mut self.project else {
             return Task::none();
@@ -307,11 +313,7 @@ impl App {
                 self.partner.undone(project, &self.settings);
             }
             News::Restored(book) => {
-                let mut book = *book;
-                book.keep_pads_of(&project.book);
-                book.spelling.clone_from(&project.book.spelling);
-                book.cleared.clone_from(&project.book.cleared);
-                project.replace_book(book);
+                project.replace_book(*book);
                 self.partner.undone(project, &self.settings);
                 let text = "The old version is back. The newer one was kept in the list.";
                 self.tell(text, None);
@@ -506,9 +508,15 @@ impl App {
             Message::Enlarge => return self.enlarge(),
             Message::Focus(has_focus) => self.focused(has_focus),
             Message::Quit => {
-                self.end();
-                return iced::exit();
+                let saved = self.project.as_mut().map_or(Ok(()), Project::save_last);
+                if let Err(error) = saved {
+                    self.here = self.home;
+                    let popup = self.open_popup(Popup::Unsaved(error));
+                    return Task::batch([windows::raise(self.home), popup]);
+                }
+                return self.leave();
             }
+            Message::Leave => return self.leave(),
             Message::News(number, news) if number == self.count => return self.news(news),
             Message::News(..) => {}
             Message::Picked(ask, path) => return self.picked(ask, path),

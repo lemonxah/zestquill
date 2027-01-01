@@ -93,7 +93,7 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up.
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
 - The other side does not move your character and does not speak for it. If an answer does so, it is written again, and what is left of it is taken out. What comes after words that were put into the mouth of your character is taken out as well, and the answer goes on from there. Words of the card count as a name: with "A courier from the north", "the courier" is your character.
-- The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
+- The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again, up to 200 of them. The button with three dots writes several answers again.
 - The button with the notebook above the field opens a scratch pad at the place of the role play and takes along what stands in the field. "Send to the role play" sends it from there.
 - The line below the tabs names the place where the role play goes on: the end of a chapter, or before or after a paragraph. The list changes the chapter. The button with the bent arrow goes on at the cursor in the text: before the paragraph if the cursor is in front of its first letter, else after it. The button with the arrow down leads to the end of the book.
 - In the middle of a chapter, turns and answers are put in one after the other, and the text behind them stays as it is. The model is told what is known at this place. With "Lead up to this", which is on at first, it also gets the paragraph behind it, up to 120 words, so that the scene leads there.
@@ -156,6 +156,7 @@ The local model reads the new text after each turn. It reads text that you write
 - A fact belongs to the passage it comes from. If the passage is taken out, the fact goes too. Earlier in the book, the model is not told of it.
 - "Married" is only noted if the text says so.
 - An event is noted once, also if the story tells of it again. Of the open questions that the program notes, the newest five of a chapter stay open. Those that you write yourself stay until you close them.
+- A person of whom the notes say plainly that they are dead is named to the model as dead, and the program does not let them speak. If the author lets them speak again later in the book, they count as alive.
 - Notes can be wrong or miss something, since a small model makes them.
 
 ## Import lore
@@ -277,7 +278,7 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 
 - A change is written about one second after it, when the window loses the focus, and when it is closed.
 - A file is written under another name first and then put in the place of the old one. If several files change together, the whole state is written before them, and an interrupted save is finished when the book is opened again.
-- One version of every day is kept, and one before larger deletions, before replacing everywhere and before joining chapters. "Earlier versions of this book" in the list of books brings one back.
+- One version of every day is kept, and one before larger deletions, before replacing everywhere and before joining chapters. "Earlier versions of this book" in the list of books brings one back. Pads, side chats, own words of the dictionary and the text in the entry stay as they are then.
 - If another program has changed a file, zestquill asks which version is kept. The other one goes to `versions/aside/`.
 - "Pack into one file" in the menu of a book writes a zip file with everything that belongs to it.
 

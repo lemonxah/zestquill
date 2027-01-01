@@ -1,4 +1,5 @@
 use crate::book::{Book, By, Piece};
+use crate::compare::alike;
 use crate::words::count;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -7,6 +8,7 @@ use std::sync::Arc;
 const GAP: &str = "\n\n";
 const LONG: usize = 3600;
 const PART: usize = 1800;
+const RUN: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cut {
@@ -49,25 +51,129 @@ pub fn difference(old: &str, new: &str) -> Option<Cut> {
     })
 }
 
-fn cuts(old: &str, new: &str) -> Vec<Cut> {
-    let (mut from, mut start) = (0, 0);
-    let (mut before, mut after) = (old.split(GAP), new.split(GAP));
+struct Parts<'a> {
+    text: &'a str,
+    all: Vec<&'a str>,
+    starts: Vec<usize>,
+}
+
+impl<'a> Parts<'a> {
+    fn of(text: &'a str, all: Vec<&'a str>, gap: usize) -> Self {
+        let mut at = 0;
+        let starts = all.iter().map(|part| {
+            let start = at;
+            at += part.len() + gap;
+            start
+        });
+        let starts = starts.collect();
+        Self { text, all, starts }
+    }
+
+    fn paras(text: &'a str) -> Self {
+        Self::of(text, text.split(GAP).collect(), GAP.len())
+    }
+
+    fn words(text: &'a str) -> Self {
+        let is_same = |one: char, two: char| {
+            one.is_alphanumeric() && two.is_alphanumeric()
+                || one.is_whitespace() && two.is_whitespace()
+        };
+        let letters = text.char_indices().zip(text.chars().skip(1));
+        let ends = letters.filter(|((_, one), two)| !is_same(*one, *two));
+        let ends = ends.map(|((at, letter), _)| at + letter.len_utf8());
+        let mut from = 0;
+        let parts = ends.chain([text.len()]).map(|end| {
+            let part = &text[from..end];
+            from = end;
+            part
+        });
+        Self::of(text, parts.collect(), 0)
+    }
+
+    fn stretch(&self, parts: &Range<usize>, is_to_end: bool) -> Range<usize> {
+        if is_to_end {
+            let before = parts.start.checked_sub(1);
+            let from = before.map_or(0, |own| self.starts[own] + self.all[own].len());
+            return from..self.text.len();
+        }
+        self.starts[parts.start]..self.starts[parts.end]
+    }
+}
+
+fn moved(cut: &Cut, old: usize, new: usize) -> Cut {
+    Cut {
+        from: old + cut.from,
+        until: old + cut.until,
+        new: new + cut.new.start..new + cut.new.end,
+    }
+}
+
+fn long_runs(
+    pairs: Vec<(usize, usize)>,
+    ends: (usize, usize),
+    least: usize,
+) -> Vec<(usize, usize)> {
+    let is_next = |one: &(usize, usize), two: &(usize, usize)| (one.0 + 1, one.1 + 1) == *two;
+    let is_edge = |run: &[(usize, usize)]| {
+        let last = run.last().map(|last| (last.0 + 1, last.1 + 1));
+        run.first() == Some(&(0, 0)) || last == Some(ends)
+    };
+    let runs = pairs.chunk_by(is_next);
+    let runs = runs.filter(|run| run.len() >= least || is_edge(run));
+    runs.flatten().copied().collect()
+}
+
+fn gaps(old: &Parts, new: &Parts, least: usize) -> Vec<(Range<usize>, Range<usize>, bool)> {
+    let ends = (old.all.len(), new.all.len());
+    let (mut left, mut right) = (0, 0);
+    let mut gaps = Vec::new();
+    let pairs = long_runs(alike(&old.all, &new.all), ends, least);
+    for (one, two) in pairs.into_iter().chain([ends]) {
+        if left < one || right < two {
+            gaps.push((left..one, right..two, (one, two) == ends));
+        }
+        (left, right) = (one + 1, two + 1);
+    }
+    gaps
+}
+
+fn word_cuts(old: &str, new: &str, least: usize) -> Vec<Cut> {
+    let Some(cut) = difference(old, new) else {
+        return Vec::new();
+    };
+    let (from, start) = (cut.from, cut.new.start);
+    let old = Parts::words(&old[from..cut.until]);
+    let new = Parts::words(&new[cut.new]);
+    let gaps = gaps(&old, &new, least).into_iter();
+    let cuts = gaps.filter_map(|(one, two, is_to_end)| {
+        let (one, two) = (old.stretch(&one, is_to_end), new.stretch(&two, is_to_end));
+        let cut = difference(&old.text[one.clone()], &new.text[two.clone()])?;
+        Some(moved(&cut, from + one.start, start + two.start))
+    });
+    cuts.collect()
+}
+
+fn cuts(old: &str, new: &str) -> Vec<(Cut, bool)> {
+    let (old, new) = (Parts::paras(old), Parts::paras(new));
     let mut cuts = Vec::new();
-    loop {
-        match (before.next(), after.next()) {
-            (Some(one), Some(two)) => {
-                cuts.extend(difference(one, two).map(|cut| Cut {
-                    from: from + cut.from,
-                    until: from + cut.until,
-                    new: start + cut.new.start..start + cut.new.end,
+    for (one, two, is_to_end) in gaps(&old, &new, 1) {
+        if one.len() == two.len() {
+            for (one, two) in one.zip(two) {
+                let (from, start) = (old.starts[one], new.starts[two]);
+                let own = word_cuts(old.all[one], new.all[two], 1).into_iter();
+                cuts.extend(own.map(|cut| {
+                    let is_in_place = !is_blank(&old.all[one][cut.from..cut.until]);
+                    (moved(&cut, from, start), is_in_place)
                 }));
-                from += one.len() + GAP.len();
-                start += two.len() + GAP.len();
             }
-            (None, None) if cuts.len() > 1 => return cuts,
-            _ => return difference(old, new).into_iter().collect(),
+        } else {
+            let (one, two) = (old.stretch(&one, is_to_end), new.stretch(&two, is_to_end));
+            let own = word_cuts(&old.text[one.clone()], &new.text[two.clone()], RUN);
+            let own = own.into_iter();
+            cuts.extend(own.map(|cut| (moved(&cut, one.start, two.start), false)));
         }
     }
+    cuts
 }
 
 fn is_blank(text: &str) -> bool {
@@ -158,20 +264,20 @@ impl Book {
         }
         let mut old = self.text(chapter);
         let cuts = cuts(&old, new);
-        for cut in cuts.iter().rev() {
+        for (cut, is_in_place) in cuts.iter().rev() {
             let middle = &new[cut.new.clone()];
             let next = [&old[..cut.from], middle, &old[cut.until..]].concat();
             let cut = Cut {
                 new: cut.from..cut.from + middle.len(),
                 ..*cut
             };
-            self.rewrite_at(chapter, &old, &next, cut);
+            self.rewrite_at(chapter, &old, &next, cut, *is_in_place);
             old = next;
         }
         !cuts.is_empty()
     }
 
-    fn rewrite_at(&mut self, chapter: u32, old: &str, new: &str, cut: Cut) {
+    fn rewrite_at(&mut self, chapter: u32, old: &str, new: &str, cut: Cut, is_in_place: bool) {
         self.carry_remarks(chapter, cut.from, cut.until, cut.new.len());
         self.carry_pads(chapter, old, new, &cut);
         let seen = self.seen(chapter);
@@ -181,9 +287,10 @@ impl Book {
             place.unwrap_or(last)
         };
         let final_one = at(cut.until);
-        let first = at(cut.from);
+        let is_new = is_blank(&old[cut.from..cut.until]);
+        let first = at(cut.from + usize::from(!is_new));
         let gap = seen.get(first).map_or("", |own| &old[own.start..cut.from]);
-        let is_beside = !gap.is_empty() && is_blank(gap) && !gap.contains('\n');
+        let is_beside = is_new && !gap.is_empty() && is_blank(gap) && !gap.contains('\n');
         let first = first - usize::from(is_beside && first > 0);
         let has_tail = final_one >= last;
         let start = seen.get(first).map_or(0, |seen| seen.start);
@@ -192,8 +299,11 @@ impl Book {
         let (head, rest) = (&old[start..cut.from], &old[cut.until..end]);
         let middle = &new[cut.new];
         let whole = [head, middle, rest].concat();
+        let all = |origin: Origin| std::iter::once((0..whole.len(), origin)).collect();
         let shares = if seen.is_empty() && !is_blank(&whole) {
-            std::iter::once((0..whole.len(), Origin::New)).collect()
+            all(Origin::New)
+        } else if is_in_place && first == final_one && !is_blank(&whole) {
+            all(Origin::First)
         } else {
             shares(head, middle, rest, first == final_one)
         };
@@ -360,6 +470,28 @@ mod tests {
         let now: Vec<u32> = book.pieces.iter().map(|piece| piece.id).collect();
         assert_eq!(ids, now);
         assert_eq!(all(&book)[2].1, "*\"M3,\" sh3 says.*");
+    }
+
+    #[test]
+    fn pieces_between_changes_stay_when_paragraphs_come_and_go() {
+        let mut book = told();
+        book.add(By::Mate, "Mara nods.\n\nShe pours soup.", Vec::new());
+        book.add(By::Writer, "Jem eats.", Vec::new());
+        let ids = |book: &Book| -> Vec<(u32, By)> {
+            let pieces = book.pieces.iter();
+            pieces.map(|piece| (piece.id, piece.by)).collect()
+        };
+        let before = ids(&book);
+        let text = book.text(book.now);
+        let new = text.replace("Jem opens the door.\n\n", "") + "\n\nThe dog sleeps.";
+        let new = new.replace("She pours soup.", "It is hot.\n\nShe pours soup.");
+        assert!(book.rewrite(book.now, &new));
+        assert_eq!(book.text(book.now), new);
+        let after = ids(&book);
+        assert_eq!(&after[..4], &before[1..]);
+        assert_eq!((after.len(), after[4].1), (5, By::Writer));
+        let own = book.pieces.iter().find(|piece| piece.text.contains("hot"));
+        assert_eq!(own.unwrap().by, By::Mate);
     }
 
     #[test]

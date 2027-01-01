@@ -335,9 +335,12 @@ impl Book {
     pub fn forget(&mut self, pieces: &BTreeSet<u32>) {
         let has = |id: Option<u32>| id.is_some_and(|id| pieces.contains(&id));
         self.forget_facts(pieces);
-        self.notes.retain(|note| {
+        let stays = |note: &Note| {
             note.is_own || note.is_pinned || !note.steps.is_empty() || !has(note.from)
-        });
+        };
+        let used = self.used_lines(stays);
+        self.notes
+            .retain(|note| stays(note) || used.contains(&note.id));
         self.stage.keep_steps(|from| !pieces.contains(&from));
         for note in &mut self.notes {
             if has(note.over) {

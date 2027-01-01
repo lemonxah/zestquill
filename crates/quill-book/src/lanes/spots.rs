@@ -103,6 +103,7 @@ impl Book {
             return;
         }
         self.put_on(id, spot.row);
+        self.make_own(id);
         let Some(note) = self.notes.iter_mut().find(|note| note.id == id) else {
             return;
         };

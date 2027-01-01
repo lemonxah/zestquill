@@ -24,6 +24,10 @@ pub fn put(folder: &Path, files: &Files) -> Result<(), Trouble> {
     write_whole(&plan(folder), &zips::zipped(rows)?)
 }
 
+pub fn is_open(folder: &Path) -> bool {
+    plan(folder).exists()
+}
+
 pub fn done(folder: &Path) {
     let _ = std::fs::remove_file(plan(folder));
 }

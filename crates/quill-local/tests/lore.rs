@@ -130,9 +130,6 @@ fn lore_is_read_by_the_real_model() {
     let folder = tempfile::tempdir().unwrap();
     let mut places = Places::new(folder.path());
     places.lender = Some(lender);
-    if let Some(program) = std::env::var_os("QUILL_PROGRAM") {
-        places.programs = vec![PathBuf::from(program)];
-    }
     let desk = Desk::start(places, Arc::new(|| ()));
     for name in texts.split(',') {
         let path = Path::new("tests/lore").join(name);

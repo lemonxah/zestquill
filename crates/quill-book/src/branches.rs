@@ -1,7 +1,9 @@
 use crate::book::Book;
 use crate::files::Loose;
 use crate::notes::{Kind, Note, State};
+use crate::points::Point;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[cfg(test)]
 mod tests;
@@ -128,9 +130,36 @@ pub fn is_line(note: &Note) -> bool {
     note.kind.is_line() && note.over.is_none()
 }
 
+fn add_lines(points: &[Point], used: &mut BTreeSet<u32>) {
+    for point in points {
+        used.extend(&point.lines);
+        add_lines(&point.points, used);
+    }
+}
+
 impl Book {
+    pub(crate) fn make_own(&mut self, note: u32) {
+        let notes = self.notes.iter_mut().filter(|own| own.id == note);
+        notes.for_each(|own| own.is_own = true);
+    }
+
     fn has(&self, id: u32, is_wanted: fn(&Note) -> bool) -> bool {
         self.notes.iter().any(|own| own.id == id && is_wanted(own))
+    }
+
+    pub(crate) fn used_lines(&self, stays: impl Fn(&Note) -> bool) -> BTreeSet<u32> {
+        let mut used = BTreeSet::new();
+        for note in self.notes.iter().filter(|note| stays(note)) {
+            used.extend(self.touched(note.id));
+        }
+        let forks = self.branches.lines.iter();
+        for fork in forks.flat_map(|own| own.leaves.iter().chain(&own.joins)) {
+            used.extend(fork.line);
+            used.insert(fork.event);
+        }
+        used.extend(self.branches.lines.iter().map(|own| own.line));
+        add_lines(&self.points, &mut used);
+        used
     }
 
     pub fn touched(&self, event: u32) -> Vec<u32> {
@@ -173,6 +202,7 @@ impl Book {
         if is_in {
             lines.push(line);
         }
+        self.make_own(event);
         self.touch_lines(event, &lines)
     }
 

@@ -15,6 +15,7 @@ mod pads;
 mod place;
 mod play;
 mod proof;
+mod random;
 mod records;
 mod spelling;
 mod taking;

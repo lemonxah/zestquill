@@ -231,7 +231,8 @@ impl Book {
         named.collect()
     }
 
-    pub fn change_links(&mut self, old: &str, new: &str) {
+    pub fn change_links(&mut self, old: &str, new: &str) -> bool {
+        let mut is_changed = false;
         let mut names = Names::of(self);
         let own = Entry::Point(u32::MAX);
         names.all.retain(|name| name.small != small(old));
@@ -244,6 +245,7 @@ impl Book {
             for (range, found) in names.find(text).into_iter().rev() {
                 if *found == own {
                     text.replace_range(range.start + SIGN.len_utf8()..range.end, new);
+                    is_changed = true;
                 }
             }
         };
@@ -262,6 +264,7 @@ impl Book {
             change(&mut text);
             self.idea.set(part, &text);
         }
+        is_changed
     }
 
     pub fn rename_card(&mut self, old: &str, new: &str) {

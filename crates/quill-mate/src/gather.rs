@@ -341,9 +341,12 @@ fn apply_lines(book: &mut Book, id: u32, chapter: u32, value: &Value) -> Vec<u32
     if let Some((name, about)) = new.split_once('=') {
         let (name, about) = (short(name, NAME), short(about, ABOUT));
         let mut known = book.notes.iter().filter(|note| note.kind.is_line());
-        let is_known =
-            known.any(|note| is_alike(&note.text, &about) || is_same_name(&note.name, &name));
-        if !is_known && count(&about) >= 3 {
+        let known =
+            known.find(|note| is_alike(&note.text, &about) || is_same_name(&note.name, &name));
+        if let Some(known) = known {
+            let is_free = !known.is_over() && !lines.contains(&known.id);
+            lines.extend(is_free.then_some(known.id));
+        } else if count(&about) >= 3 {
             let has_main = book.notes.iter().any(|note| note.kind == Kind::Main);
             let kind = if has_main { Kind::Side } else { Kind::Main };
             let before = book.next;

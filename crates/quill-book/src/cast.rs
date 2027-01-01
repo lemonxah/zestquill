@@ -1,6 +1,8 @@
 use crate::files::{Loose, More};
 use crate::words::{cut, has_words, plain, short};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::ops::Range;
 
 const MOST_CAST: usize = 400;
 const MOST_ALL: usize = 5000;
@@ -292,15 +294,20 @@ impl Card {
         self
     }
 
-    pub fn first_at(&self, words: &[String]) -> Option<usize> {
+    pub fn named_at(&self, words: &[String]) -> Option<Range<usize>> {
         let bare = |word: &String| word.strip_suffix("'s").unwrap_or(word).to_owned();
         let words: Vec<String> = words.iter().map(bare).collect();
         let places = self.names().into_iter().filter_map(|name| {
             let own = plain(&name);
             let mut parts = words.windows(own.len().max(1));
-            parts.position(|part| part == own)
+            let at = parts.position(|part| part == own)?;
+            Some(at..at + own.len())
         });
-        places.min()
+        places.min_by_key(|place| (place.start, Reverse(place.end)))
+    }
+
+    pub fn first_at(&self, words: &[String]) -> Option<usize> {
+        self.named_at(words).map(|place| place.start)
     }
 
     pub fn is_named(&self, words: &[String]) -> bool {

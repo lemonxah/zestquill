@@ -50,7 +50,7 @@ enum Kept {
     Text(Box<Step>),
     Things(Things),
     All(Box<Step>, Things),
-    Whole(Box<Step>, Things, Vec<Chat>),
+    Many(Vec<Kept>),
     Chat(u32, Option<Box<Chat>>),
     Leaf(u32, u32, Option<Arc<Piece>>),
     Pad(u32, Option<Box<Pad>>),
@@ -94,10 +94,7 @@ impl Kept {
             Self::Text(_) => Self::Text(Box::new(Step::of(book))),
             Self::Things(_) => Self::Things(Things::of(book)),
             Self::All(..) => Self::All(Box::new(Step::of(book)), Things::of(book)),
-            Self::Whole(..) => {
-                let chats = book.chats.clone();
-                Self::Whole(Box::new(Step::of(book)), Things::of(book), chats)
-            }
+            Self::Many(all) => Self::Many(all.iter().map(|own| own.like(book)).collect()),
             Self::Chat(id, _) => Self::Chat(*id, book.chat(*id).cloned().map(Box::new)),
             Self::Leaf(chat, id, _) => Self::Leaf(*chat, *id, leaf(book, *chat, *id)),
             Self::Pad(id, _) => Self::Pad(*id, book.pad(*id).cloned().map(Box::new)),
@@ -112,18 +109,11 @@ impl Kept {
                 step.put(book);
                 things.put(book);
             }
-            Self::Whole(step, things, chats) => {
-                step.put(book);
-                things.put(book);
-                book.chats = chats;
-            }
-            Self::Chat(id, chat) => {
-                book.remove_chat(id);
-                if let Some(chat) = chat {
-                    let place = book.chats.partition_point(|known| known.id < id);
-                    book.chats.insert(place, *chat);
-                }
-            }
+            Self::Many(all) => all.into_iter().for_each(|own| own.put(book)),
+            Self::Chat(id, chat) => match chat {
+                Some(chat) => put_chat(book, *chat),
+                None => drop(book.remove_chat(id)),
+            },
             Self::Leaf(chat, id, piece) => {
                 if let Some(chat) = book.chat_mut(chat) {
                     chat.pieces.retain(|known| known.id != id);
@@ -134,15 +124,26 @@ impl Kept {
                 }
             }
             Self::Pad(id, pad) => {
-                book.drop_pad(id);
-                if let Some(pad) = pad {
-                    let place = book.pads.partition_point(|own| own.id < id);
-                    book.pads.insert(place, *pad);
+                match pad {
+                    Some(pad) => put_pad(book, *pad),
+                    None => book.drop_pad(id),
                 }
                 book.find_pads();
             }
         }
     }
+}
+
+fn put_chat(book: &mut Book, chat: Chat) {
+    book.remove_chat(chat.id);
+    let place = book.chats.partition_point(|known| known.id < chat.id);
+    book.chats.insert(place, chat);
+}
+
+fn put_pad(book: &mut Book, pad: Pad) {
+    book.drop_pad(pad.id);
+    let place = book.pads.partition_point(|known| known.id < pad.id);
+    book.pads.insert(place, pad);
 }
 
 fn leaf(book: &Book, chat: u32, id: u32) -> Option<Arc<Piece>> {
@@ -212,6 +213,25 @@ impl Step {
     }
 }
 
+impl Book {
+    pub fn with_older(&self, older: &Self) -> Self {
+        let mut new = self.clone();
+        new.next = new.next.max(older.next);
+        Step::of(older).put(&mut new);
+        Things::of(older).put(&mut new);
+        new.kept.clone_from(&older.kept);
+        new.pieces.clone_from(&older.pieces);
+        new.play.clone_from(&self.play);
+        new.chapters.clone_from(&older.chapters);
+        let chats = older.chats.iter().filter(|own| self.chat(own.id).is_none());
+        chats.for_each(|own| put_chat(&mut new, own.clone()));
+        let pads = older.pads.iter().filter(|own| self.pad(own.id).is_none());
+        pads.for_each(|own| put_pad(&mut new, own.clone()));
+        new.find_pads();
+        new
+    }
+}
+
 impl Steps {
     pub fn note_pad(&mut self, book: &Book, id: u32) {
         (self.typed, self.filled) = (None, None);
@@ -234,14 +254,21 @@ impl Steps {
         self.push(Kept::All(Box::new(Step::of(book)), Things::of(book)));
     }
 
-    pub fn note_whole(&mut self, book: &Book) {
+    pub fn note_whole(&mut self, book: &Book, new: &Book) {
         (self.typed, self.filled) = (None, None);
-        let chats = book.chats.clone();
-        self.push(Kept::Whole(
-            Box::new(Step::of(book)),
-            Things::of(book),
-            chats,
-        ));
+        let mut all = vec![Kept::All(Box::new(Step::of(book)), Things::of(book))];
+        for chat in &book.chats {
+            if new.chat(chat.id) != Some(chat) {
+                all.push(Kept::Chat(chat.id, Some(Box::new(chat.clone()))));
+            }
+        }
+        for pad in &book.pads {
+            let is_same = |own: &Pad| (&own.name, &own.text) == (&pad.name, &pad.text);
+            if !new.pad(pad.id).is_some_and(is_same) {
+                all.push(Kept::Pad(pad.id, Some(Box::new(pad.clone()))));
+            }
+        }
+        self.push(Kept::Many(all));
     }
 
     pub fn note_chat(&mut self, book: &Book, id: u32) {
@@ -290,6 +317,10 @@ impl Steps {
         self.back.push(kept);
         let many = self.back.len().saturating_sub(MOST);
         self.back.drain(..many);
+    }
+
+    pub fn depth(&self) -> usize {
+        self.back.len()
     }
 
     pub fn has_back(&self) -> bool {

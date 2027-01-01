@@ -99,3 +99,79 @@ fn every_turn_stays_with_its_owner_when_a_word_is_replaced_everywhere() {
     );
     assert_eq!(turns(&rig), before);
 }
+
+#[test]
+fn a_turn_stays_on_its_page_when_an_empty_chapter_was_filled_by_hand() {
+    let mut rig = Rig::at_play();
+    rig.answer(GOOSE);
+    let first = rig.book().chapters[0].id;
+    rig.follow(Command::NewAfter(first));
+    let second = rig.book().chapters[1].id;
+    rig.tell(own(Own::Chapter(first)));
+    rig.follow(Command::GoToChapter(second));
+    rig.write("Notes for the next day.");
+    rig.say(HERS);
+    rig.answer(RAIN);
+    let text = rig.text(0);
+    assert!(text.contains(HERS) && text.ends_with(RAIN), "{text}");
+    assert_eq!(rig.text(1), "Notes for the next day.");
+    rig.settle();
+    let folder = rig.project().folder.clone();
+    let mut rig = rig.again();
+    rig.follow(Command::Open(folder));
+    assert_eq!(rig.text(0), text);
+}
+
+#[test]
+fn a_page_can_be_named_again_after_undo_and_a_look_at_another_section() {
+    let mut rig = Rig::at_play();
+    rig.follow(Command::NewNote(Kind::Place));
+    let id = rig.book().notes[0].id;
+    rig.tell(Message::Choose(Chosen::Note(id)));
+    rig.put(&Key::Name, "The Ford");
+    rig.project().show(Section::Chapters);
+    let depth = rig.project().depth();
+    rig.follow(Command::Undo);
+    assert_ne!(rig.book().notes[0].name, "The Ford");
+    rig.project().show(Section::Idea);
+    rig.follow(Command::Redo);
+    assert_eq!(rig.book().notes[0].name, "The Ford");
+    assert_eq!(rig.project().depth(), depth);
+}
+
+#[test]
+fn a_book_that_cannot_be_saved_stays_open_until_the_writer_decides() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut rig = Rig::sample();
+    rig.settle();
+    let folder = rig.project().folder.clone();
+    let chapters = folder.join("chapters");
+    let mode = |mode: u32| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&chapters, mode).unwrap();
+    };
+    rig.write("Written on a full disk. ");
+    let text = rig.text(0);
+    mode(0o500);
+    rig.tell(Message::Quit);
+    assert!(matches!(rig.app.popup, Some(Popup::Unsaved(_))));
+    rig.show("unsaved");
+    rig.click("Keep it open");
+    assert!(rig.app.popup.is_none());
+    let other = tempfile::tempdir().unwrap();
+    rig.tell(Message::Picked(
+        crate::app::files::Ask::Copy,
+        Some(other.path().into()),
+    ));
+    let copy = std::fs::read_dir(other.path()).unwrap().flatten().next();
+    let copy = quill_book::files::Store::open(&copy.unwrap().path()).unwrap();
+    assert_eq!(copy.book.text(copy.book.chapters[0].id), text);
+    rig.follow(Command::Open(copy.store.folder.clone()));
+    assert_eq!(rig.project().folder, folder);
+    mode(0o700);
+    rig.tell(Message::Quit);
+    assert!(rig.app.popup.is_none());
+    let mut rig = rig.again();
+    rig.follow(Command::Open(folder));
+    assert_eq!(rig.text(0), text);
+}

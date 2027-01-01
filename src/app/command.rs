@@ -20,6 +20,7 @@ pub enum Command {
     Back,
     Ahead,
     Save,
+    SaveCopy,
     Quit,
     Italic,
     Bold,
@@ -318,6 +319,7 @@ impl App {
             | Command::ShowFolder(_)
             | Command::AskTrash(_)
             | Command::Trash(_)
+            | Command::SaveCopy
             | Command::ChooseHome => return self.follow_files(command),
             command => return self.follow_book(command),
         }
