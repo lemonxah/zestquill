@@ -76,6 +76,14 @@ impl Words {
         words
     }
 
+    pub fn speller(&self) -> Option<Rc<Speller>> {
+        self.speller.clone()
+    }
+
+    pub fn new_speller(&self, kind: Kind, book: &quill_book::Book) -> Speller {
+        speller(kind, &self.all, book)
+    }
+
     fn read_again(&mut self) -> Result<(), String> {
         let told = |error: std::io::Error| format!("{}: {error}", self.file.display());
         let file = match std::fs::File::open(&self.file) {

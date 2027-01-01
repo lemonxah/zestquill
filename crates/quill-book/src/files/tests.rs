@@ -6,7 +6,7 @@ use super::*;
 use crate::book::{Book, By};
 use crate::cast::{Card, Owner, Relation};
 use crate::notes::{Kind, Note, State};
-use crate::{Ask, Desk, Stand};
+use crate::{Ask, Desk, Right, Stand};
 use std::path::Path;
 
 fn full() -> Book {
@@ -86,6 +86,11 @@ fn padded() -> Book {
     book.new_pad(None, 8).unwrap();
     book.spelling.add("Aldmoor");
     book.spelling.pass("to edric then");
+    book.cleared.add(Right {
+        quote: "her black hair".into(),
+        card: "Mara".into(),
+        ..Right::default()
+    });
     let ask = Ask::from_pad(&book, book.pads[0].id).unwrap();
     let ids: Vec<u32> = book.chats[0].pieces.iter().map(|own| own.id).collect();
     book.keep_ask(ids[0], &ask);
@@ -567,6 +572,17 @@ fn the_words_of_a_book_of_the_first_version_with_them_open() {
 }
 
 #[test]
+fn what_is_no_mistake_in_the_first_version_with_it_opens() {
+    let (_home, opened) = stored("format-1-checked", "The Mill");
+    let own = Right {
+        quote: "The road to Aldmoor was dry".into(),
+        chapter: Some(1),
+        ..Right::default()
+    };
+    assert_eq!(opened.book.cleared.right, [own]);
+}
+
+#[test]
 fn the_places_of_the_questions_of_the_first_version_with_them_open() {
     let (_home, opened) = stored("format-1-asked", "The Mill");
     let book = opened.book;
@@ -705,6 +721,16 @@ fn what_a_later_version_wrote_stays() {
             "\"kind\": \"later 25\",\n\"passages\"",
         ),
         ("taken.json", "\"pad\"", "\"part\": \"later 26\",\n\"pad\""),
+        (
+            "checked.json",
+            "\"right\"",
+            "\"kind\": \"later 27\",\n\"right\"",
+        ),
+        (
+            "checked.json",
+            "\"quote\"",
+            "\"part\": \"later 28\",\n\"quote\"",
+        ),
     ];
     for (path, old, new) in changes {
         let own = text(&folder, path);
@@ -738,7 +764,7 @@ fn what_a_later_version_wrote_stays() {
         .values()
         .map(|bytes| String::from_utf8_lossy(bytes))
         .collect();
-    for count in 1..=26 {
+    for count in 1..=28 {
         let marks = [format!("\"later {count}\""), format!(" later:{count}")];
         assert!(
             marks.iter().any(|mark| all.contains(mark)),

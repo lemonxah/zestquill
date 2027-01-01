@@ -94,6 +94,7 @@ impl Play {
             Work::Keep => self.propose(&value),
             Work::NameChat(chat) => self.name_chat(chat, &value),
             Work::Again(_) => self.hear_again(text),
+            Work::Errand => self.bring(Some(value)),
         }
     }
 

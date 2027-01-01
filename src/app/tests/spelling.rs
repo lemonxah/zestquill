@@ -1,6 +1,7 @@
 use super::*;
 use crate::look::Shade;
 use crate::pads::Paper;
+use crate::proof::BOOK;
 use crate::spelling::Act as Spell;
 use iced::keyboard::key::Named;
 use iced::mouse::{self, Button};
@@ -162,7 +163,10 @@ fn a_word_is_replaced_from_its_menu_and_undo_brings_it_back() {
     rig.act(Act::Undo);
     assert_eq!(rig.pad_text(), DRAFT);
     rig.right_click_on(pad.id(), "cellar", pad);
-    assert_eq!(rig.menu(), ["Ask about this", "Copy", "Avoid this phrase"]);
+    assert_eq!(
+        rig.menu(),
+        ["Ask about this", "Copy", "Avoid this phrase", BOOK]
+    );
 }
 
 #[test]
@@ -180,7 +184,8 @@ fn a_word_is_added_to_the_book_or_to_all_books_and_taken_out_again() {
             "Take out of the words of this book",
             "Ask about this",
             "Copy",
-            "Avoid this phrase"
+            "Avoid this phrase",
+            BOOK
         ]
     );
     rig.show("spelling-known");
@@ -222,7 +227,8 @@ fn a_word_is_ignored_at_one_place_only() {
             "Mark this word again",
             "Ask about this",
             "Copy",
-            "Avoid this phrase"
+            "Avoid this phrase",
+            BOOK
         ]
     );
     rig.tell(Message::Escape);

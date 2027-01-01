@@ -3,6 +3,7 @@ use super::project::Project;
 use super::windows::What;
 use super::{App, FOUND, Line, Message, focus};
 use crate::pads::{Both, Paper, Take};
+use crate::proof::{self, Act};
 use crate::spelling::{self, Asked, Word};
 use iced::widget::{Id, operation};
 use iced::{Task, window};
@@ -25,6 +26,7 @@ pub enum Target {
     Text,
     Word(Word),
     Field(Asked),
+    Checks,
     Book(PathBuf, bool),
     Lanes(crate::lanes::menu::Aim),
     Add,
@@ -120,6 +122,11 @@ fn of_chapter(project: &Project, id: u32) -> Vec<Item> {
     vec![
         item("pencil", "Rename", Command::NameChapter(id)),
         item("plus", "New chapter after it", Command::NewAfter(id)),
+        item(
+            "circle-check",
+            proof::BOOK,
+            Command::Check(Act::Chapter(id)),
+        ),
         item("arrow-up", "Move up", Command::MoveChapter(id, false)).only_if(place > 0),
         item("arrow-down", "Move down", Command::MoveChapter(id, true)).only_if(!is_end),
         item("join", "Join with the next one", Command::JoinChapter(id)).only_if(!is_end),
@@ -273,8 +280,10 @@ impl App {
         let ask = ask.only_if(has_selection);
         let avoid = item("eraser", "Avoid this phrase", Command::Avoid);
         let avoid = avoid.only_if(self.phrase_here().is_some());
+        let check = item("circle-check", proof::BOOK, Command::Check(Act::Here));
+        let check = check.only_if(project.part_here(paper).is_some());
         if paper != Paper::Page {
-            return vec![ask, copy, avoid];
+            return vec![ask, copy, avoid, check.apart()];
         }
         let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
         let take = item("notebook-pen", "Take to a pad", Command::Take(Take::Text));
@@ -285,6 +294,7 @@ impl App {
             ask.apart(),
             copy,
             avoid,
+            check.apart(),
         ]
     }
 
@@ -357,6 +367,7 @@ impl App {
                 items
             }
             Target::Field(asked) => self.field_items(asked),
+            Target::Checks => self.check_items(),
             Target::Card(name) => {
                 vec![item("trash-2", "Delete", Command::RemoveCard(name.clone())).apart()]
             }

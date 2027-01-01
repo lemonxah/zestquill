@@ -10,10 +10,9 @@ use crate::kit::{
 };
 use crate::page::page;
 use crate::settings::Split;
-use crate::spelling::Act;
 use crate::view::list::{dots, head, number, two_lines, with_menu};
 use iced::widget::{column, container, opaque, responsive, row, space, stack, tooltip};
-use iced::{Bottom, Center, Fill, Size};
+use iced::{Bottom, Center, Fill, Point, Size};
 use quill_book::Pad;
 use quill_book::pages::Pick;
 
@@ -25,8 +24,9 @@ const USED: f32 = 880.0;
 const TOOLS: f32 = 400.0;
 const SEND: &str = "The text becomes your turn at the place of the pad, and the other side answers";
 const ASK: &str = "Ask about the book as of the place of this pad. What is selected is quoted";
-const CHECK: &str = "Go to the next word that is not known (F4)";
+const CHECK: &str = "Check the spelling, or compare the text with the book";
 const HIGH: f32 = 40.0;
+const OTHERS: f32 = 80.0;
 const LEAST_PAGE: Size = Size::new(200.0, 110.0);
 const LEAST_PAD: Size = Size::new(320.0, 220.0);
 const SPLITS: [(Split, &str, &str); 3] = [
@@ -52,13 +52,19 @@ fn first_words(pad: &Pad) -> String {
 impl App {
     pub(crate) fn writing<'a>(&'a self, project: &'a Project) -> Element<'a> {
         let Some(id) = project.pad_shown() else {
-            return self.page_to_pin(project);
+            let page = self.page_to_pin(project);
+            let room = self.size.height - OTHERS;
+            return self.with_checks(project, Paper::Page, page, self.middle_width(), room);
         };
         let style = self.style;
         let (split, pads) = (project.split, self.settings.pads);
         responsive(move |size| {
             let on_page = |message| Message::On(Paper::Page, Box::new(message));
-            let page = || container(self.page_to_pin(project).map(on_page));
+            let page = |room: f32| {
+                let page = self.page_to_pin(project);
+                let page = self.with_checks(project, Paper::Page, page, size.width, room);
+                container(page.map(on_page))
+            };
             match split {
                 Split::Whole => self.pad_panel(project, id, size, false),
                 Split::Below => {
@@ -69,7 +75,12 @@ impl App {
                         Message::PadPart(height / whole)
                     });
                     let pad = self.pad_panel(project, id, own, false);
-                    column![page().height(Fill), edge, container(pad).height(height)].into()
+                    column![
+                        page(whole - height).height(Fill),
+                        edge,
+                        container(pad).height(height)
+                    ]
+                    .into()
                 }
                 Split::Beside => {
                     let width = part(size.width, pads.beside, LEAST_PAGE.width, LEAST_PAD.width);
@@ -79,7 +90,12 @@ impl App {
                         Message::PadPart(width / whole)
                     });
                     let pad = self.pad_panel(project, id, own, false);
-                    row![page().width(Fill), edge, container(pad).width(width)].into()
+                    row![
+                        page(size.height).width(Fill),
+                        edge,
+                        container(pad).width(width)
+                    ]
+                    .into()
                 }
             }
         })
@@ -130,10 +146,11 @@ impl App {
         if own.finding.is_open {
             layers = layers.push(self.find_bar(project, &own.finding, &own.page, paper));
         }
+        let room = size.height - HIGH * 3.0;
         let parts = column![
             is_own.then(|| self.pad_tools(project, own)),
             self.pad_head(project, pad, size, is_own),
-            layers,
+            self.with_checks(project, paper, layers, size.width, room),
             self.pad_foot(project, own, pad, size, is_own)
         ];
         Element::from(parts).map(move |message| Message::On(paper, Box::new(message)))
@@ -362,12 +379,11 @@ impl App {
 
     fn check_button(&self, has_text: bool, size: Size) -> Element<'_> {
         let style = self.style;
-        let next = Message::Do(Command::Spell(Act::Next(false)));
-        let next = (has_text && self.has_spelling()).then_some(next);
+        let menu = has_text.then_some(Message::Menu(Target::Checks, Point::ORIGIN));
         if !self.has_width(size, NAMES) {
-            return symbol_button(style, "spell-check", CHECK, false, next);
+            return symbol_button(style, "spell-check", CHECK, false, menu);
         }
-        let button = text_button(style, "Check", Look::Outlined, next);
+        let button = text_button(style, "Check", Look::Outlined, menu);
         hinted(style, button, CHECK, tooltip::Position::Top)
     }
 

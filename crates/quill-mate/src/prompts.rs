@@ -295,7 +295,7 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     format!(
         "You play a story together with another writer, in turns, and the turns become the text of a novel. The other writer plays {own}. You play {mine}{others}. You write your next turn and nothing else: no title, no remark, no brackets.\n\
         1. Answer first. Take up exactly what {own} said and did last: {mine} answers the words and notices the act. {then}\n\
-        2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}.\n\
+        2. Never write what {own} does, says, thinks or feels, not even in half a sentence. Others may look at, touch and speak to {own}, and wait for an answer. Your text calls {own} by name.\n\
         3. Stay with those who are there and with what is there. {around}, unless the other writer brings them or asks for them. If somebody has to come or to be named, take one of the known people. A new name only if none of them fits.\n\
         4. {stop} No last sentence about the mood, the weather or what may come. Never ask what {own} does.\n\
         5. {words} Everybody knows only what they have seen or heard.\n\

@@ -3,6 +3,7 @@ use crate::branches::Branches;
 pub use crate::cast::{Card, Field, Owner, Pronoun, Stage, Tone};
 pub use crate::chapters::Chapter;
 pub use crate::chats::Chat;
+use crate::cleared::Cleared;
 use crate::files::{Loose, More};
 use crate::front::Matter;
 use crate::genre::Genre;
@@ -133,6 +134,7 @@ pub struct Book {
     pub branches: Branches,
     #[serde(skip)]
     pub spelling: Spelling,
+    pub cleared: Cleared,
     #[serde(skip)]
     pub asked: Asked,
     #[serde(skip)]
@@ -283,6 +285,7 @@ impl Book {
         self.find_remarks();
         self.branches = std::mem::take(&mut self.branches).checked();
         self.spelling = std::mem::take(&mut self.spelling).checked();
+        self.cleared = std::mem::take(&mut self.cleared).checked(&self);
         self.check_pads();
         self.genre = self.genre.checked();
         self.way.plan = self.way.plan.checked();
@@ -370,6 +373,7 @@ impl Book {
     }
 
     pub fn rename(&mut self, old: &str, new: &str) {
+        self.cleared.rename(old, new);
         for piece in &mut self.pieces {
             let has = |names: &Vec<String>| names.iter().any(|name| name == old);
             if !has(&piece.here) && !has(&piece.speakers) {

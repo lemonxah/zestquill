@@ -13,6 +13,7 @@ use std::collections::HashSet;
 
 const SAME: usize = 7;
 const LOOKS_BACK: usize = 8;
+const ENOUGH: usize = 40;
 const TALK: [&str; 12] = [
     "here is",
     "here's",
@@ -366,12 +367,27 @@ fn is_blocked(sentence: &str, wanted: &Wanted) -> bool {
         || !wanted.is_adult_on && is_rough
 }
 
+fn end_before_her_words(parts: &[Vec<String>], moved: &[Moved]) -> (usize, usize) {
+    let said = moved.iter().filter(|own| own.is_sure && own.is_said);
+    let first = said.map(|own| (own.line, own.place)).min();
+    let first = first.filter(|(line, place)| {
+        let before = parts[..*line].iter().flatten();
+        let words: usize = before
+            .chain(&parts[*line][..*place])
+            .map(|one| count(one))
+            .sum();
+        words >= ENOUGH
+    });
+    first.unwrap_or((usize::MAX, 0))
+}
+
 pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
     let moved = moved(text, wanted);
     let before = Before::of(wanted);
     let plot = stay::Plot::of(wanted.book);
     let mut has_left = false;
     let mut parts = lines(text);
+    let end = end_before_her_words(&parts, &moved);
     for (line, parts) in parts.iter_mut().enumerate() {
         let mut place = 0;
         parts.retain(|sentence| {
@@ -380,6 +396,7 @@ pub fn repaired(text: &str, wanted: &Wanted) -> Option<String> {
             let is_staying = wanted.style.is_staying;
             has_left |= is_staying && plot.ends(sentence);
             let is_bad = has_left
+                || (line, place) >= end
                 || is_staying && plot.has(sentence)
                 || moved.iter().any(is_own)
                 || is_blocked(sentence, wanted)
@@ -547,6 +564,24 @@ mod tests {
         );
         assert_eq!(repaired("Jem screams. Jem runs.", &wanted), None);
         assert_eq!(repaired("A naked man sits there.", &wanted), None);
+    }
+
+    #[test]
+    fn nobody_answers_words_that_she_never_said() {
+        let book = asked(BEFORE);
+        let wanted = wanted(&book);
+        let start = "A goose sits there on a heap of letters and wears the long coat of a soldier, with two rows of buttons. It looks at the lamp, then at the wet boots, then at the lamp again, and it does not move away from the letters.";
+        assert!(count(start) >= ENOUGH);
+        let text = format!(
+            "{start}\n\nJem nods. \"Whose coat is that?\"\n\n\"Mine,\" says the goose. It turns around."
+        );
+        assert_eq!(repaired(&text, &wanted).as_deref(), Some(start));
+        let text = format!("{start}\n\nJem nods.\n\n\"Mine,\" says the goose.");
+        let left = repaired(&text, &wanted).unwrap();
+        assert!(left.ends_with("\"Mine,\" says the goose."));
+        let text = "A goose sits there. \"Who is it?\" asks Jem.\n\nThe goose turns around.";
+        let left = repaired(text, &wanted).unwrap();
+        assert_eq!(left, "A goose sits there.\n\nThe goose turns around.");
     }
 
     #[test]

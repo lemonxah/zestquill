@@ -1,5 +1,5 @@
 use super::*;
-use crate::ask::{Job, Question};
+use crate::ask::{Form, Job, Question};
 use quill_book::Degree;
 use quill_book::book::Pronoun;
 use quill_book::chats::Desk;
@@ -1141,9 +1141,10 @@ fn a_question_gets_the_newest_lines_and_the_note_that_fits() {
     let dead = ask("How is Tobin doing?", 15);
     let (_, newest) = dead
         .words
-        .split_once("The newest lines with Tobin:")
+        .split_once("The newest line with Tobin tells how it is now:\n")
         .unwrap();
-    assert!(newest.contains("[15.1] In the evening Tobin is dead."));
+    assert!(newest.starts_with("[15.1] In the evening Tobin is dead."));
+    assert!(newest.contains("Older lines with Tobin"));
     assert!(newest.contains("who has died is dead"));
     let early = ask("How is Tobin doing?", 4);
     assert!(!early.words.contains("Tobin is dead"));
@@ -1157,7 +1158,7 @@ fn a_question_gets_the_newest_lines_and_the_note_that_fits() {
     assert!(ideas.heat > dead.heat);
     let none = ask("What is the ideal day for a feast?", 15);
     assert!((none.heat - dead.heat).abs() < f32::EPSILON);
-    assert!(!none.words.contains("The newest lines with"));
+    assert!(!none.words.contains("The newest line with"));
 }
 
 const BENCH: &str = "Jem = on the bench by the stove, holds a cup";
@@ -1325,4 +1326,31 @@ fn a_book_without_a_place_begins_somewhere_particular() {
         play.answer(question.number, &usual(&question, ""));
     };
     assert!(!next.words.contains("named no place"));
+}
+
+#[test]
+fn an_errand_waits_for_the_questions_of_the_writer() {
+    let mut play = play(false);
+    let errand = Errand::new(("s".into(), "w".into(), Form::default()), 90);
+    play.send(errand.clone());
+    let question = play.ask().unwrap();
+    assert_eq!((question.job, question.length), (Job::Check, 90));
+    assert!(!play.is_busy() && play.desk_now().is_none());
+    assert!(play.write("Jem opens the door."));
+    assert_eq!(play.number(), None);
+    let next = play.ask().unwrap();
+    assert_eq!(next.job, Job::Tell);
+    play.answer(question.number, "{\"a\": 1}");
+    assert_eq!(play.take_brought(), None);
+    play.answer(next.number, GOOSE);
+    let question = play.ask().unwrap();
+    assert_eq!(question.job, Job::Check);
+    play.answer(question.number, "{\"a\": 1}");
+    assert_eq!(play.take_brought(), Some(Some(json!({"a": 1}))));
+    assert!(!play.has_errand());
+    play.send(errand);
+    let question = play.ask().unwrap();
+    play.fail(question.number, false);
+    assert_eq!(play.take_brought(), Some(None));
+    assert_eq!(play.trouble, None);
 }

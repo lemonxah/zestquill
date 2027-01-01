@@ -1,5 +1,6 @@
 mod again;
 mod edit;
+mod errand;
 mod hear;
 mod longer;
 mod mend;
@@ -21,6 +22,7 @@ use super::stale::Stale;
 use super::start::Start;
 use super::{reading, said};
 use again::Again;
+pub use errand::Errand;
 use longer::Told;
 use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Field, Owner, Piece};
@@ -79,6 +81,7 @@ enum Work {
     NameChat(u32),
     Again(u32),
     Gather(Vec<Arc<Piece>>, Part),
+    Errand,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -110,6 +113,8 @@ pub struct Play {
     talks: Vec<u32>,
     again: Option<Box<Again>>,
     keep: Option<Keep>,
+    errand: Option<Errand>,
+    brought: Option<Option<serde_json::Value>>,
     now: Option<Work>,
     soon: Option<Work>,
     number: u32,
@@ -139,6 +144,8 @@ impl Play {
             talks: Vec::new(),
             again: None,
             keep: None,
+            errand: None,
+            brought: None,
             now: None,
             soon: None,
             number: 0,
@@ -281,6 +288,7 @@ impl Play {
         (self.now, self.soon, self.round) = (None, None, None);
         (self.again, self.keep) = (None, None);
         self.talks.clear();
+        (self.errand, self.brought) = (None, None);
         self.is_resting = false;
         self.trouble = None;
     }
@@ -527,6 +535,10 @@ impl Play {
             return;
         }
         let desk = self.desk_now();
+        if self.now == Some(Work::Errand) {
+            self.now = None;
+            return self.bring(None);
+        }
         if self.keep_unmended() {
             return;
         }

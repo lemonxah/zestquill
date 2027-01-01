@@ -5,6 +5,7 @@ use quill_book::pages::{Place, Sheet};
 use quill_book::steps::Steps;
 use quill_book::words::count;
 use quill_book::{Book, Pad};
+use std::ops::Range;
 
 pub struct Open {
     pub id: u32,
@@ -50,6 +51,14 @@ impl Open {
 
     pub fn text(&self) -> String {
         self.book.text(self.chapter())
+    }
+
+    pub fn part_here(&self) -> Option<Range<usize>> {
+        let page = &self.page;
+        let (from, until) = (page.from.min(page.at), page.from.max(page.at));
+        let (chapter, from) = page.pages.body_at(from)?;
+        let (_, until) = page.pages.body_at(until)?;
+        self.book.whole_paragraphs(chapter, &(from..until))
     }
 
     pub fn words_selected(&self) -> usize {

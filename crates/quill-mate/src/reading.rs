@@ -12,6 +12,24 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+const GONE: [&str; 16] = [
+    "gone",
+    "left",
+    "leaves",
+    "goes",
+    "went",
+    "away",
+    "missing",
+    "disappears",
+    "disappeared",
+    "vanishes",
+    "vanished",
+    "dead",
+    "dies",
+    "died",
+    "flees",
+    "fled",
+];
 const NOBODY: [&str; 32] = [
     "she",
     "he",
@@ -161,6 +179,16 @@ fn give_names(book: &mut Book, value: &Value, text: &str) {
     }
 }
 
+fn is_last_gone(card: &Card, text: &str) -> bool {
+    let sentences = sentences(&told(text)).into_iter().rev();
+    let mut words = sentences.map(|sentence| plain(&sentence));
+    let last = words.find(|words| card.is_named(words));
+    last.is_some_and(|last| {
+        let at = card.first_at(&last).unwrap_or(0);
+        last[at..].iter().any(|word| GONE.contains(&word.as_str()))
+    })
+}
+
 fn move_people(book: &mut Book, value: &Value, text: &str, is_new_place: bool) {
     let here = list(value, "here");
     let left = list(value, "left");
@@ -174,7 +202,8 @@ fn move_people(book: &mut Book, value: &Value, text: &str, is_new_place: bool) {
     for card in &mut book.stage.cast {
         let is_named = card.is_named(&words);
         let is_listed = here.contains(&card.name);
-        let is_gone = left.contains(&card.name) && is_named && !is_listed;
+        let is_gone = left.contains(&card.name) && is_named;
+        let is_gone = is_gone && (!is_listed || is_last_gone(card, text));
         let was_here = card.is_here;
         card.is_here = if is_gone {
             false
@@ -518,6 +547,18 @@ mod tests {
         assert_eq!(here(&book), ["Jem", "Mara"]);
         assert_eq!(book.stage.place, "the old inn");
         assert!(book.pieces[0].happened.starts_with("Tobin takes his coat"));
+    }
+
+    #[test]
+    fn somebody_who_was_there_and_went_is_gone() {
+        let value = json!({"place": "at the inn", "here": ["Jem", "Tobin"], "left": ["Tobin"]});
+        let mut book =
+            told("Tobin sleeps in the loft. In the night Tobin is gone, and so is the horse.");
+        apply(&mut book, 0, 0, &value, &[]);
+        assert!(!here(&book).contains(&"Tobin"));
+        let mut book = told("Tobin is gone for an hour. Then Tobin sits by the fire again.");
+        apply(&mut book, 0, 0, &value, &[]);
+        assert!(here(&book).contains(&"Tobin"));
     }
 
     #[test]

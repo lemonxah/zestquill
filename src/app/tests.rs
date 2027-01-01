@@ -12,6 +12,7 @@ mod news;
 mod pads;
 mod place;
 mod play;
+mod proof;
 mod records;
 mod spelling;
 mod taking;

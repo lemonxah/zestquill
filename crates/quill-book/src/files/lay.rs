@@ -19,6 +19,7 @@ const LAST: usize = 160;
 pub const EXPORT: &str = "export.json";
 pub const TIMELINE: &str = "timeline.json";
 pub const SPELLING: &str = "spelling.json";
+pub const CLEARED: &str = "checked.json";
 pub const ASKED: &str = "asked.json";
 pub const TAKEN: &str = "taken.json";
 
@@ -274,6 +275,9 @@ pub fn render(book: &Book, name: &str) -> Files {
     }
     if !book.spelling.is_empty() {
         files.insert(SPELLING.into(), json(&book.spelling));
+    }
+    if !book.cleared.is_empty() {
+        files.insert(CLEARED.into(), json(&book.cleared));
     }
     let asked = book.all_asked();
     if !asked.is_empty() {

@@ -267,16 +267,23 @@ fn newest(book: &Book, talk: &[Arc<Piece>], all: &[Passage]) -> String {
     let mut text = String::new();
     for card in named.take(MOST_NAMED) {
         let is_about = |place: &usize| card.is_named(&plain(&all[*place].text));
-        let mut places: Vec<usize> = (0..all.len()).rev().filter(is_about).take(NEWEST).collect();
-        places.reverse();
-        let lines = places.into_iter().map(|place| {
+        let places = (0..all.len()).rev().filter(is_about).take(NEWEST);
+        let mut lines = places.map(|place| {
             let passage = &all[place];
             let line = brief(&passage.text, LINE);
             format!("{} {line}\n", code(book, passage))
         });
-        let lines: String = lines.collect();
-        if !lines.is_empty() {
-            text.push_str(&format!("The newest lines with {}:\n{lines}", card.name));
+        if let Some(first) = lines.next() {
+            let name = &card.name;
+            text.push_str(&format!(
+                "The newest line with {name} tells how it is now:\n{first}"
+            ));
+            let older: String = lines.collect();
+            if !older.is_empty() {
+                text.push_str(&format!(
+                    "Older lines with {name}, no longer true where they differ:\n{older}"
+                ));
+            }
         }
     }
     text
@@ -425,7 +432,7 @@ pub fn told_for(
     let mut text = format!(
         "You are a writer and talk with the author of a book beside the book. Nothing that is said here gets into the text of the book.\n\
         1. Answer the question first, plain and to the point, in the language of the author. A small question needs one or two sentences, a large one not more than about 250 words. No headings and no praise.\n\
-        2. What you say about the book stands in the notes and passages below. Put the number behind it where it stands, as it is written there, for example [1.1]. If it does not stand there, say that the book does not say it. Do not fill the gap with a guess.\n\
+        2. What you say about the book stands in the notes and passages below. Put the number behind it where it stands, as it is written there, for example [1.1]. If it does not stand there, say that the book does not say it. Do not fill the gap with a guess. Everything stands in the order of the story: if two lines differ, the lower one is newer, and it tells how things are now.\n\
         3. An idea of yours is called an idea. If you are asked for ideas, give two or three that differ much from each other and fit to the book.\n\
         4. If something does not fit to a note, a card or a passage, say so and say to which one.\n\
         5. Do not go on with the story and do not write its next passage. A line as an example is fine if you are asked for one.\n\

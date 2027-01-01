@@ -59,7 +59,7 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - "Move" and "To the end of the book" end the tie between a pad and its passage. The pad then has "Put into the book" again. The tie also ends when the chapter is split inside the passage or deleted.
 - "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
 - "Ask" opens the side chat for questions as of the place of the pad. What is selected is quoted into the field. In a window of its own, the pad has the side chat beside it, and F8 opens and closes it there.
-- "Check" goes to the next word that is not known, see below.
+- "Check" has the next word that is not known and "Check against the book", see below.
 - The card of a character or of a page of the world that is open beside a pad separates what the story did before the place of the pad from what comes later. A relation that was found in the text also shows how it is at this place.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
@@ -74,6 +74,17 @@ Words that are not known have a wavy line below them, on the page and on the pad
 - The word at the cursor is marked when the cursor leaves it.
 - The button "A" with the tick above the page switches the marks off and on. "Settings" has the same switch, and the English of the book: British, American or both.
 - Books in other languages have no marks. The language is set in the export under "Front and back" and is English at first.
+
+## Check against the book
+
+"Check against the book" compares a text with what the book says up to its place, and lists what does not fit. It is in the menu of the page (the selected paragraphs, or the paragraph that was clicked), in the menu of a chapter (the whole chapter) and under "Check" below a pad (the selected paragraphs, or the whole pad). It runs only after this press.
+
+- Compared are the cards, relationships, places, rules and other pages of the world, events, and what the notes from the text say: who is where, clothes, wounds, what happened. Nothing that comes later in the book counts. A pad is compared with the book up to the place of the pad.
+- First the program looks by itself for another age, another colour of eyes or hair, people who are dead and act, and names that are spelled in another way. Then the local model compares the text part by part. An entry of the model is only shown if its quote stands in the text and its fact stands in the book, and if a second question confirms it.
+- The list stands below the text. A click on the quote goes to it, a click on the fact opens its page. "Change the page" opens the page with the cursor in the field. "Not a mistake" takes the entry out, and it does not come back in later checks. The text is never changed by the check.
+- "Changed" beside an entry means that the quote is no longer in the text. "Check again" compares the text as it is now.
+- Questions to the co-writer and the side chat go first, the check goes on after them. "Stop" ends it and keeps what was found.
+- Without a model, only the first step is done. It knows English words.
 
 ## Role play
 
@@ -209,6 +220,7 @@ Folder of a book:
 | `export.json` | Settings of the export |
 | `asked.json` | The place each question of a side chat was asked about, written when there are some |
 | `taken.json` | The passages that scratch pads were taken from, written when there are some |
+| `checked.json` | What is "not a mistake" in this book, written when there is some |
 | `spelling.json` | Known words of this book and the places that are ignored, written when there are some |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
@@ -240,6 +252,7 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 - The place of the role play is not kept when the book is closed. It starts at the end of the chapter again.
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
 - Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Names, ages and the entries that are offered for the cards are not checked.
+- "Check against the book" can miss things and can list things that are right. It compares with the pages and the notes from the text, not with every sentence of the earlier chapters. What stands in the fields of a card counts for the whole book.
 - No pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.

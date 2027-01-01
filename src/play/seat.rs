@@ -4,6 +4,7 @@ use super::notes::Entry;
 use super::pace::Pace;
 use super::slate::Slate;
 use crate::app::project::Project;
+use crate::proof::{Checks, End};
 use iced::widget::Id;
 use iced::widget::text_editor::Content;
 use quill_book::book::{By, PIECE};
@@ -71,6 +72,7 @@ pub struct Seat {
     pub pace: Cell<Pace>,
     pub fresh: Option<u32>,
     pub entries: Vec<Entry>,
+    pub checks: Checks,
     pub(super) answers: HashMap<u32, Answer>,
     pub(super) places: HashMap<u32, String>,
     pub(super) sent: Option<(u32, String)>,
@@ -125,6 +127,7 @@ impl Seat {
             pace: Cell::default(),
             fresh: None,
             entries: Vec::new(),
+            checks: Checks::default(),
             answers: HashMap::new(),
             places: HashMap::new(),
             sent: None,
@@ -240,6 +243,11 @@ impl Seat {
             Some((_, count, all)) if all > 1 => format!("{does} ({count} of {all})"),
             _ => does.into(),
         })
+    }
+
+    pub(super) fn now_asked(&self) -> (Option<Job>, Option<&str>) {
+        let job = self.asked.as_ref().map(|asked| asked.job);
+        (job, self.waits.as_deref())
     }
 
     pub(super) fn lend<T>(
@@ -368,10 +376,16 @@ impl Seat {
     pub fn next(&mut self, project: &mut Project, line: &mut Line, mind: Option<Mind>) {
         let Some(mind) = mind else {
             self.play.stop();
+            self.checks.stop_all(&End::Bare);
             self.quit(line);
             return;
         };
-        let is_wanted = self.is_busy() || self.is_awake;
+        if !self.play.has_errand()
+            && let Some(errand) = self.checks.next()
+        {
+            self.play.send(errand);
+        }
+        let is_wanted = self.is_busy() || self.is_awake || self.play.has_errand();
         let desk = self.play.again_now().map_or(Desk::Story, |(desk, ..)| desk);
         let question = if is_wanted {
             self.lend_now(project, Play::ask)
@@ -408,10 +422,15 @@ impl Seat {
     }
 
     fn fail(&mut self, project: &mut Project, number: u32, is_declined: bool, why: Option<String>) {
-        let desk = self.asked.take().and_then(|asked| asked.desk);
+        let asked = self.asked.take();
+        let is_check = asked.as_ref().is_some_and(|own| own.job == Job::Check);
+        let desk = asked.and_then(|asked| asked.desk);
         self.clear();
         self.lend_now(project, |play| play.fail(number, is_declined));
         self.take_entries();
+        if is_check {
+            return self.hear_check(why);
+        }
         let Some(desk) = desk else {
             self.play.trouble = None;
             return;
@@ -481,6 +500,7 @@ impl Seat {
             let fresh = self.play.take_fresh();
             self.flows_out(fresh);
             self.take_entries();
+            self.hear_check(None);
         }
         self.clear();
         if let Some(desk) = desk {

@@ -5,7 +5,7 @@ use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
 use crate::pads::{Paper, Take};
 use crate::page::Act;
 use crate::settings::Split;
-use crate::spelling;
+use crate::{proof, spelling};
 use iced::Task;
 use iced::widget::operation;
 use quill_book::find::What;
@@ -118,6 +118,7 @@ pub enum Command {
     SplitPads(Split),
     CopyText,
     Spell(spelling::Act),
+    Check(proof::Act),
     Ask,
     Avoid,
 }
@@ -340,6 +341,7 @@ impl App {
             Command::Ask => return self.ask_here(),
             Command::Avoid => return self.avoid_here(),
             Command::Spell(act) => return self.follow_spelling(act),
+            Command::Check(act) => return self.follow_check(act),
             Command::Italic => project.act_on(paper, Act::Look(Pick::Italic)),
             Command::Bold => project.act_on(paper, Act::Look(Pick::Bold)),
             Command::Scene => project.act_on(paper, Act::Scene),

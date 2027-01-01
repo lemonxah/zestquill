@@ -67,6 +67,7 @@ pub enum Message {
     Heard(window::Id, Box<Message>),
     On(Paper, Box<Message>),
     PadPart(f32),
+    ChecksAt(f32),
     Beside(What, bool),
     Shut,
     Do(Command),
@@ -301,6 +302,7 @@ impl App {
                 let mut book = *book;
                 book.keep_pads_of(&project.book);
                 book.spelling.clone_from(&project.book.spelling);
+                book.cleared.clone_from(&project.book.cleared);
                 project.replace_book(book);
                 self.partner.undone(project, &self.settings);
                 let text = "The old version is back. The newer one was kept in the list.";
@@ -408,6 +410,7 @@ impl App {
                 return self.take(*message);
             }
             Message::PadPart(part) => self.split_at(part),
+            Message::ChecksAt(height) => self.checks_at(height),
             Message::Shut => return self.shut(),
             Message::Beside(what, is_own) => return self.beside(what, is_own),
             Message::Do(command) => return self.follow(command),

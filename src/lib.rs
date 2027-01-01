@@ -7,6 +7,7 @@ pub mod look;
 mod pads;
 pub mod page;
 mod play;
+mod proof;
 mod run;
 pub mod settings;
 pub mod shelf;

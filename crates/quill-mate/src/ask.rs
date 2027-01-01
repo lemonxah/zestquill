@@ -19,6 +19,7 @@ pub enum Job {
     Talk,
     Keep,
     Gather,
+    Check,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,6 +2,7 @@ mod ages;
 mod avoid;
 mod beside;
 mod chats;
+mod check;
 mod field;
 mod flow;
 mod follow;
@@ -282,6 +283,12 @@ fn to_end(tab: Tab) -> Task<app::Message> {
 }
 
 impl App {
+    pub(crate) fn ask_mate(&mut self) {
+        if let Some(project) = &mut self.project {
+            self.partner.next(project, &self.settings);
+        }
+    }
+
     fn mode(&self) -> Option<Mode> {
         self.project.as_ref().map(|project| project.book.way.mode)
     }

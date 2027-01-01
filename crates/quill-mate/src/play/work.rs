@@ -215,6 +215,9 @@ impl Play {
         if self.again.is_some() {
             return self.again_work();
         }
+        if self.errand.is_some() {
+            return Some(Work::Errand);
+        }
         if self.is_resting || self.is_typing {
             return None;
         }
@@ -394,6 +397,11 @@ impl Play {
             Work::Keep => self.form(Job::Keep, self.keeping()?, 700, COOL),
             Work::NameChat(chat) => self.form(Job::Title, self.naming(*chat)?, 60, COOL),
             Work::Again(_) => self.asked_again()?,
+            Work::Errand => {
+                let own = self.errand.clone()?;
+                let asked = (own.system, own.words, own.form);
+                self.form(Job::Check, asked, own.length, COOL)
+            }
         })
     }
 

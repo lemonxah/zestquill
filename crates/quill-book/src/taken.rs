@@ -46,7 +46,7 @@ fn trimmed(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 impl Book {
-    fn whole_paragraphs(&self, chapter: u32, range: &Range<usize>) -> Option<Range<usize>> {
+    pub fn whole_paragraphs(&self, chapter: u32, range: &Range<usize>) -> Option<Range<usize>> {
         self.chapter(chapter)?;
         let text = self.text(chapter);
         let is_touched = |own: &Range<usize>| {

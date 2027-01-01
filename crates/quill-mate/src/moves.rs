@@ -242,7 +242,13 @@ const ANYONE: [&str; 17] = [
     "figure", "stranger", "captain", "voice", "somebody", "someone", "person", "child", "owner",
     "smith", "doctor", "merchant", "thief", "shadow", "creature", "servant", "driver",
 ];
+const PARTS: [&str; 24] = [
+    "with", "who", "whose", "which", "that", "from", "of", "in", "at", "on", "and", "for", "to",
+    "by", "without", "under", "near", "behind", "is", "was", "has", "had", "hiding", "known",
+];
+const STARTS: [&str; 3] = ["a", "an", "the"];
 const FAR: usize = 4;
+const CHUNK: usize = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Last {
@@ -254,6 +260,7 @@ enum Last {
 
 pub struct Mover<'a> {
     card: &'a Card,
+    nouns: Vec<String>,
     others: Vec<&'a Card>,
     pronoun: Pronoun,
     is_first: bool,
@@ -266,6 +273,7 @@ pub struct Moved {
     pub line: usize,
     pub place: usize,
     pub is_sure: bool,
+    pub is_said: bool,
 }
 
 struct Token {
@@ -353,16 +361,63 @@ pub fn pronoun_in(text: &str, card: &Card) -> Pronoun {
     }
 }
 
+fn nouns(who: &str) -> Vec<String> {
+    let chunks = who.split([',', ';', '.', ':', '(', '\u{2014}', '\u{2013}']);
+    let noun = |chunk: &str| {
+        let words = plain(chunk);
+        let (start, rest) = words.split_first()?;
+        let own = rest
+            .iter()
+            .take_while(|word| !PARTS.contains(&word.as_str()));
+        let own: Vec<&String> = own.take(CHUNK).collect();
+        let last = own.last().filter(|_| own.len() < CHUNK)?;
+        let is_noun = STARTS.contains(&start.as_str()) && last.len() > 3;
+        is_noun.then(|| (*last).clone())
+    };
+    chunks.filter_map(noun).collect()
+}
+
+fn named_at(names: &[Vec<String>], words: &[Token]) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    for at in 0..words.len() {
+        let is_here = |name: &&Vec<String>| {
+            let part = words.get(at..at + name.len());
+            part.is_some_and(|part| part.iter().zip(*name).all(|(one, two)| one.word == *two))
+        };
+        let Some(name) = names.iter().find(is_here) else {
+            continue;
+        };
+        match found.last_mut() {
+            Some((_, end)) if *end == at => *end = at + name.len(),
+            _ => found.push((at, at + name.len())),
+        }
+    }
+    found
+}
+
+fn long_names(card: &Card) -> Vec<Vec<String>> {
+    card.names().iter().map(|name| plain(name)).collect()
+}
+
 impl<'a> Mover<'a> {
     pub fn new(card: &'a Card, stage: &'a Stage, known: &str, is_first: bool) -> Self {
         let others = stage.cast.iter().filter(|other| other.name != card.name);
+        let others: Vec<&Card> = others.collect();
+        let is_free = |noun: &String| {
+            let is_in = |text: &str| plain(text).contains(noun);
+            !others
+                .iter()
+                .any(|other| is_in(&other.who) || is_in(&other.name))
+        };
+        let nouns = nouns(&card.who).into_iter().filter(is_free).collect();
         let pronoun = match card.pronoun {
             Pronoun::Unknown => pronoun_in(known, card),
             known => known,
         };
         Self {
             card,
-            others: others.collect(),
+            nouns,
+            others,
             pronoun,
             is_first,
             is_english: is_english(known),
@@ -419,23 +474,31 @@ impl<'a> Mover<'a> {
     }
 
     fn own_at(&self, words: &[Token]) -> Vec<(usize, usize)> {
-        let names = self.card.names();
-        let long: Vec<Vec<String>> = names.iter().map(|name| plain(name)).collect();
-        let mut found: Vec<(usize, usize)> = Vec::new();
-        for at in 0..words.len() {
-            let is_here = |name: &&Vec<String>| {
-                let part = words.get(at..at + name.len());
-                part.is_some_and(|part| part.iter().zip(*name).all(|(one, two)| one.word == *two))
-            };
-            let Some(name) = long.iter().find(is_here) else {
-                continue;
-            };
-            match found.last_mut() {
-                Some((_, end)) if *end == at => *end = at + name.len(),
-                _ => found.push((at, at + name.len())),
+        let nouns = self.nouns.iter();
+        let nouns = nouns.map(|noun| vec!["the".to_owned(), noun.clone()]);
+        let names: Vec<Vec<String>> = long_names(self.card).into_iter().chain(nouns).collect();
+        named_at(&names, words)
+    }
+
+    fn is_by_other(&self, words: &[Token]) -> bool {
+        let is_pronoun = |token: &Token| {
+            let word = token.word.as_str();
+            match self.pronoun {
+                Pronoun::She => word == "he",
+                Pronoun::He => word == "she",
+                _ => false,
             }
-        }
-        found
+        };
+        let names = self.others.iter().map(|card| long_names(card));
+        let names: Vec<Vec<String>> = names.flatten().collect();
+        let is_acting = |(from, to): &(usize, usize)| {
+            let next = words[*to..].iter().find(|token| !is_adverb(&token.word));
+            let acts = next.is_some_and(|next| !next.is_after_stop && is_verb(&next.word));
+            let before = from.checked_sub(1).map(|before| &words[before]);
+            before.is_some_and(|before| is_saying(&before.word))
+                || Self::is_subject(words, *from) && acts
+        };
+        words.first().is_some_and(is_pronoun) || named_at(&names, words).iter().any(is_acting)
     }
 
     fn does_with_body(&self, words: &[Token]) -> bool {
@@ -484,10 +547,9 @@ impl<'a> Mover<'a> {
     }
 
     fn moves_body(&self, words: &[Token]) -> bool {
-        let names = self.card.names();
         let is_own = |word: &str| {
             let own = word.strip_suffix("'s");
-            own.is_some_and(|own| names.iter().any(|name| name == own))
+            own.is_some_and(|own| self.is_called(own))
         };
         words.iter().enumerate().any(|(at, token)| {
             let is_own = is_own(&token.word) || self.is_first && token.word == "my";
@@ -540,8 +602,9 @@ impl<'a> Mover<'a> {
             _ => &[],
         };
         let is_noun = |word: &String| {
+            let is_own = self.nouns.contains(word);
             let word = word.as_str();
-            nouns.contains(&word) || ANYONE.contains(&word)
+            !is_own && (nouns.contains(&word) || ANYONE.contains(&word))
         };
         let is_like =
             |card: &&&Card| card.pronoun == self.pronoun || card.pronoun == Pronoun::Unknown;
@@ -568,6 +631,8 @@ impl<'a> Mover<'a> {
         };
         last == Last::Own
             && words.first().is_some_and(|first| is_own(&first.word))
+            && !self.has_hers(words)
+            && self.own_at(words).is_empty()
             && self.acts(&words[1..])
     }
 
@@ -580,15 +645,117 @@ impl<'a> Mover<'a> {
         })
     }
 
+    fn is_spoken_to(&self, parts: &[String], form: Form) -> bool {
+        let named = |text: &str| self.own_at(&tokens(text)).len();
+        let mut parts = parts.iter();
+        form == Form::Prose && parts.any(|whole| named(whole) > named(&telling(whole, form)))
+    }
+
+    fn has_hers(&self, words: &[Token]) -> bool {
+        words.iter().any(|token| {
+            let own = token.word.strip_suffix("'s");
+            own.is_some_and(|own| self.is_called(own))
+        })
+    }
+
+    fn is_called(&self, word: &str) -> bool {
+        self.nouns.iter().any(|noun| noun == word)
+            || self.card.names().iter().any(|name| name == word)
+    }
+
+    fn is_about_hers(&self, words: &[Token]) -> bool {
+        let others = self.others.iter().map(|card| long_names(card));
+        let others: Vec<Vec<String>> = others.flatten().collect();
+        let first = words.first().map(|token| token.word.as_str());
+        self.has_hers(words)
+            && !matches!(first, Some("she" | "he" | "they"))
+            && named_at(&others, words).is_empty()
+    }
+
+    fn said_beside(&self, parts: &[String], own: &[Option<bool>]) -> Vec<(usize, bool)> {
+        let who = |place: usize| {
+            if own[place].is_some() {
+                return Last::Own;
+            }
+            let words = tokens(&told(&parts[place]));
+            if self.is_by_other(&words) {
+                Last::Other
+            } else if self.is_about_hers(&words) {
+                Last::Own
+            } else {
+                Last::Nobody
+            }
+        };
+        let who: Vec<Last> = (0..parts.len()).map(who).collect();
+        let is_open = |place: &usize| own[*place].is_none() && is_speech(&parts[*place]);
+        let speech = (0..parts.len()).filter(is_open);
+        let found = speech.filter_map(|place| {
+            let before = who[..place].iter().rposition(|own| *own != Last::Nobody);
+            let after = || who[place..].iter().position(|own| *own != Last::Nobody);
+            let near = before.or_else(|| after().map(|more| place + more))?;
+            let is_sure = before.is_some() && own[near] == Some(true);
+            (who[near] == Last::Own).then_some((place, is_sure))
+        });
+        found.collect()
+    }
+
+    fn is_a_talk_of_two(&self, before: &str, lines: &[Vec<String>]) -> bool {
+        let texts = lines.iter().flatten().map(|whole| told(whole));
+        let text = texts.chain([told(before)]).collect::<Vec<_>>().join(" ");
+        let words = plain(&text);
+        let is_stranger = |word: &String| {
+            let is_known = self.nouns.contains(word);
+            let word = word.as_str();
+            let known: [&[&str]; 3] = [&WOMEN, &MEN, &ANYONE];
+            !is_known && word != "voice" && known.iter().any(|nouns| nouns.contains(&word))
+        };
+        let others = self.others.iter().filter(|card| card.is_named(&words));
+        others.count() == 1 && !words.iter().any(is_stranger)
+    }
+
+    fn said_between(
+        &self,
+        before: &str,
+        lines: &[Vec<String>],
+        own: &[Vec<Option<bool>>],
+    ) -> Vec<usize> {
+        let full: Vec<usize> = (0..lines.len())
+            .filter(|line| !lines[*line].is_empty())
+            .collect();
+        let has_speech = |line: usize| lines[line].iter().any(|whole| told(whole) != **whole);
+        let is_bare = |line: usize| lines[line].iter().all(|whole| is_speech(whole));
+        let is_hers = |line: usize| own[line].iter().any(Option::is_some);
+        let mut found: Vec<usize> = Vec::new();
+        for near in full.windows(3) {
+            let [last, line, next] = *near else {
+                continue;
+            };
+            let is_answered = has_speech(next) && !is_bare(next) && !is_hers(next);
+            let is_after_hers = is_hers(last) || found.last() == Some(&last);
+            let is_open = is_bare(line) && !is_hers(line) && !is_after_hers;
+            if is_open
+                && is_answered
+                && !self.is_spoken_to(&lines[line], Form::Prose)
+                && self.is_a_talk_of_two(before, &lines[..=next])
+            {
+                found.push(line);
+            }
+        }
+        found
+    }
+
     pub fn moved(&self, before: &str, text: &str) -> Vec<Moved> {
         let mut last = Last::Nobody;
         for sentence in sentences(before) {
             last = self.follow(last, &telling(&sentence, form(before)));
         }
-        let mut found = Vec::new();
         let form = form(text);
-        for (line, parts) in lines(text).iter().enumerate() {
+        let lines = lines(text);
+        let mut all = Vec::with_capacity(lines.len());
+        for parts in &lines {
             let is_own = self.is_own_line(parts, form);
+            let is_spoken_to = self.is_spoken_to(parts, form);
+            let mut own: Vec<Option<bool>> = vec![None; parts.len()];
             for (place, whole) in parts.iter().enumerate() {
                 let sentence = telling(whole, form);
                 let words = tokens(&sentence);
@@ -600,17 +767,42 @@ impl<'a> Mover<'a> {
                     || self.is_first_subject(&words)
                     || self.moves_body(&words)
                     || self.is_english && self.is_seen_doing(&words);
-                if is_sure || self.is_pronoun_subject(&words, last) {
+                if is_sure || !is_spoken_to && self.is_pronoun_subject(&words, last) {
                     let is_said = place > 0 && is_speech(&parts[place - 1]) && says(&words);
                     let from = place - usize::from(is_said);
-                    found.extend((from..=place).map(|place| Moved {
-                        line,
-                        place,
-                        is_sure,
-                    }));
+                    own[from..=place].fill(Some(is_sure));
                 }
                 last = self.follow(last, &sentence);
             }
+            if form == Form::Prose && !is_spoken_to {
+                for (place, is_sure) in self.said_beside(parts, &own) {
+                    own[place] = Some(is_sure);
+                }
+            }
+            all.push(own);
+        }
+        if form == Form::Prose {
+            for line in self.said_between(before, &lines, &all) {
+                all[line].fill(Some(true));
+            }
+        }
+        let mut found = Vec::new();
+        for (line, (parts, own)) in lines.iter().zip(all).enumerate() {
+            let is_own = self.is_own_line(parts, form);
+            let moved = own.into_iter().enumerate();
+            found.extend(moved.filter_map(|(place, is_sure)| {
+                let whole = &parts[place];
+                let is_said = match form {
+                    Form::Prose => telling(whole, form).len() < whole.len(),
+                    Form::Script => is_own,
+                };
+                is_sure.map(|is_sure| Moved {
+                    line,
+                    place,
+                    is_sure,
+                    is_said,
+                })
+            }));
         }
         found
     }
@@ -643,8 +835,6 @@ mod tests {
             "Jem quickly closes the lid.",
             "It is a cat. When it hisses, Jem jumps.",
             "Jem is standing in the dark now.",
-            "\"Go. Now!\" Jem steps back.",
-            "\"I carry letters,\" Jem says, her voice low. \"All of them.\"",
             "\"Tea,\" Jem quietly says.",
             "Jem's fingers tighten around the cup.",
             "Mara watches Jem sit down.",
@@ -659,6 +849,95 @@ mod tests {
         let places: Vec<usize> = found.iter().map(|moved| moved.place).collect();
         assert_eq!(places, [1, 2]);
         assert_eq!(moved("A.\nIt rains. Jem runs.")[0].line, 1);
+    }
+
+    #[test]
+    fn what_is_said_beside_her_act_is_said_by_her() {
+        let found = |text: &str| -> Vec<(usize, bool, bool)> {
+            let moved = moved(text).into_iter();
+            moved
+                .map(|own| (own.place, own.is_sure, own.is_said))
+                .collect()
+        };
+        assert_eq!(
+            found("Jem nods slowly. \"You seem nervous.\""),
+            [(0, true, false), (1, true, true)]
+        );
+        assert_eq!(
+            found("\"We go,\" Jem says, already at the door. It rains. \"You stay here.\""),
+            [(0, true, true), (2, true, true)]
+        );
+        assert_eq!(
+            found("\"Go. Now!\" Jem steps back."),
+            [(0, false, true), (1, true, false)]
+        );
+        assert_eq!(
+            found("Mara laughs. \"Tea?\" Jem steps back."),
+            [(2, true, false)]
+        );
+        assert_eq!(
+            found("Jem steps back. Mara laughs. \"Tea?\""),
+            [(0, true, false)]
+        );
+        assert_eq!(
+            found("\"I carry letters,\" Jem says, her voice low. \"All of them.\""),
+            [(0, true, true), (1, true, true)]
+        );
+        assert_eq!(
+            found("The lamp in Jem's hand flickers. \"I do my job.\""),
+            [(1, false, true)]
+        );
+        assert_eq!(found("She looks at Jem's boots. \"Tea?\""), []);
+        assert_eq!(found("Mara waits. \"Tea?\""), []);
+        assert_eq!(found("\"Jem,\" she says. \"Tea?\""), []);
+    }
+
+    #[test]
+    fn a_line_between_two_of_the_other_is_hers() {
+        const NONE: [usize; 0] = [];
+        let lines = |text: &str| -> Vec<usize> {
+            let moved = moved(text).into_iter();
+            moved
+                .filter(|own| own.is_sure && own.is_said)
+                .map(|own| own.line)
+                .collect()
+        };
+        let talk = "Mara wipes the table. \"Out,\" she says.\n\n\"Out where?\"\n\n\"Not here.\" Mara looks at the door.";
+        assert_eq!(lines(talk), [2]);
+        assert_eq!(lines(&talk.replace("Out where?", "Jem, sit down.")), NONE);
+        assert_eq!(
+            lines(&talk.replace("the table", "the table with Tobin")),
+            NONE
+        );
+        assert_eq!(
+            lines(&talk.replace("the table", "the table of a guard")),
+            NONE
+        );
+        assert_eq!(
+            lines("\"Out.\"\n\nMara wipes the table. \"Not here.\""),
+            NONE
+        );
+        assert_eq!(lines("Mara waits. \"Out.\"\n\n\"Out where?\""), NONE);
+    }
+
+    #[test]
+    fn a_word_of_her_card_is_a_name_of_her() {
+        let mut stage = book().stage;
+        stage.cast[0].who = "A courier with a broken lantern, the only daughter".into();
+        stage.cast[1].who = "The miller, keeps the ferry".into();
+        let card = stage.card("Jem").unwrap();
+        let mover = Mover::new(card, &stage, BEFORE, false);
+        assert_eq!(mover.nouns, ["courier", "daughter"]);
+        let count = |text: &str| mover.moved(BEFORE, text).len();
+        assert_eq!(count("\"The miller?\" the courier asks."), 2);
+        assert_eq!(count("The courier hesitates, then complies."), 1);
+        assert_eq!(count("The courier's voice sharpens."), 1);
+        assert_eq!(count("Mara looks at the courier with weary eyes."), 0);
+        assert_eq!(count("Mara sees that the courier is soaked through."), 0);
+        stage.cast[1].who = "A courier too".into();
+        let card = stage.card("Jem").unwrap();
+        let mover = Mover::new(card, &stage, BEFORE, false);
+        assert_eq!(mover.nouns, ["daughter"]);
     }
 
     #[test]

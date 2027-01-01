@@ -78,6 +78,7 @@ fn is_for_pads(command: &Command) -> bool {
             | Command::Zoom(_)
             | Command::Pads
             | Command::Spell(_)
+            | Command::Check(_)
     )
 }
 
@@ -181,6 +182,7 @@ impl App {
     pub(super) fn arrange(&mut self) -> Option<Task<Message>> {
         self.keep_pads();
         self.keep_spelling();
+        self.keep_checks();
         let wanted = self.wanted();
         let mut tasks = Vec::new();
         self.panes.retain(|pane| {
@@ -292,6 +294,25 @@ impl App {
         let panels = list + self.settings.side.width + self.settings.play_width;
         let left = self.size.width - BAR_WIDTH - panels;
         self.desk().is_play_left && left >= LEAST_MIDDLE * self.style.size / 14.0
+    }
+
+    pub(crate) fn middle_width(&self) -> f32 {
+        let list = self.settings.list;
+        let list = if list.is_open { list.width } else { 0.0 };
+        let (is_card, is_play) = (self.is_card_open(), self.is_play_shown());
+        let side = if is_card || is_play && !self.desk().is_play_left {
+            self.settings.side.width
+        } else {
+            0.0
+        };
+        let play = if is_play && self.desk().is_play_left {
+            self.settings.play_width
+        } else {
+            0.0
+        };
+        let panels = if self.is_narrow() { 0.0 } else { side + play };
+        let list = if self.is_bare { 0.0 } else { list };
+        self.size.width - BAR_WIDTH - list - panels
     }
 
     pub(crate) fn change_places(&mut self) -> Task<Message> {
