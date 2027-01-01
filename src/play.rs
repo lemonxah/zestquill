@@ -17,7 +17,7 @@ mod pace;
 mod panel;
 mod place;
 pub mod plan;
-mod seat;
+pub(crate) mod seat;
 mod sheets;
 mod slate;
 mod story;

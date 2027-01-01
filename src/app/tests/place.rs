@@ -5,6 +5,7 @@ use crate::play::{DRAFT, FOOT, HEAD, Message as Own};
 use iced::widget::text_editor::{Action, Edit};
 use quill_book::Mode;
 use quill_book::pages::Place;
+use quill_book::quotes::curled;
 use quill_book::samples::long;
 use quill_local::{Mind, News as Heard, State};
 use quill_mate::Job;
@@ -102,10 +103,10 @@ fn three_turns_go_in_before_a_paragraph_and_every_other_byte_stays() {
         assert!(told.contains(NEXT) && !told.contains("The miller pays"));
     }
     rig.show("place-turns");
-    let new = TURNS.map(|(hers, answer)| format!("{hers}\n\n{answer}"));
+    let new = TURNS.map(|(hers, answer)| curled("", &format!("{hers}\n\n{answer}")));
     let new = old.replace(NEXT, &format!("{}\n\n{NEXT}", new.join("\n\n")));
     assert_eq!(rig.text(1), new);
-    assert_eq!(rig.played_at(), LAST);
+    assert_eq!(rig.played_at(), curled("", LAST));
     let changed = rig.chapter_files();
     let is_other = |name: &&String| files[*name] != changed[*name];
     assert_eq!(files.keys().filter(is_other).count(), 1);
@@ -119,7 +120,7 @@ fn three_turns_go_in_before_a_paragraph_and_every_other_byte_stays() {
     }
     assert_eq!(
         (rig.text(1), rig.played_at()),
-        (new.clone(), LAST.to_owned())
+        (new.clone(), curled("", LAST))
     );
     assert_eq!(rig.chapter_files(), changed);
     let folder = rig.project().folder.clone();
@@ -182,7 +183,7 @@ fn a_turn_in_the_middle_is_written_again_corrected_and_taken_out() {
     let mut rig = Rig::at_five();
     let old = rig.text(1);
     let with = |parts: &[&str]| {
-        let parts = parts.iter().map(|part| format!("{part}\n\n"));
+        let parts = parts.iter().map(|part| curled("", &format!("{part}\n\n")));
         old.replace(NEXT, &format!("{}{NEXT}", parts.collect::<String>()))
     };
     rig.cursor(1, NEXT);

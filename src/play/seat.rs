@@ -496,7 +496,7 @@ impl Seat {
             News::Piece(words) => {
                 self.waits = None;
                 if matches!(asked.job, Job::Tell | Job::Talk) {
-                    self.listen(&words);
+                    self.listen(project, &words);
                 }
                 return false;
             }
@@ -505,19 +505,33 @@ impl Seat {
                 self.waits = Some(game);
                 return false;
             }
-            News::End(whole) => self.ended(project, number, &whole),
+            News::End(whole) => {
+                let whole = self.evened(project, whole);
+                self.ended(project, number, &whole);
+            }
             News::Declined => self.fail(project, number, true, None),
             News::Failed(why) => self.fail(project, number, false, Some(why)),
         }
         true
     }
 
-    fn listen(&mut self, words: &str) {
+    fn evened(&self, project: &Project, text: String) -> String {
+        let asked = self.asked.as_ref();
+        let is_story = |own: &&Asked| own.job == Job::Tell && own.desk == Some(Desk::Story);
+        if asked.filter(is_story).is_some() {
+            project.even_quotes(&text)
+        } else {
+            text
+        }
+    }
+
+    fn listen(&mut self, project: &Project, words: &str) {
         if self.is_silent() {
             self.still();
         }
         self.text.push_str(words);
-        let shown = self.play.shown(&self.text);
+        let text = self.evened(project, self.text.clone());
+        let shown = self.play.shown(&text);
         let is_held = shown.len() <= self.shown.len();
         self.shown = shown;
         let pace = self.pace.get_mut();

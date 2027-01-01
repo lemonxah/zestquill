@@ -27,6 +27,7 @@ pub mod parting;
 pub mod pins;
 pub mod places;
 pub mod points;
+pub mod quotes;
 pub mod remarks;
 #[cfg(any(test, feature = "samples"))]
 pub mod samples;
@@ -57,6 +58,7 @@ pub use pads::Pad;
 pub use pins::Pin;
 pub use places::Side;
 pub use points::{Point, Shift, Stand};
+pub use quotes::Quotes;
 pub use remarks::Remark;
 pub use spelling::Spelling;
 pub use spot::{Here, Spot};

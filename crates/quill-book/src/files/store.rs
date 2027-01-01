@@ -211,6 +211,9 @@ impl Store {
 
     pub fn save(&mut self, book: &Book) -> Result<Saved, Trouble> {
         let files = render(book, &self.name);
+        if !self.folder.join(&self.name).exists() {
+            self.known.retain(|path, _| self.folder.join(path).exists());
+        }
         let is_wide = self.is_wide(&files) || plan::is_open(&self.folder);
         if is_wide {
             plan::put(&self.folder, &files)?;

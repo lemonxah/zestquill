@@ -349,7 +349,10 @@ impl App {
         };
         let folder = folder_for(home, &project.book.title);
         match Store::create(&folder, &project.book) {
-            Ok(_) => self.tell(format!("A copy is in {}", folder.display()), None),
+            Ok(_) => self.tell(
+                format!("A copy is in {}", crate::settings::short_path(&folder)),
+                None,
+            ),
             Err(error) => self.tell(error.to_string(), None),
         }
     }
@@ -372,7 +375,9 @@ impl App {
             .unwrap_or(&self.dirs.data)
             .to_owned();
         let result = if is_ours {
-            into_trash(folder, &data_home)
+            let lock = quill_book::files::lock(&folder.join("cache"));
+            let lock = lock.map_err(|error| error.to_string());
+            lock.and_then(|_lock| into_trash(folder, &data_home))
         } else {
             Err("This is not a book of zestquill.".into())
         };

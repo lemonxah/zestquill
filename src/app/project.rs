@@ -10,9 +10,10 @@ use iced::widget::text_editor::Action;
 use quill_book::files::{Damage, Outside, Version};
 use quill_book::pages::{GAP, Place, Sheet, pasted};
 use quill_book::points::walk;
+use quill_book::quotes::{curled, straight};
 use quill_book::steps::Steps;
 use quill_book::words::count;
-use quill_book::{Book, Kind, Part};
+use quill_book::{Book, Kind, Part, Quotes};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -68,6 +69,7 @@ pub struct Project {
     pub split: Split,
     pub moving: Option<u32>,
     pub(crate) put: Option<(u32, bool)>,
+    pub quotes: Quotes,
     first_name: String,
     pub(crate) steps: Steps,
     keeper: Keeper,
@@ -196,6 +198,7 @@ impl Project {
             split: Split::Whole,
             moving: None,
             put: None,
+            quotes: Quotes::default(),
             first_name: String::new(),
             steps: Steps::default(),
             keeper,
@@ -537,8 +540,27 @@ impl Project {
         self.touch();
     }
 
+    pub(crate) fn even_quotes(&self, text: &str) -> String {
+        if self.spelling_kind().is_none() {
+            text.to_owned()
+        } else if self.quotes.is_curly(&self.book) {
+            curled("", text)
+        } else {
+            straight(text)
+        }
+    }
+
+    pub(crate) fn typed_quotes(&self, paper: Paper, text: String) -> String {
+        let is_english = self.spelling_kind().is_some();
+        if is_english && self.quotes.is_curly(&self.book) {
+            curled(self.page_of(paper).before(), &text)
+        } else {
+            text
+        }
+    }
+
     pub fn put_text(&mut self, paper: Paper, text: &str) {
-        let text = pasted(text.trim());
+        let text = self.even_quotes(&pasted(text.trim()));
         if text.is_empty() {
             return;
         }
@@ -625,6 +647,7 @@ impl Project {
 
     pub fn undo(&mut self) {
         if self.steps.back(&mut self.book) {
+            self.page.follow(&self.book);
             self.shown_again();
             self.touch();
         }
@@ -632,6 +655,7 @@ impl Project {
 
     pub fn redo(&mut self) {
         if self.steps.ahead(&mut self.book) {
+            self.page.follow(&self.book);
             self.shown_again();
             self.touch();
         }

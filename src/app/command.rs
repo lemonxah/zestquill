@@ -10,7 +10,7 @@ use iced::Task;
 use iced::widget::operation;
 use quill_book::find::What;
 use quill_book::pages::Pick;
-use quill_book::{Card, Entry, Kind, Note, Owner, Shift, Stand};
+use quill_book::{Card, Entry, Kind, Note, Owner, Quotes, Shift, Stand};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,7 @@ pub enum Command {
     Scene,
     Zoom(i8),
     Dress,
+    Quotes(Quotes),
     ListPanel,
     SidePanel,
     OnlyPage,
@@ -245,7 +246,11 @@ impl App {
             let is_set = matches!(self.popup, Some(Popup::Settings(_)))
                 && matches!(
                     command,
-                    Command::Zoom(_) | Command::Dress | Command::Spell(_) | Command::Check(_)
+                    Command::Zoom(_)
+                        | Command::Dress
+                        | Command::Quotes(_)
+                        | Command::Spell(_)
+                        | Command::Check(_)
                 );
             if !is_kept && !is_set {
                 self.popup = None;
@@ -258,6 +263,10 @@ impl App {
                 self.settings.is_manuscript = !self.settings.is_manuscript;
                 self.dress();
             }
+            Command::Quotes(quotes) => {
+                self.settings.quotes = quotes;
+                self.dress();
+            }
             Command::ListPanel => {
                 self.settings.list.is_open = !self.settings.list.is_open;
                 self.is_bare = false;
@@ -266,7 +275,12 @@ impl App {
                 self.settings.side.is_open = !self.settings.side.is_open;
                 self.is_bare = false;
             }
-            Command::OnlyPage => self.is_bare = !self.is_bare && self.project.is_some(),
+            Command::OnlyPage => {
+                self.is_bare = !self.is_bare && self.project.is_some();
+                if self.is_bare {
+                    self.tell("Esc or F11 brings the rest back.", None);
+                }
+            }
             Command::Settings => return self.open_popup(Popup::Settings(self.settings.text_size)),
             Command::About => return self.open_popup(Popup::About),
             Command::Lore => return self.show_lore(),

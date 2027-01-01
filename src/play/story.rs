@@ -27,7 +27,21 @@ fn place_of(project: &Project, id: Option<u32>) -> Option<Place> {
     Some(Place { sheet, at })
 }
 
+fn names_in(text: &str) -> impl Iterator<Item = String> {
+    let firsts = text.lines().filter_map(|line| line.split(',').next());
+    let words = firsts.flat_map(str::split_whitespace);
+    let names = words.filter(|word| word.starts_with(char::is_uppercase));
+    names.map(str::to_owned)
+}
+
 impl Seat {
+    pub(crate) fn start_names(&self) -> Vec<String> {
+        let fields = self.start.iter();
+        fields
+            .flat_map(|field| names_in(&field.text()).collect::<Vec<_>>())
+            .collect()
+    }
+
     fn begun(&mut self, project: &mut Project) {
         project.page.end_news();
         self.base = Some(Self::base_of(&project.book));
@@ -49,7 +63,8 @@ impl Seat {
 
     fn write(&mut self, project: &mut Project, words: &str) -> bool {
         let last = Self::base_of(&project.book).1;
-        let is_taken = self.lend_here(project, |play| play.write(words));
+        let own = project.even_quotes(words);
+        let is_taken = self.lend_here(project, |play| play.write(&own));
         if !is_taken {
             self.note(Desk::Story);
             return false;
@@ -272,10 +287,10 @@ impl Seat {
         }
         let is_kept = known == text
             || match desk {
-                Desk::Story => project
-                    .book
-                    .place_of(id)
-                    .is_some_and(|place| self.lend(project, |play| play.edit(place, &text))),
+                Desk::Story => project.book.place_of(id).is_some_and(|place| {
+                    let text = project.even_quotes(&text);
+                    self.lend(project, |play| play.edit(place, &text))
+                }),
                 Desk::Chat(chat) => self.edit_talk(project, chat, id, &text),
             };
         if is_kept {

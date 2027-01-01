@@ -6,6 +6,7 @@ Book editor for Linux. All chapters of a book stand in one long page. Characters
 
 ## Install
 
+- Arch Linux: the package `zestquill` in the AUR, for example `yay -S zestquill`.
 - `just install` builds a pacman package from this folder and installs it.
 - `just uninstall` removes it. Books and settings are kept.
 - `just build` only builds the program: `target/release/zestquill`.
@@ -75,6 +76,10 @@ Words that are not known have a wavy line below them, on the page and on the pad
 - The button "A" with the tick above the page switches the marks off and on. "Settings" has the same switch, and the English of the book: British, American or both.
 - Books in other languages have no marks. The language is set in the export under "Front and back" and is English at first.
 
+## Quotation marks
+
+In English books, quotation marks and apostrophes that are typed on the page or on a pad take the form that the book uses most, curly or straight. An empty book gets curly ones. The turns of the role play and the answers of the story get the same form. "New quotation marks" in the settings sets one form for all books. Text that is already in the book, pasted text and the fields of cards stay as they are. Search takes both forms as the same.
+
 ## Check against the book
 
 "Check against the book" compares a text with what the book says up to its place, and lists what does not fit. It is in the menu of the page (the selected paragraphs, or the paragraph that was clicked), in the menu of a chapter (the whole chapter) and under "Check" below a pad (the selected paragraphs, or the whole pad). It runs only after this press.
@@ -111,7 +116,7 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - In the middle of a chapter, turns and answers are put in one after the other, and the text behind them stays as it is. The model is told what is known at this place. With "Lead up to this", which is on at first, it also gets the paragraph behind it, up to 120 words, so that the scene leads there.
 - The buttons at the top of the panel put it on the other side of the page or into a window of its own. The button in that window, or closing it, brings the panel back. On the left side, it stands beside an open card if the window is wide enough. The choice and the size of the window are kept for each book.
 - The model knows the genre, the idea, the storyline, the cards, the relationships, the world and the story lines of the book, as far as they matter for the scene. It is told nothing that stands in later chapters.
-- "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it, and what is already in the book does not change.
+- "Style" decides how the answers in a role play are written. Story: `Jem opens the door. "Is anyone here?"` Script: `Jem: *opens the door* Is anyone here?` Your own text stays as you typed it apart from the form of the quotation marks, and what is already in the book does not change.
 - "Answers" is the length that is asked for: short, medium or long. What each of them means is set in "How this book is written" (gear), 10 to 2000 words, for all books; at first 30, 60 and 140. From 80 words on, the AI goes on with its turn until about that length is reached or it has nothing new to tell. An answer can be shorter or longer.
 - "How this book is written" (gear) sets role play, co-writer or writing alone, the style, the length of the answers, the pace, the planned length, adult stories, sex scenes, the phrases to avoid, whether notes are taken, and who writes.
 - "Pace" has fast, medium, slow and very slow. Fast: every answer moves the story on. Slow and very slow: more description, small steps, no jumps in time, and nothing is solved in passing. "By length" takes the pace from the planned length over all volumes: up to 120 pages fast, up to 380 medium, up to 1200 slow, above that very slow.
@@ -178,6 +183,7 @@ The local model reads the new text after each turn. It reads text that you write
 - The text is pasted or chosen as files, also several at once: TXT, Markdown, HTML, DOCX and ODT. PDF cannot be read.
 - "Read it" gives the text to the local model in parts of about 420 words. Headings, lists and tables are read without the model. The page shows the part, the time that is left and how much was found. "Stop" and "Go on" work at any time, also after the program was closed. The page can be closed while it reads. "Import lore" is coloured while a text is read or waits to be looked through.
 - The role play, the notes and the side chat go first. Reading waits until the model had nothing else to do for 45 seconds, and while a game runs.
+- Mistral Nemo reads the text if it is on this computer, also if another model writes. In tests it got 36 of 49 entries of a text in loose prose, and 35 of 36 of tidy notes. What it missed can be made by hand from "Not sorted in".
 - "Only headings and lists" needs no model. It finds what has a heading of its own or stands in a list, and little in running text.
 
 What was found is listed by kind: characters, places, peoples and groups, magic systems, things, rules, history, languages, story lines, points of the storyline, open questions, ideas, genre and idea of the book. Nothing is in the book until "Take over" is pressed.
@@ -232,7 +238,7 @@ The section "Export" (Ctrl+P) shows the pages of the book beside the settings an
 | Ctrl+Enter | Scene break |
 | Ctrl+E, Ctrl+B | Italics, bold |
 | Ctrl+I | Italics if text is selected, otherwise keep an idea |
-| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+Z, Ctrl+Y | Undo, redo; the page goes to the place that changed |
 | Ctrl+A | Select the chapter, a second time the whole book |
 | Ctrl+K | Find chapters, text, characters, pages, points and ideas |
 | Ctrl+F | Find and replace in the text |

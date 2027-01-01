@@ -6,6 +6,7 @@ use crate::app::project::Project;
 use crate::app::{App, Message, focus};
 use crate::kit::Element;
 use crate::page::Found;
+use crate::play::seat::Seat;
 use crate::settings::Dirs;
 pub use field::{Asked, Where, asks, new_text};
 use iced::{Point, Task};
@@ -48,9 +49,10 @@ pub struct Words {
     speller: Option<Rc<Speller>>,
 }
 
-fn print(kind: Kind, all: &[String], book: &quill_book::Book) -> u64 {
+fn print(kind: Kind, all: &[String], names: &[String], book: &quill_book::Book) -> u64 {
     let mut hasher = DefaultHasher::new();
-    (kind, all, &book.spelling.words, &book.spelling.passed).hash(&mut hasher);
+    (kind, all, names).hash(&mut hasher);
+    (&book.spelling.words, &book.spelling.passed).hash(&mut hasher);
     book.known_names().for_each(|name| name.hash(&mut hasher));
     hasher.finish()
 }
@@ -153,14 +155,18 @@ impl App {
         let Some(project) = &mut self.project else {
             return;
         };
+        let names = self.partner.seat.as_ref().map(Seat::start_names);
+        let names = names.unwrap_or_default();
         let words = &mut self.words;
         let Some(kind) = project.spelling_kind().filter(|_| has_spelling) else {
             (words.print, words.speller) = (None, None);
             return project.spell(None);
         };
-        let new = Some(print(kind, &words.all, &project.book));
+        let new = Some(print(kind, &words.all, &names, &project.book));
         if words.print != new {
-            words.speller = Some(Rc::new(speller(kind, &words.all, &project.book)));
+            let mut speller = speller(kind, &words.all, &project.book);
+            names.iter().for_each(|name| speller.learn(name));
+            words.speller = Some(Rc::new(speller));
             words.print = new;
         }
         project.spell(words.speller.as_ref());

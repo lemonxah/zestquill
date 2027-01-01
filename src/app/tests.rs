@@ -16,6 +16,7 @@ mod pads;
 mod place;
 mod play;
 mod proof;
+mod quotes;
 mod random;
 mod records;
 mod spelling;
@@ -636,6 +637,10 @@ fn a_book_is_open_only_once() {
     assert!(other.app.project.is_none());
     let told = other.app.told.clone().unwrap().text;
     assert!(told.contains("open in another window"), "{told}");
+    other.follow(Command::Trash(folder.clone()));
+    let told = other.app.told.clone().unwrap().text;
+    assert!(told.contains("open in another window"), "{told}");
+    assert!(folder.join("chapters").exists());
     rig.app.end();
     drop(rig.app);
     other.follow(Command::Open(

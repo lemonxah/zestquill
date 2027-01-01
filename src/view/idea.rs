@@ -96,7 +96,12 @@ impl App {
         column![title, content].spacing(4).width(Fill).into()
     }
 
-    fn genre_choice<'a>(&self, title: &'a str, place: usize, known: &str) -> Element<'a> {
+    pub(crate) fn genre_choice<'a>(
+        &self,
+        title: &'a str,
+        place: usize,
+        known: &str,
+    ) -> Element<'a> {
         let mut names = vec![NO_GENRE.to_owned()];
         names.extend(GUIDES.iter().map(|(name, _)| (*name).to_owned()));
         let known = if known.is_empty() { NO_GENRE } else { known }.to_owned();

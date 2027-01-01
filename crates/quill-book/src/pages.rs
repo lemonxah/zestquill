@@ -71,6 +71,10 @@ impl Sheet {
         sources.join(GAP)
     }
 
+    fn written(&self) -> String {
+        self.text().split_off(self.body().min(self.end()))
+    }
+
     pub fn title(&self) -> &str {
         self.paras.first().map_or("", |para| &para.source)
     }
@@ -103,6 +107,29 @@ impl Sheet {
         }
         rest.is_empty()
     }
+}
+
+fn common(one: impl Iterator<Item = u8>, two: impl Iterator<Item = u8>) -> usize {
+    one.zip(two).take_while(|(one, two)| one == two).count()
+}
+
+fn end_of_change(old: &str, new: &str) -> Option<usize> {
+    if old == new {
+        return None;
+    }
+    let first = common(old.bytes(), new.bytes());
+    let least = common(old.bytes().rev(), new.bytes().rev());
+    let least = new.len() - least;
+    let (old, rest) = (&old.as_bytes()[first..], &new.as_bytes()[first..]);
+    let most = new.len() - common(old.iter().rev().copied(), rest.iter().rev().copied());
+    let is_word = |at: usize| {
+        let is_letter = |letter: Option<char>| letter.is_some_and(char::is_alphanumeric);
+        is_letter(new[..at].chars().next_back()) && is_letter(new[at..].chars().next())
+    };
+    let places = (least..=most).rev().filter(|at| new.is_char_boundary(*at));
+    let mut words = places.clone().filter(|at| !is_word(*at));
+    let end = (most..=new.len()).find(|at| new.is_char_boundary(*at));
+    words.next().or(places.clone().next()).or(end)
 }
 
 impl Pages {
@@ -158,6 +185,20 @@ impl Pages {
             let sheet = self.sheet(known, chapter.id, &chapter.title, &body);
             self.sheets.push(sheet);
         }
+    }
+
+    pub fn end_of_change(&self, old: &[Sheet]) -> Option<Place> {
+        let places = self.sheets.iter().enumerate();
+        let mut places = places.filter_map(|(sheet, own)| {
+            let old = old.iter().find(|old| old.id == own.id);
+            let at = match old {
+                Some(old) => end_of_change(&old.written(), &own.written())?,
+                None => 0,
+            };
+            let at = own.body() + at;
+            Some(Place { sheet, at })
+        });
+        places.next()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -311,6 +352,31 @@ mod tests {
         assert_eq!(pages.sheets[0].text(), format!("The Inn\n\n{text}"));
         let last = pages.sheets[0].paras.last().unwrap();
         assert_eq!(last.end(), pages.sheets[0].end());
+    }
+
+    #[test]
+    fn the_end_of_a_change_is_found_in_the_new_text() {
+        assert_eq!(end_of_change("one two", "one two"), None);
+        assert_eq!(end_of_change("one three", "one two three"), Some(8));
+        assert_eq!(end_of_change("one two three", "one three"), Some(4));
+        assert_eq!(end_of_change("\u{e4}", "\u{f6}"), Some(2));
+        assert_eq!(end_of_change("\u{e4}", "\u{103}"), Some(2));
+        assert_eq!(end_of_change("aaa", "aaaa"), Some(4));
+        let mut book = edit::tests::book();
+        let old = Pages::of(&book).sheets;
+        let id = book.chapters[1].id;
+        book.rewrite(id, "New");
+        let pages = Pages::of(&book);
+        let sheet = &pages.sheets[1];
+        let wanted = Place {
+            sheet: 1,
+            at: sheet.end(),
+        };
+        assert_eq!(pages.end_of_change(&old), Some(wanted));
+        assert_eq!(pages.end_of_change(&pages.sheets), None);
+        let old = pages.sheets;
+        book.set_title(id, "Another name");
+        assert_eq!(Pages::of(&book).end_of_change(&old), None);
     }
 
     #[test]

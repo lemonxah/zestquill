@@ -5,12 +5,12 @@ use crate::app::project::Project;
 use crate::app::windows::What;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, Panel, clipped, filled, grip, hinted, label, line, raised, row_button, scroll,
+    Element, Look, Panel, clipped, ended, filled, grip, hinted, line, raised, row_button, scroll,
     small, symbol, symbol_button, text_button, upright, wrapped,
 };
 use crate::page::page;
 use crate::settings::Split;
-use crate::view::list::{dots, head, number, two_lines, with_menu};
+use crate::view::list::{dots, head, two_lines, with_menu, words};
 use iced::widget::{column, container, opaque, responsive, row, space, stack, tooltip};
 use iced::{Bottom, Center, Fill, Point, Size};
 use quill_book::Pad;
@@ -235,24 +235,18 @@ impl App {
         let style = self.style;
         let id = pad.id;
         let is_wide = self.has_width(size, WIDE);
-        let taken = if is_own { 40.0 } else { 210.0 };
-        let taken = taken + if is_wide { style.size * 24.0 } else { 0.0 };
-        let letters = ((size.width - taken) / (style.size * 0.54)).max(8.0) as usize;
         let is_moving = project.moving == Some(id);
         let place = if is_moving {
             "Click the place in the book".to_owned()
         } else {
-            quill_book::words::short(&project.pin_name(id), letters)
+            project.pin_name(id)
         };
         let colour = if pad.is_moved || is_moving {
             style.mark
         } else {
             style.muted
         };
-        let place = row![
-            symbol("pin", 16.0, colour),
-            clipped(label(style, place).color(colour))
-        ];
+        let place = row![symbol("pin", 16.0, colour), ended(style, &place, colour)];
         let place = place.spacing(6).align_y(Center).width(Fill);
         let button = |name: &'static str, look: Look, command: Command, is_possible: bool| {
             let message = is_possible.then_some(Message::Do(command));
@@ -318,8 +312,8 @@ impl App {
         };
         let put = does(put).filter(|_| !project.is_waiting);
         let words = match own.words_selected() {
-            0 => format!("{} words", number(own.words)),
-            selected => format!("Selected: {} words", number(selected)),
+            0 => words(own.words),
+            selected => format!("Selected: {}", words(selected)),
         };
         let used = if pad.is_used { "In the book" } else { "" };
         let slot = |text: String, wide: f32, least: f32| {

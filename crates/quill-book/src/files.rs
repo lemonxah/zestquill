@@ -51,18 +51,29 @@ pub enum Trouble {
 
 pub type Files = std::collections::BTreeMap<String, Vec<u8>>;
 
+fn reason(error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full".into(),
+        ErrorKind::ReadOnlyFilesystem => "The disk can only be read".into(),
+        ErrorKind::PermissionDenied => "There is no permission".into(),
+        _ => {
+            let text = error.to_string();
+            let end = text.find(" (os error").unwrap_or(text.len());
+            text[..end].to_owned()
+        }
+    }
+}
+
 impl fmt::Display for Trouble {
     fn fmt(&self, text: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Missing(path) => write!(text, "There is no project in {}", path.display()),
-            Self::NotOurs(path) => write!(text, "{} is not a project folder", path.display()),
-            Self::Newer => write!(
-                text,
-                "This project was made by a newer version of the program"
-            ),
-            Self::InUse => write!(text, "This project is open in another window"),
+            Self::Missing(path) => write!(text, "There is no book in {}", path.display()),
+            Self::NotOurs(path) => write!(text, "{} is not the folder of a book", path.display()),
+            Self::Newer => write!(text, "This book was made by a newer version of the program"),
+            Self::InUse => write!(text, "This book is open in another window"),
             Self::TooLarge(path) => write!(text, "{} is too large", path.display()),
-            Self::Disk(path, error) => write!(text, "{}: {error}", path.display()),
+            Self::Disk(path, error) => write!(text, "{}: {}", reason(error), path.display()),
             Self::Zip(error) => write!(text, "The archive cannot be used: {error}"),
         }
     }

@@ -1,12 +1,13 @@
 use crate::look::Shade;
 use iced::Size;
-use quill_book::Degree;
 use quill_book::files::write_whole;
+use quill_book::{Degree, Quotes};
 use quill_local::{Mind, Partner};
 use quill_mate::{Lengths, Stale, first_phrases};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use toml::{Table, Value};
 
 pub const LEAST_WIDTH: f32 = 900.0;
 pub const LEAST_HEIGHT: f32 = 600.0;
@@ -16,6 +17,15 @@ pub struct Dirs {
     pub settings: PathBuf,
     pub data: PathBuf,
     pub documents: PathBuf,
+}
+
+pub fn short_path(path: &Path) -> String {
+    let home = std::env::home_dir().filter(|home| home.components().count() > 1);
+    let inside = home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned));
+    match inside {
+        Some(inside) => Path::new("~").join(inside).display().to_string(),
+        None => path.display().to_string(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,6 +98,7 @@ pub struct Settings {
     pub is_talk: bool,
     pub is_leading: bool,
     pub has_spelling: bool,
+    pub quotes: Quotes,
     pub pads: Pads,
     pub checks: f32,
     pub is_looking_up: bool,
@@ -128,6 +139,7 @@ impl Default for Settings {
             is_talk: false,
             is_leading: true,
             has_spelling: true,
+            quotes: Quotes::default(),
             pads: Pads::default(),
             checks: 250.0,
             is_looking_up: false,
@@ -237,6 +249,23 @@ impl Dirs {
     }
 }
 
+fn merged(own: Table, mut known: Table, mut now: Table) -> Table {
+    for (key, own) in own {
+        let all = match (own, known.remove(&key), now.remove(&key)) {
+            (own, Some(known), now) if own == known => now,
+            (Value::Table(own), Some(Value::Table(known)), Some(Value::Table(now))) => {
+                Some(Value::Table(merged(own, known, now)))
+            }
+            (own, ..) => Some(own),
+        };
+        now.extend(all.map(|all| (key, all)));
+    }
+    for (key, _) in known {
+        now.remove(&key);
+    }
+    now
+}
+
 impl Settings {
     pub fn read(dirs: &Dirs) -> Self {
         let text = std::fs::read_to_string(&dirs.settings).unwrap_or_default();
@@ -264,8 +293,16 @@ impl Settings {
         self
     }
 
-    pub fn write(&self, dirs: &Dirs) -> Result<(), String> {
-        let text = toml::to_string(self).map_err(|error| error.to_string())?;
+    pub fn write(&self, dirs: &Dirs, known: &Self) -> Result<(), String> {
+        let table = |own: &Self| Table::try_from(own).map_err(|error| error.to_string());
+        let own = table(self)?;
+        let now = std::fs::read_to_string(&dirs.settings).ok();
+        let now = now.and_then(|text| text.parse::<Table>().ok());
+        let all = match now {
+            Some(now) => merged(own, table(known)?, now),
+            None => own,
+        };
+        let text = toml::to_string(&all).map_err(|error| error.to_string())?;
         write_whole(&dirs.settings, text.as_bytes()).map_err(|error| error.to_string())
     }
 
@@ -307,13 +344,41 @@ mod tests {
             place: desk.play,
         }];
         settings.pads.split = Split::Beside;
-        settings.write(&dirs).unwrap();
+        settings.write(&dirs, &Settings::default()).unwrap();
         assert_eq!(Settings::read(&dirs), settings);
         std::fs::write(&dirs.settings, "width = nan\ntext_size = 900.0").unwrap();
         let read = Settings::read(&dirs);
         assert_eq!((read.width, read.text_size), (1280.0, 24.0));
         std::fs::write(&dirs.settings, "width = [").unwrap();
         assert_eq!(Settings::read(&dirs), Settings::default());
+    }
+
+    #[test]
+    fn two_windows_keep_what_each_of_them_changed() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = Dirs::inside(home.path());
+        let first = Settings {
+            avoided: Some("one\ntwo".into()),
+            ..Settings::default()
+        };
+        first.write(&dirs, &Settings::default()).unwrap();
+        let (mut one, mut two) = (Settings::read(&dirs), Settings::read(&dirs));
+        one.avoided = Some("one\ntwo\nthree".into());
+        one.desks.entry("a".into()).or_default().pad = 3;
+        one.write(&dirs, &first).unwrap();
+        two.list.width = 300.0;
+        two.author = "Somebody".into();
+        two.desks.entry("b".into()).or_default().pad = 4;
+        two.write(&dirs, &first).unwrap();
+        let all = Settings::read(&dirs);
+        assert_eq!((&all.avoided, &all.author), (&one.avoided, &two.author));
+        assert_eq!((all.list, all.side), (two.list, one.side));
+        assert_eq!((all.desks["a"].pad, all.desks["b"].pad), (3, 4));
+        let known = one.clone();
+        one.avoided = None;
+        one.write(&dirs, &known).unwrap();
+        let all = Settings::read(&dirs);
+        assert_eq!((all.avoided, all.author), (None, two.author));
     }
 
     #[test]

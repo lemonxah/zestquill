@@ -5,11 +5,11 @@ use crate::app::popup::Target;
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, SMALL, Style, Way, button_style, clipped, grab, heading, muted, scroll, small,
-    spot, symbol, text_button, wrapped,
+    Element, Look, SMALL, Style, Way, button_style, clipped, ended_small, grab, heading, muted,
+    scroll, small, spot, symbol, text_button, wrapped,
 };
 use crate::view::idea::sign_of;
-use crate::view::list::{face, number};
+use crate::view::list::{face, words};
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, space};
 use iced::{Border, Center, Fill};
@@ -156,9 +156,7 @@ impl App {
     fn point_words(&self, project: &Project, point: &Point) -> String {
         let book = &project.book;
         let chapter = point.chapter.filter(|id| book.chapter(*id).is_some());
-        chapter.map_or(String::new(), |id| {
-            format!("{} words", number(project.words_in(id)))
-        })
+        chapter.map_or(String::new(), |id| words(project.words_in(id)))
     }
 
     fn sign_of_point<'a>(&self, point: &Point) -> Element<'a> {
@@ -179,7 +177,7 @@ impl App {
         let book = &project.book;
         let chapter = point.chapter.filter(|id| book.chapter(*id).is_some());
         let name = chapter.map(|id| book.heading(id)).unwrap_or_default();
-        let name = clipped(small(style, name));
+        let name = ended_small(style, &name, style.muted);
         let head = row![self.sign_of_point(point), name, self.point_dots(point.id)];
         let text = container(self.point_text(point))
             .height(Fill)

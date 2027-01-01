@@ -115,7 +115,7 @@ impl Open {
 
     fn step(&mut self, step: impl FnOnce(&mut Steps, &mut Book) -> bool) -> bool {
         let is_done = step(&mut self.steps, &mut self.book);
-        self.page.sync(&self.book);
+        self.page.follow(&self.book);
         self.changed();
         is_done
     }

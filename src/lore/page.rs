@@ -5,7 +5,7 @@ use crate::kit::{
     Element, Look, SMALL, clipped, filled, heading, label, line, muted, scroll, small,
     symbol_button, wrapped,
 };
-use crate::view::list::number;
+use crate::view::list::{number, words as words_of};
 use iced::widget::{button, column, container, progress_bar, row, space, text};
 use iced::{Background, Border, Center, Fill, Padding, Right};
 use std::time::Duration;
@@ -196,7 +196,7 @@ impl App {
             .on_press(app::Message::Lore(message))
             .style(move |_, status| crate::kit::button_style(style, look, status));
         row![
-            container(muted(style, format!("{} words", number(words)))).width(Fill),
+            container(muted(style, words_of(words))).width(Fill),
             self.away_button(),
             go,
         ]

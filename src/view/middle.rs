@@ -4,12 +4,12 @@ use crate::app::popup::Target;
 use crate::app::project::{Board, Project, Section};
 use crate::app::{App, Message, PAGE, Told};
 use crate::kit::{
-    Element, Look, clipped, filled, line, raised, small, symbol_button, text_button, upright,
+    Element, Look, ended_small, filled, line, raised, small, symbol_button, text_button, upright,
     wrapped,
 };
 use crate::pads::Paper;
 use crate::page::page;
-use crate::view::list::number;
+use crate::view::list::words;
 use iced::widget::{Id, column, container, opaque, row, space, stack};
 use iced::{Bottom, Center, Fill};
 
@@ -126,7 +126,7 @@ impl App {
         let style = self.style;
         let size = style.size;
         let count = |name: &'static str, count: usize| {
-            let text = format!("{name}: {} words", number(count));
+            let text = format!("{name}: {}", words(count));
             container(small(style, text)).width(size * 12.5).clip(true)
         };
         let here = project.chapter_here().map_or(0, |id| project.words_in(id));
@@ -137,7 +137,7 @@ impl App {
         };
         let state = container(small(style, state)).width(size * 7.5).clip(true);
         let trouble = project.trouble.as_deref().unwrap_or_default();
-        let trouble = clipped(small(style, trouble).color(style.danger));
+        let trouble = ended_small(style, trouble, style.danger);
         let here = if selected > 0 {
             count("Selected", selected)
         } else {

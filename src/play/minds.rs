@@ -21,7 +21,7 @@ const WIDE: f32 = 1040.0;
 const NARROW: f32 = 620.0;
 const HERE: &str = "Nothing that these models get leaves this computer. They also read the text, \
                     take the notes and check the answers, whoever writes. \u{201c}Check against the \
-                    book\u{201d} and \u{201c}Check facts\u{201d} use Mistral Nemo if it is here, \
+                    book\u{201d}, \u{201c}Check facts\u{201d} and the import of lore use Mistral Nemo if it is here, \
                     because it found more in tests. While a game holds the graphics card, they wait.";
 const LEAST: f32 = 12.0;
 
@@ -55,6 +55,10 @@ pub enum Need {
 impl Partner {
     pub fn mind(&self, settings: &Settings) -> Option<Mind> {
         ready(&self.states, settings)
+    }
+
+    pub fn judge(&self, settings: &Settings) -> Option<Mind> {
+        judge(&self.states, settings)
     }
 
     pub fn need(&self, settings: &Settings, book: &Book) -> Option<Need> {

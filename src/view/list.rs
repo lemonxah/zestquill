@@ -5,8 +5,9 @@ use crate::app::popup::{Target, line_id};
 use crate::app::project::{Project, Section};
 use crate::app::{App, LIST, Line, Message};
 use crate::kit::{
-    Element, Look, SMALL, Style, Way, clipped, fade, grab, hinted, input, label, land, line,
-    row_button, scroll, small, spot, symbol, symbol_button, text_button, wrapped,
+    Element, Look, SMALL, Style, Way, clipped, ended, ended_small, fade, grab, hinted, input,
+    label, land, line, row_button, scroll, small, spot, symbol, symbol_button, text_button,
+    wrapped,
 };
 use crate::look::shade;
 use iced::widget::{Column, column, container, row, space, stack, tooltip};
@@ -19,6 +20,11 @@ const MORE: f32 = 26.0;
 
 pub fn row_height(style: Style) -> f32 {
     (style.size * 2.3).round()
+}
+
+pub fn words(count: usize) -> String {
+    let name = if count == 1 { "word" } else { "words" };
+    format!("{} {name}", number(count))
 }
 
 pub fn number(count: usize) -> String {
@@ -103,10 +109,8 @@ pub(crate) fn two_lines<'a>(
     } else {
         short(second, 90)
     };
-    let first = label(style, first.to_owned()).color(colour);
-    let second = label(style, second)
-        .size(style.size * SMALL)
-        .color(fade(colour, 0.65));
+    let first = ended(style, first, colour);
+    let second = ended_small(style, &second, fade(colour, 0.65));
     clipped(column![first, second].spacing(1)).into()
 }
 
@@ -200,10 +204,10 @@ impl App {
                     .size(style.size * SMALL)
                     .color(fade(colour, amount))
             };
-            let title = label(style, project.book.heading(chapter.id)).color(colour);
+            let title = ended(style, &project.book.heading(chapter.id), colour);
             let content = row![
                 container(faint(count, 0.7)).width(26).align_x(Right),
-                clipped(title),
+                title,
                 faint(words, 0.6),
                 space().width(MORE - 6.0),
             ]
@@ -384,18 +388,19 @@ impl App {
                 .color(fade(colour, 0.65))
         };
         let first = row![
-            clipped(label(style, book.title.as_str()).color(colour)),
+            ended(style, &book.title, colour),
             faint(crate::shelf::when(book.changed, self.now, self.offset)),
             space().width(MORE - 8.0),
         ]
         .spacing(8)
         .align_y(Center);
         let last = if book.last.is_empty() {
-            format!("{} words", number(book.words))
+            words(book.words)
         } else {
             short(&book.last, 120)
         };
-        let content = column![first, clipped(faint(last))].spacing(2);
+        let last = ended_small(style, &last, fade(colour, 0.65));
+        let content = column![first, last].spacing(2);
         let open = Message::Do(Command::Open(book.folder.clone()));
         let button = row_button(style, content, is_open, open);
         let target = Target::Book(book.folder.clone(), book.is_archived);
@@ -447,11 +452,15 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::number;
+    use super::{number, words};
 
     #[test]
     fn numbers_are_grouped() {
         let all = [0, 12, 999, 1000, 102_345, 1_234_567].map(number);
         assert_eq!(all, ["0", "12", "999", "1,000", "102,345", "1,234,567"]);
+        assert_eq!(
+            [0, 1, 2000].map(words),
+            ["0 words", "1 word", "2,000 words"]
+        );
     }
 }

@@ -226,6 +226,7 @@ impl App {
         self.style = Style::new(is_dark, self.settings.text_size);
         if let Some(project) = &mut self.project {
             project.dress(self.settings.is_manuscript, self.settings.page_size);
+            project.quotes = self.settings.quotes;
         }
     }
 
@@ -283,10 +284,18 @@ impl App {
         self.keep_settings();
     }
 
+    pub(crate) fn fetch_avoided(&mut self) {
+        if self.settings.avoided == self.written.avoided {
+            let now = Settings::read(&self.dirs).avoided;
+            self.settings.avoided.clone_from(&now);
+            self.written.avoided = now;
+        }
+    }
+
     fn keep_settings(&mut self) {
         if self.settings != self.written {
-            self.written = self.settings.clone();
-            if let Err(error) = self.settings.write(&self.dirs) {
+            let known = std::mem::replace(&mut self.written, self.settings.clone());
+            if let Err(error) = self.settings.write(&self.dirs, &known) {
                 self.tell(format!("The settings were not saved: {error}"), None);
             }
         }

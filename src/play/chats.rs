@@ -22,9 +22,8 @@ use quill_mate::sources;
 
 const EMPTY: &str = "Ask about the story: who knows what, what happened where, what could come \
                      next, whether something is logical. The answers name the place in the book \
-                     where it stands.\n\nNothing of this gets into the book. Only \u{201c}Keep in \
-                     the notes\u{201d} and \u{201c}Put on the page\u{201d} below an answer take \
-                     something over.";
+                     where it stands.\n\n\u{201c}Keep in the notes\u{201d} and \u{201c}Put on the \
+                     page\u{201d} below an answer take something over into the book.";
 
 const YOU: f32 = 2.6;
 const SIDES: f32 = 40.0;

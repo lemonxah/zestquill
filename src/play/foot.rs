@@ -117,7 +117,7 @@ impl App {
                 Some(_) => "about the text on the pad or anything in the story",
                 None => "anything about the story",
             };
-            return format!("Ask {what}. {NOTHING}");
+            return format!("Ask {what}.");
         }
         if seat.is_start(book) {
             return "How it begins: your first lines. Left empty, the other side begins.".into();

@@ -1,6 +1,7 @@
 use crate::book::{Book, Piece};
 use crate::mark::{Run, kept};
 use crate::pages::{Change, Edit, GAP, Pages, Para, Place};
+use crate::quotes::plain;
 use crate::words::short;
 use std::ops::Range;
 
@@ -89,6 +90,7 @@ fn match_at(text: &str, needle: &[char], is_exact: bool) -> Option<usize> {
         if needle.peek().is_none() {
             return Some(at);
         }
+        let letter = plain(letter);
         let is_same = if is_exact {
             needle.next() == Some(letter)
         } else {
@@ -105,9 +107,9 @@ fn match_at(text: &str, needle: &[char], is_exact: bool) -> Option<usize> {
 
 pub fn matches(text: &str, words: &str, how: How) -> Vec<Range<usize>> {
     let needle: Vec<char> = if how.is_exact {
-        words.chars().collect()
+        words.chars().map(plain).collect()
     } else {
-        words.to_lowercase().chars().collect()
+        words.to_lowercase().chars().map(plain).collect()
     };
     let mut found = Vec::new();
     if needle.is_empty() {
@@ -413,6 +415,12 @@ mod tests {
         assert_eq!(matches("aaaa", "aa", any), [0..2, 2..4]);
         assert!(matches("\u{130}x", "", any).is_empty());
         assert_eq!(matches("a \u{130}x", "x", any).len(), 1);
+        assert_eq!(
+            matches("I don\u{2019}t", "don't", exact).first(),
+            Some(&(2..9))
+        );
+        let quoted = matches("\"No,\" she", "\u{201c}no,\u{201d}", any);
+        assert_eq!(quoted.first(), Some(&(0..5)));
     }
 
     #[test]

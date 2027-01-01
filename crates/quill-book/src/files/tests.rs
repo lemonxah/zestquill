@@ -858,3 +858,19 @@ fn a_text_that_was_also_changed_outside_is_put_aside_at_the_end() {
     let texts = aside.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
     assert!(texts.into_iter().any(|text| text.contains("My text.")));
 }
+
+#[test]
+fn a_folder_that_was_moved_away_is_written_again_as_a_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("a");
+    let mut book = full();
+    let mut store = Store::create(&folder, &book).unwrap();
+    std::fs::rename(&folder, home.path().join("b")).unwrap();
+    let now = book.now;
+    book.rewrite(now, "Typed after the folder was moved.");
+    store.save(&book).unwrap();
+    drop(store);
+    let opened = Store::open(&folder).unwrap();
+    assert!(opened.damages.is_empty(), "{:?}", opened.damages);
+    assert_same(&opened.book, &book);
+}

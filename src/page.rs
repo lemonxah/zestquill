@@ -257,6 +257,14 @@ impl Page {
         self.flow.get_mut().settle(&self.pages, &self.tints);
     }
 
+    pub fn follow(&mut self, book: &Book) {
+        let old = self.pages.sheets.clone();
+        self.sync(book);
+        if let Some(place) = self.pages.end_of_change(&old) {
+            self.select(place, place);
+        }
+    }
+
     fn find_news(&mut self, book: &Book) {
         self.fresh.clear();
         if self.news.is_empty() {
@@ -377,6 +385,13 @@ impl Page {
         let spot = self.pages.spot(self.at);
         let para = self.pages.para(spot.sheet, spot.para);
         para.map_or(Look::default(), |para| para.shown.look(spot.shown))
+    }
+
+    pub(crate) fn before(&self) -> &str {
+        let spot = self.pages.spot(self.from.min(self.at));
+        let para = self.pages.para(spot.sheet, spot.para);
+        para.and_then(|para| para.shown.text.get(..spot.shown))
+            .unwrap_or_default()
     }
 
     fn put(&self, text: &str, kind: Kind) -> Option<Wish> {

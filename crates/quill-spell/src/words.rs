@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 pub const MARKS: [char; 2] = ['\'', '\u{2019}'];
+const BEFORE: [char; 3] = ['\'', '\u{2018}', '\u{2019}'];
 const HYPHENS: [char; 3] = ['-', '\u{2010}', '\u{2011}'];
 const DASHES: [char; 5] = ['-', '\u{2010}', '\u{2011}', '\u{2013}', '\u{2014}'];
 const JOINTS: [char; 5] = ['.', '/', ':', '@', '_'];
@@ -67,7 +68,7 @@ pub fn words(text: &str) -> Vec<Word<'_>> {
             words.push(Word {
                 text: own,
                 range: start..end,
-                has_mark_before: before.ends_with(MARKS),
+                has_mark_before: before.ends_with(BEFORE),
                 has_mark_after: after.starts_with(MARKS),
                 is_broken_off: is_broken_off(after),
             });

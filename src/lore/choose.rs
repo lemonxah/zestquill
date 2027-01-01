@@ -4,7 +4,7 @@ use crate::kit::{
     Element, Look, SMALL, clipped, label, muted, scroll, small, symbol, symbol_button, text_button,
     wrapped,
 };
-use crate::view::list::number;
+use crate::view::list::words as words_of;
 use crate::view::side::field_style;
 use iced::futures::channel::mpsc::UnboundedSender;
 use iced::widget::{Id, column, container, row, space, text_editor};
@@ -79,7 +79,7 @@ impl Reader {
 impl App {
     fn text_row<'a>(&'a self, place: usize, source: &'a Source, words: usize) -> Element<'a> {
         let style = self.style;
-        let words = format!("{} words", number(words));
+        let words = words_of(words);
         let drop = Some(app::Message::Lore(Message::Drop(place)));
         let drop = symbol_button(style, "x", "Leave this text out", false, drop);
         row![
@@ -158,11 +158,11 @@ impl App {
     pub(super) fn lore_choose_foot(&self) -> Element<'_> {
         let style = self.style;
         let sum = self.reader.sum;
-        let words = number(sum.words);
+        let words = words_of(sum.words);
         let count = match sum.texts {
             0 => String::new(),
-            1 => format!("1 text, {words} words"),
-            many => format!("{many} texts, {words} words"),
+            1 => format!("1 text, {words}"),
+            many => format!("{many} texts, {words}"),
         };
         let has_text = sum.texts > 0;
         let has_model = self.partner.mind(&self.settings).is_some();

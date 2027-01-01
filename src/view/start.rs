@@ -1,6 +1,7 @@
 use crate::app::command::Command;
 use crate::app::{App, Message};
 use crate::kit::{Element, Look, heading, muted, scroll, symbol_button, text_button, wrapped};
+use crate::settings::short_path;
 use crate::symbols;
 use iced::widget::{column, container, row, space, stack, svg};
 use iced::{Center, Fill};
@@ -29,7 +30,7 @@ impl App {
         .align_y(Center);
         let books: Element = if self.shelf.books.is_empty() {
             let home = self.settings.home(&self.dirs);
-            let text = format!("No books yet. New ones are kept in {}.", home.display());
+            let text = format!("No books yet. New ones are kept in {}.", short_path(&home));
             container(wrapped(style, text).color(style.muted))
                 .padding([8, 8])
                 .into()

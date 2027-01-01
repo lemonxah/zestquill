@@ -3,15 +3,18 @@ use crate::app::popup::{Item, NO_GENRE, Named, New, Popup, SHOWN, Seek, Target, 
 use crate::app::project::Project;
 use crate::app::{App, FOUND, Line, Message};
 use crate::kit::{
-    Element, Look, SMALL, Style, check, choice, clipped, fade, filled, heading, input, label, line,
-    muted, raised, row_button, scroll, small, symbol, symbol_button, text_button, wrapped,
+    Element, Look, SMALL, Style, check, choice, clipped, ended, ended_small, fade, filled, heading,
+    input, label, line, muted, raised, row_button, scroll, small, symbol, symbol_button,
+    text_button, wrapped,
 };
 use crate::look::Shade;
 use crate::proof::{Act as Check, Fact, WIKIPEDIA};
+use crate::settings::short_path;
 use crate::spelling::Act;
 use crate::symbols;
 use iced::widget::{Column, column, container, mouse_area, opaque, pin, row, space, stack, svg};
 use iced::{Center, Color, Fill, Point};
+use quill_book::Quotes;
 use quill_book::files::Version;
 use quill_book::find::What;
 use quill_book::genre::GUIDES;
@@ -183,7 +186,8 @@ impl App {
             Message::Lore(crate::lore::Message::Begin(is_on))
         });
         let home = self.settings.home(&self.dirs);
-        let place = small(style, format!("A folder of its own in {}", home.display()));
+        let place = format!("A folder of its own in {}", short_path(&home));
+        let place = ended_small(style, &place, style.muted);
         let buttons = row![
             text_button(style, "Cancel", Look::Outlined, Some(Message::Close)),
             text_button(style, "Create", Look::Primary, Some(make())),
@@ -195,7 +199,7 @@ impl App {
             line_of(style, "Genre", genre),
             line_of(style, "Written as", self.mode_row(new.mode)),
             line_of(style, "Begins with", lore),
-            clipped(place),
+            place,
             container(buttons.spacing(8)).align_right(Fill),
         ];
         sheet(style, 480.0, parts)
@@ -323,9 +327,9 @@ impl App {
         let author = input(style, line_id(Line::Author), "", &own.author, |text| {
             Message::Type(Line::Author, text)
         });
-        let home = own.home(&self.dirs).display().to_string();
+        let home = short_path(&own.home(&self.dirs));
         let choose = text_button(style, "Choose", Look::Outlined, do_it(Command::ChooseHome));
-        let home = row![clipped(muted(style, home)), choose]
+        let home = row![ended(style, &home, style.muted), choose]
             .spacing(8)
             .align_y(Center);
         let about = text_button(style, "About", Look::Flat, do_it(Command::About));
@@ -337,6 +341,7 @@ impl App {
             line_of(style, "Look of the page", dresses.spacing(6)),
             line_of(style, "Spelling", switch),
             line_of(style, "English of this book", self.kinds_row(style)),
+            line_of(style, "New quotation marks", self.quotes_row(style)),
             line_of(style, "Facts", look_up),
             line_of(style, "Your name", author),
             line_of(style, "New books go to", home),
@@ -358,6 +363,20 @@ impl App {
             text_button(style, own.name(), look, choose).into()
         });
         row(kinds).spacing(6).into()
+    }
+
+    fn quotes_row(&self, style: Style) -> Element<'_> {
+        let all = Quotes::ALL.into_iter().map(|own| {
+            let is_chosen = self.settings.quotes == own;
+            let look = if is_chosen {
+                Look::Selected
+            } else {
+                Look::Outlined
+            };
+            let choose = do_it(Command::Quotes(own));
+            text_button(style, own.name(), look, choose).into()
+        });
+        row(all).spacing(6).into()
     }
 
     fn about_sheet(&self) -> Element<'_> {

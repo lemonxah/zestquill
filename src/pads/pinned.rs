@@ -6,6 +6,7 @@ use crate::settings::Split;
 use iced::Point;
 use quill_book::Pin;
 use quill_book::pages::{Edit, Place};
+use quill_book::quotes::is_straight;
 
 const END: Place = Place {
     sheet: usize::MAX,
@@ -230,6 +231,12 @@ impl Project {
     }
 
     pub fn act_on(&mut self, paper: Paper, act: Act) {
+        let act = match act {
+            Act::Put(text) if text.contains(is_straight) => {
+                Act::Put(self.typed_quotes(paper, text))
+            }
+            act => act,
+        };
         let Paper::Pad(id) = paper else {
             return self.act(act);
         };

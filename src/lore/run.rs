@@ -82,7 +82,7 @@ impl App {
         if self.reader.asked.is_some() || self.reader.rests(now) {
             return;
         }
-        let Some(mind) = self.partner.mind(&self.settings) else {
+        let Some(mind) = self.partner.judge(&self.settings) else {
             self.reader.is_on = false;
             self.reader.trouble = self.partner.lack(&self.settings);
             return;

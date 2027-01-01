@@ -1,7 +1,9 @@
 use super::Message as Own;
 use crate::app::Message;
 use crate::kit::Element;
-use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::widget::operation::Scrollable;
+use iced::advanced::widget::operation::scrollable::RelativeOffset;
+use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Event, Length, Rectangle, Size, Vector};
 
@@ -13,6 +15,34 @@ struct Follow<'a> {
 #[derive(Default)]
 struct State {
     offset: f32,
+    heights: [f32; 2],
+}
+
+struct ToEnd<'a> {
+    heights: &'a mut [f32; 2],
+    is_at_end: bool,
+}
+
+impl Operation for ToEnd<'_> {
+    fn traverse(&mut self, _operate: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _translation: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        let heights = [bounds.height, content.height];
+        let is_other = std::mem::replace(self.heights, heights) != heights;
+        if is_other && self.is_at_end {
+            state.snap_to(RelativeOffset {
+                x: None,
+                y: Some(1.0),
+            });
+        }
+    }
 }
 
 pub fn follow<'a>(content: impl Into<Element<'a>>, is_at_end: bool) -> Element<'a> {
@@ -63,7 +93,14 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Follow<'_> {
         limits: &layout::Limits,
     ) -> layout::Node {
         let content = self.content.as_widget_mut();
-        content.layout(&mut tree.children[0], renderer, limits)
+        let node = content.layout(&mut tree.children[0], renderer, limits);
+        let mut to_end = ToEnd {
+            heights: &mut tree.state.downcast_mut::<State>().heights,
+            is_at_end: self.is_at_end,
+        };
+        let inside = &mut tree.children[0];
+        content.operate(inside, Layout::new(&node), renderer, &mut to_end);
+        node
     }
 
     fn operate(

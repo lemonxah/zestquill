@@ -35,6 +35,7 @@ fn told(many: usize) -> String {
 
 impl App {
     pub(super) fn open_avoided(&mut self) -> Task<app::Message> {
+        self.fetch_avoided();
         self.partner.avoided = Field::new(&self.settings.avoided());
         self.open_popup(Popup::Avoid)
     }
@@ -72,6 +73,7 @@ impl App {
         let Some(phrase) = self.phrase_here() else {
             return Task::none();
         };
+        self.fetch_avoided();
         let known = self.settings.avoided();
         if !known.lines().any(|line| line == phrase) {
             self.settings.avoided = Some(format!("{phrase}\n{known}").trim_end().to_owned());

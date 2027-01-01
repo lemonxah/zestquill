@@ -4,14 +4,11 @@ use super::seat::{Seat, Tab};
 use super::{MEASURE, Message, NEAR, TURNS};
 use crate::app::project::Project;
 use crate::app::{self, App};
-use crate::kit::{
-    Element, Look, SMALL, calm, choice, heading, line, scroll, small, text_button, wrapped,
-};
+use crate::kit::{Element, Look, SMALL, calm, heading, line, scroll, small, text_button, wrapped};
 use crate::spelling::{Where, asks};
 use crate::view::side::field_style;
 use iced::widget::{Id, column, container, keyed_column, scrollable, space};
 use iced::{Fill, Size, window};
-use quill_book::genre::GUIDES;
 use quill_book::{By, Desk, Mode};
 
 const START: [(&str, &str); 4] = [
@@ -76,13 +73,7 @@ impl App {
             let editor = calm(asks(self.marked(editor, &own), own, [6, 10]));
             parts = parts.push(column![small(style, title), editor].spacing(4));
         }
-        if project.book.genre.main.is_empty() {
-            let names = GUIDES.iter().map(|(name, _)| (*name).to_owned()).collect();
-            let genre = choice(style, names, None::<String>, |name| {
-                app::Message::Genre(0, name)
-            });
-            parts = parts.push(column![small(style, "Genre"), genre].spacing(4));
-        }
+        parts = parts.push(self.genre_choice("Genre", 0, &project.book.genre.main));
         let parts = parts.padding([6, 14]).max_width(style.size * MEASURE);
         scroll(style, container(parts).center_x(Fill))
             .height(Fill)
