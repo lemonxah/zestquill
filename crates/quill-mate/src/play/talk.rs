@@ -1,6 +1,6 @@
-use super::{Change, Play, Trouble, Work};
+use super::{Change, Pen, Play, Trouble, Work};
 use crate::ask::{self, Form, Job, Question, Side};
-use crate::{checks, fellow, prompts};
+use crate::{checks, fellow, outside, prompts};
 use quill_book::Ask;
 use quill_book::book::{By, Card, Field, Owner};
 use quill_book::chats::Desk;
@@ -168,18 +168,42 @@ impl Play {
         before: Option<u32>,
         wish: &str,
     ) -> Option<Question> {
+        if self.way.pen != Pen::Own && !self.is_talk_home {
+            let question = self.talk_for(chat, before, wish, true)?;
+            if outside::is_fit(&question, &self.book) {
+                return Some(Question {
+                    can_leave: true,
+                    ..question
+                });
+            }
+        }
+        self.talk_for(chat, before, wish, false)
+    }
+
+    fn talk_for(
+        &mut self,
+        chat: u32,
+        before: Option<u32>,
+        wish: &str,
+        is_outside: bool,
+    ) -> Option<Question> {
         let pieces = &self.book.chat(chat)?.pieces;
         let end = pieces.iter().position(|piece| Some(piece.id) == before);
         let at = end.or(pieces.len().checked_sub(1));
         let ask = at.map_or(Ask::default(), |place| self.book.ask_of(&pieces[place]));
-        let talk = fellow::turns(&self.book, &pieces[..end.unwrap_or(pieces.len())], &ask);
-        let room = if self.way.is_large {
-            super::LARGE
-        } else {
-            super::ROOM
-        };
+        let mut talk = fellow::turns(&self.book, &pieces[..end.unwrap_or(pieces.len())], &ask);
         let (then, sight) = fellow::seen_from(&self.book, &ask);
-        let mut told = fellow::told_for(&then, &self.shared, &talk, sight, room);
+        let mut told = if is_outside {
+            let last = talk.pop();
+            talk.retain(|piece| {
+                !piece.is_local && !outside::is_hot(&piece.text, self.book.is_adult)
+            });
+            talk.extend(last);
+            let then = outside::copy(&then, 0);
+            fellow::told_for(&then, &[], &talk, sight, super::LARGE)
+        } else {
+            fellow::told_for(&then, &self.shared, &talk, sight, super::ROOM)
+        };
         told.words.push_str(&fellow::draft(&self.book, &ask));
         let mut turns = prompts::turns(&talk);
         let last = turns.pop_if(|(side, _)| *side == Side::Asks);
@@ -208,6 +232,7 @@ impl Play {
             form: None,
             length: LENGTH,
             heat,
+            can_leave: false,
         })
     }
 
@@ -229,20 +254,39 @@ impl Play {
         if self.talks.is_empty() {
             return;
         }
+        let fine = self.fine_talk(text);
+        if fine == Err(Trouble::Declined) && self.talk_comes_home() {
+            return;
+        }
+        self.is_talk_home = false;
         let chat = self.talks.remove(0);
-        match self.fine_talk(text) {
+        match fine {
             Ok(text) => {
                 let last = self.book.leaf(Desk::Chat(chat)).last();
-                let ask = last.map_or(Ask::default(), |piece| self.book.ask_of(piece));
+                let last = last.map(|piece| (piece.id, self.book.ask_of(piece)));
+                let ask = last.as_ref().map(|(_, ask)| ask.clone());
+                let ask = ask.unwrap_or_default();
                 self.touch(Change::Quiet);
                 let id = self.book.say(chat, By::Mate, &text);
                 if let Some(id) = id {
                     self.book.keep_ask(id, &ask);
                 }
+                if !self.is_out {
+                    let asked = last.map(|(asked, _)| asked);
+                    self.keep_here(chat, asked.into_iter().chain(id));
+                }
                 self.fresh = id;
                 (self.is_resting, self.trouble) = (false, None);
             }
             Err(trouble) => self.trouble = Some(trouble),
+        }
+    }
+
+    fn keep_here(&mut self, chat: u32, ids: impl Iterator<Item = u32>) {
+        for id in ids {
+            if let Some(piece) = self.book.leaf_mut(Desk::Chat(chat), id) {
+                piece.is_local = true;
+            }
         }
     }
 

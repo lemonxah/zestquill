@@ -1,0 +1,290 @@
+genre = "science fiction"
+tone = "quiet close warm"
+
+[[entry]]
+name = "Nadezhda Oyelaran"
+is = "person"
+others = ["Nadia"]
+age = "29"
+pronoun = "she"
+who = "driller"
+look = "shaved head burn"
+speech = "hums; machines"
+wants = "open Old Gallery"
+hides = "heard him knocking"
+arc = "trusts nobody town listen"
+ties = ["Voss", "Ferran", "Adaeze"]
+
+[[entry]]
+name = "Quill Asante"
+is = "person"
+others = ["Asante", "Mr. Quill Asante"]
+age = "60"
+pronoun = "he"
+who = "company"
+look = "small careful"
+wants = "go home"
+hides = "dying"
+
+[[entry]]
+name = "Ferran Oyelaran"
+is = "person"
+others = ["Ferran"]
+pronoun = "he"
+who = "Nadia's father"
+history = "collapse charges"
+
+[[entry]]
+name = "Tobiah Crane"
+is = "person"
+others = ["Tobiah"]
+age = "74"
+pronoun = "he"
+who = "lift"
+look = "hands roots"
+hides = "set them himself"
+
+[[entry]]
+name = "Doctor Imelda Voss"
+is = "person"
+others = ["Doctor Voss", "Imelda Voss"]
+pronoun = "she"
+who = "doctor"
+look = "tall tidy"
+speech = "counts breath afraid"
+history = "came five years ago"
+ties = ["Nadia"]
+
+[[entry]]
+name = "Pim"
+is = "person"
+age = "12"
+pronoun = "he"
+who = "boy carries lamps"
+
+[[entry]]
+name = "Bettany Rusk"
+is = "person"
+others = ["Bettany"]
+age = "40"
+pronoun = "she"
+who = "cook speaker"
+look = "broad"
+hides = "does not believe"
+
+[[entry]]
+name = "Sergeant Loy"
+is = "person"
+others = ["Loy"]
+pronoun = "she"
+who = "chief guards"
+
+[[entry]]
+name = "Ruben Achterberg"
+is = "person"
+others = ["Captain Ruben Achterberg", "Achterberg"]
+pronoun = "he"
+who = "captain Patient Margaret"
+look = "beard burnt"
+hides = "love Bettany"
+
+[[entry]]
+name = "Adaeze"
+is = "person"
+age = "61"
+pronoun = "she"
+who = "Nadia's mother sells buttons"
+hides = "heard it too"
+
+[[entry]]
+name = "Wen"
+is = "person"
+pronoun = "she"
+who = "Asante's clerk"
+look = "thin coats"
+hides = "second book"
+
+[[entry]]
+name = "Marek Dray"
+is = "person"
+others = ["Marek"]
+who = "sets ropes"
+
+[[entry]]
+name = "Olin Dray"
+is = "person"
+others = ["Olin"]
+who = "sets ropes"
+
+[[entry]]
+name = "Miss Ottoline"
+is = "person"
+others = ["Ottoline"]
+who = "teacher"
+
+[[entry]]
+name = "Tessaly"
+is = "place, world"
+text = "small moon crack"
+
+[[entry]]
+name = "The Seam"
+is = "place"
+text = "crack"
+
+[[entry]]
+name = "Hangtown"
+is = "place"
+others = ["Extraction Site Nine"]
+text = "town hangs"
+
+[[entry]]
+name = "The Lid"
+is = "place"
+text = "dome ship docks"
+
+[[entry]]
+name = "The Market"
+is = "place"
+text = "net stalls"
+
+[[entry]]
+name = "The Old Gallery"
+is = "place"
+text = "foam"
+
+[[entry]]
+name = "The pump house"
+is = "place"
+is_extra = true
+
+[[entry]]
+name = "Halloran and Daughter"
+is = "group"
+text = "company owns licence"
+
+[[entry]]
+name = "The Listeners"
+is = "group"
+text = "pump house ears ice"
+"What they believe" = "moon tell something"
+"Customs" = "copper ring"
+"Who leads them" = "Bettany"
+
+[[entry]]
+name = "The Dry Hands"
+is = "group"
+text = "company's guards"
+"Who leads them" = "Loy"
+
+[[entry]]
+name = "The First Twelve"
+is = "group, history, person"
+text = "station scientific"
+
+[[entry]]
+name = "The old water"
+is = "magic, thing, rule"
+text = "remembers"
+"Rules" = "arm's length; order"
+"Limits" = "cannot answer; boiling"
+"What it costs" = "repeats loses"
+
+[[entry]]
+name = "Leavings"
+is = "magic, thing, language, rule"
+text = "dreams places never been"
+
+[[entry]]
+name = "The Patient Margaret"
+is = "thing"
+text = "ship takes water"
+
+[[entry]]
+name = "Sister Agnes"
+is = "thing"
+text = "Nadia's drill dent"
+
+[[entry]]
+name = "Wage tokens"
+is = "thing, rule"
+text = "tin discs hole"
+
+[[entry]]
+name = "The collapse of the Old Gallery"
+is = "history, event"
+text = "thirty-three died"
+when = "twenty-one years ago"
+
+[[entry]]
+name = "Rope law"
+is = "rule"
+text = "cuts rope next ship"
+
+[[entry]]
+name = "The quota"
+is = "rule"
+text = "three months tanks full half"
+
+[[entry]]
+name = "Wall water"
+is = "rule"
+text = "water walls belongs company"
+
+[[entry]]
+name = "Burial"
+is = "rule, group, history"
+text = "dead drill hole lamp count"
+
+[[entry]]
+name = "The language of Hangtown"
+is = "language"
+text = "in out deepling hold on"
+
+[[entry]]
+is = "side"
+text = "Nadia Voss back to each other"
+
+[[entry]]
+is = "point"
+text = "drill breaks knocking"
+
+[[entry]]
+is = "point"
+text = "Nadia recognises says nothing"
+
+[[entry]]
+is = "point"
+text = "Asante orders Old Gallery opened"
+
+[[entry]]
+is = "point"
+text = "Voss finds leavings stop coughing"
+
+[[entry]]
+is = "point"
+text = "Tobiah confesses lift"
+
+[[entry]]
+is = "point"
+text = "Dry Hands clear pump house rope cut"
+
+[[entry]]
+is = "point"
+text = "town stands Old Gallery Sunday listens Ferran"
+
+[[entry]]
+is = "promise"
+text = "who cut the rope"
+
+[[entry]]
+is = "promise"
+text = "company does ship comes back people tanks"
+
+[[entry]]
+is = "idea"
+text = "second book ship"
+
+[[entry]]
+is = "idea"
+text = "chapter depth metres number"

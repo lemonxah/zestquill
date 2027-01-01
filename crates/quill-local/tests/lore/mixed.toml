@@ -1,0 +1,679 @@
+genre = "dark fantasy"
+premise = "nine lamps one goes out"
+about = "leave a promise grandparents"
+
+[[entry]]
+name = "Rowan Teague"
+is = "person"
+others = ["Rowan"]
+age = "31, 26"
+pronoun = "she"
+who = "lamp keeper's daughter"
+look = "sandy hair gap teeth"
+speech = "slowly wick"
+wants = "told not her fault"
+hides = "dance"
+arc = "stops waiting"
+ties = ["Edric", "Tamsin", "Hollis"]
+
+[[entry]]
+name = "Edric Teague"
+is = "person"
+others = ["Edric"]
+age = "64"
+pronoun = "he"
+who = "lamp keeper"
+look = "moustache"
+hides = "Rowan not at the lamp"
+
+[[entry]]
+name = "Queen Isaura"
+is = "person"
+others = ["Isaura Velmont", "Isaura", "the Queen", "the Heron"]
+age = "58"
+pronoun = "she"
+who = "Queen of Karrowmere"
+look = "tall thin"
+speech = "council last"
+wants = "die before kingdom"
+hides = "no longer read"
+ties = ["Lucan"]
+
+[[entry]]
+name = "Tamsin Vole"
+is = "person"
+others = ["Tamsin"]
+age = "23"
+pronoun = "she"
+who = "thief diver"
+look = "small ear"
+speech = "joke afraid"
+wants = "find brother Kit"
+hides = "cut his rope"
+ties = ["Kit"]
+
+[[entry]]
+name = "Brother Aldwin"
+is = "person"
+others = ["Aldwin Pike", "Aldwin", "the Grey Brother"]
+age = "45"
+pronoun = "he"
+who = "monk"
+look = "fat short-sighted ink"
+wants = "one brave thing"
+hides = "key"
+history = "soldier"
+
+[[entry]]
+name = "Lucan Ferrow"
+is = "person"
+others = ["Lucan"]
+age = "39"
+pronoun = "he"
+who = "secretary"
+look = "elegant"
+speech = "soft voice"
+wants = "lamps go out"
+hides = "oil mixed water"
+
+[[entry]]
+name = "Marshal Breck"
+is = "person"
+others = ["Osmund Breck", "Breck"]
+age = "60"
+pronoun = "he"
+who = "commands High Garrow"
+look = "beard plaits"
+speech = "roars"
+history = "shut the gate"
+
+[[entry]]
+name = "Wilhelmina Sark"
+is = "person"
+others = ["Mother Sark"]
+pronoun = "she"
+who = "keeps Wet Candle"
+look = "enormous"
+history = "raised Rowan"
+
+[[entry]]
+name = "Hollis Teague"
+is = "person"
+others = ["Hollis"]
+age = "40"
+pronoun = "he"
+who = "captain Tidewardens"
+look = "moustache black"
+hides = "letters"
+ties = ["Edric"]
+
+[[entry]]
+name = "Junia"
+is = "person"
+age = "6"
+who = "daughter Hollis"
+
+[[entry]]
+name = "Father Benedek"
+is = "person"
+others = ["Benedek"]
+age = "91"
+who = "abbot"
+look = "tiny teeth"
+
+[[entry]]
+name = "Perpetua Lund"
+is = "person"
+pronoun = "she"
+who = "guild master"
+hides = "trout dying"
+
+[[entry]]
+name = "Kit Vole"
+is = "person"
+others = ["Kit"]
+age = "19"
+who = "Tamsin's brother"
+
+[[entry]]
+name = "Sergeant Dobb"
+is = "person"
+others = ["Dobb"]
+who = "Hollis's right hand"
+look = "round"
+speech = "high voice"
+
+[[entry]]
+name = "Agathe Ferrow"
+is = "person"
+others = ["Agathe"]
+who = "Lucan's dead wife"
+
+[[entry]]
+name = "Ysolde Crane"
+is = "person"
+age = "44"
+pronoun = "she"
+who = "rider"
+look = "wooden hand"
+
+[[entry]]
+name = "Sunniva Holm"
+is = "person"
+others = ["Sunniva"]
+age = "48, 70"
+pronoun = "she"
+who = "teacher"
+look = "small big nose"
+
+[[entry]]
+name = "Lord Ambrose Tully"
+is = "person"
+others = ["Ambrose Tully"]
+age = "72"
+pronoun = "he"
+who = "Chancellor"
+
+[[entry]]
+name = "Linnea"
+is = "person"
+who = "mother boat builder"
+
+[[entry]]
+name = "Ottilie Brandt"
+is = "person"
+others = ["Ottilie"]
+age = "53"
+pronoun = "she"
+who = "keeper Widow's Lamp"
+
+[[entry]]
+name = "Jory Penhallow"
+is = "person"
+age = "19"
+who = "keeper fourth lamp"
+
+[[entry]]
+name = "Tam Orrery"
+is = "person"
+others = ["Tam"]
+pronoun = "he"
+who = "servant chemist"
+
+[[entry]]
+name = "Bartholomew Krill"
+is = "person"
+pronoun = "he"
+who = "governor prison"
+
+[[entry]]
+name = "Fennimore"
+is = "person"
+others = ["old Fennimore"]
+who = "blind sells keys"
+
+[[entry]]
+name = "Gudrun Falk"
+is = "person"
+others = ["Gudrun"]
+who = "sheep farmer"
+
+[[entry]]
+name = "Einar Falk"
+is = "person"
+others = ["Einar"]
+who = "sheep farmer"
+
+[[entry]]
+name = "Dame Philippa Roake"
+is = "person"
+others = ["Philippa Roake", "Dame Philippa"]
+who = "quarry owner"
+
+[[entry]]
+name = "Count Valerian Sommerset"
+is = "person"
+others = ["Valerian Sommerset"]
+who = "poems lamp tax"
+
+[[entry]]
+name = "Agnes Tarrow"
+is = "person"
+who = "eel dealer"
+
+[[entry]]
+name = "Saint Orrin"
+is = "person"
+who = "first keeper"
+
+[[entry]]
+name = "Queen Osanna"
+is = "person"
+others = ["Osanna"]
+is_extra = true
+
+[[entry]]
+name = "Mr. Ibsen"
+is = "person"
+is_extra = true
+
+[[entry]]
+name = "Perrin"
+is = "person"
+is_extra = true
+
+[[entry]]
+name = "The Mere"
+is = "place, world"
+others = ["the lake"]
+text = "lake eighty miles"
+
+[[entry]]
+name = "Anwick"
+is = "place"
+text = "capital"
+"What it looks and smells like" = "fish candle fat"
+"Who lives there" = "forty thousand"
+
+[[entry]]
+name = "The Lantern Court"
+is = "place"
+text = "palace kings"
+
+[[entry]]
+name = "Saint Orrin's Rest"
+is = "place"
+others = ["the Rest"]
+text = "monastery rock"
+
+[[entry]]
+name = "Tollen"
+is = "place"
+text = "village Reed Hand"
+
+[[entry]]
+name = "The Wet Candle"
+is = "place"
+text = "inn"
+
+[[entry]]
+name = "High Garrow"
+is = "place"
+text = "fortress quarry"
+
+[[entry]]
+name = "Vellacourt"
+is = "place"
+text = "estate Velmonts"
+
+[[entry]]
+name = "The Sunken Quarter"
+is = "place"
+text = "old Anwick slid lake"
+
+[[entry]]
+name = "The North Hand"
+is = "place"
+text = "hills sheep"
+
+[[entry]]
+name = "The Reed Hand"
+is = "place"
+text = "flat wet"
+
+[[entry]]
+name = "The Stone Hand"
+is = "place"
+text = "quarries"
+
+[[entry]]
+name = "The Orchard Hand"
+is = "place"
+text = "sun autumn"
+
+[[entry]]
+name = "The Salt Hand"
+is = "place"
+text = "not inhabited Long Frost"
+
+[[entry]]
+name = "Carrick Moor"
+is = "place"
+text = "town university"
+
+[[entry]]
+name = "Marrowick"
+is = "place"
+text = "market town eel"
+
+[[entry]]
+name = "The Candle Market"
+is = "place"
+text = "market night"
+
+[[entry]]
+name = "The Cellar of Good Intentions"
+is = "place"
+text = "prison"
+
+[[entry]]
+name = "Garrow Foot"
+is = "place"
+text = "village"
+is_extra = true
+
+[[entry]]
+name = "Karrowmere"
+is = "place, world"
+text = "kingdom lake"
+is_extra = true
+
+[[entry]]
+name = "The keeper's house"
+is = "place"
+text = "two rooms kitchen"
+is_extra = true
+
+[[entry]]
+name = "The Order of Saint Orrin"
+is = "group"
+others = ["the monks"]
+text = "monks"
+"What they believe" = "spoken aloud heard lake"
+Customs = "eyebrows; signs"
+"Who leads them" = "Benedek"
+
+[[entry]]
+name = "The Tidewardens"
+is = "group"
+text = "guard shore riders"
+Customs = "night boat"
+"Who leads them" = "Breck, Ysolde Crane"
+
+[[entry]]
+name = "The Oil Guild"
+is = "group"
+others = ["the guild"]
+text = "merchants trout"
+"Who leads them" = "Perpetua Lund"
+
+[[entry]]
+name = "The Rope Children"
+is = "group"
+text = "divers gang"
+
+[[entry]]
+name = "The Velmonts"
+is = "group"
+text = "royal family"
+
+[[entry]]
+name = "The White Ones"
+is = "group"
+text = "descendants Salt Hand"
+
+[[entry]]
+name = "Keeping"
+is = "magic"
+others = ["the lamps", "the nine lamps", "lamp keeping"]
+text = "keeper lamp"
+Rules = "name lamp book evening"
+Limits = "money; moved"
+"What it costs" = "memory voice"
+
+[[entry]]
+name = "The nine lamps"
+is = "thing, magic, world, group"
+others = ["the lamps"]
+text = "nine lamps shore"
+is_extra = true
+
+[[entry]]
+name = "The Long Guest"
+is = "person, thing, magic, world, history, group"
+text = "sleeps lake"
+
+[[entry]]
+name = "The Lamp Book"
+is = "thing"
+text = "keeper written down"
+
+[[entry]]
+name = "The iron ring"
+is = "thing"
+text = "ring kings nail"
+
+[[entry]]
+name = "Tamsin's rope"
+is = "thing"
+text = "silk rope"
+
+[[entry]]
+name = "The bell of Anwick"
+is = "thing"
+text = "largest bell"
+
+[[entry]]
+name = "Lantern trout"
+is = "thing, world"
+text = "fish stripe"
+
+[[entry]]
+name = "Ombrey moss"
+is = "thing"
+text = "awake two days"
+
+[[entry]]
+name = "The mist heron"
+is = "thing"
+text = "grey tall man"
+
+[[entry]]
+name = "Biscuit"
+is = "person, thing"
+text = "dog"
+
+[[entry]]
+name = "The donkey Bishop"
+is = "person, thing"
+others = ["Bishop"]
+text = "donkey monastery"
+
+[[entry]]
+name = "The White Walk"
+is = "rule, history"
+text = "border Salt Hand alone"
+
+[[entry]]
+name = "Whistling"
+is = "rule"
+text = "nobody whistles water"
+
+[[entry]]
+name = "Boat light"
+is = "rule"
+text = "boat carry light"
+
+[[entry]]
+name = "The dead"
+is = "rule"
+text = "dead burned never buried"
+
+[[entry]]
+name = "Council law"
+is = "rule"
+text = "decide said aloud council chamber"
+
+[[entry]]
+name = "Lamp service"
+is = "rule"
+text = "carries oil barrels two weeks"
+
+[[entry]]
+name = "Sleeper rule"
+is = "rule"
+text = "keeper not drink sleeper"
+is_extra = true
+
+[[entry]]
+name = "Fishbones"
+is = "thing, rule, world"
+text = "silver needles"
+
+[[entry]]
+name = "The coming of the lamp builders"
+is = "history, event"
+text = "lamp builders treaty"
+when = "600 years ago"
+
+[[entry]]
+name = "The Hands War"
+is = "history, event"
+text = "five hands fishing rights"
+
+[[entry]]
+name = "The Long Frost"
+is = "history, event"
+text = "winter fourteen months"
+when = "70 years ago"
+
+[[entry]]
+name = "The Night of the Gate"
+is = "history, event"
+text = "four hundred prisoners"
+when = "22 years ago"
+
+[[entry]]
+name = "The first Velmont"
+is = "history, event"
+text = "Queen Osanna crown"
+when = "190 years ago"
+
+[[entry]]
+name = "Sinking of the quarter"
+is = "history, event"
+text = "part Anwick slides"
+when = "200 years ago"
+is_extra = true
+
+[[entry]]
+name = "The rebellion"
+is = "history, event"
+text = "oil tax"
+is_extra = true
+
+[[entry]]
+name = "The Waking"
+is = "history, event, rule, world, group"
+text = "nobody goes to bed"
+
+[[entry]]
+name = "Old Mere"
+is = "language"
+text = "lamp builders alone awake"
+
+[[entry]]
+is = "main"
+text = "lamps who puts out"
+
+[[entry]]
+is = "side"
+text = "Tamsin brother voice bells"
+
+[[entry]]
+is = "side"
+text = "trial Night of the Gate told forgotten"
+
+[[entry]]
+is = "point"
+text = "lamp Tollen goes out Rowan dancing"
+
+[[entry]]
+is = "point"
+text = "Hollis riders arrests Edric"
+
+[[entry]]
+is = "point"
+text = "Rowan three nights light again"
+
+[[entry]]
+is = "point"
+text = "Rowan Aldwin travel Anwick"
+
+[[entry]]
+is = "point"
+text = "Tamsin steals money page Lamp Book"
+
+[[entry]]
+is = "point"
+text = "Widow's Lamp goes out nobody asleep"
+
+[[entry]]
+is = "point"
+text = "Rowan stands before Queen question"
+
+[[entry]]
+is = "point"
+text = "dive Sunken Quarter rest page"
+
+[[entry]]
+is = "point"
+text = "Edric sent White Walk Rowan"
+
+[[entry]]
+is = "point"
+text = "find ninth lamp keeping"
+
+[[entry]]
+is = "point"
+text = "Lucan puts out Crown Lamp"
+
+[[entry]]
+is = "point"
+text = "Long Guest wakes up"
+
+[[entry]]
+is = "point"
+text = "Rowan offers somebody to talk to"
+
+[[entry]]
+is = "promise"
+text = "who keeping White Lamp seventy years"
+
+[[entry]]
+is = "promise"
+text = "Edric die White Walk"
+
+[[entry]]
+is = "promise"
+text = "page first keepers torn out who"
+
+[[entry]]
+is = "promise"
+text = "Long Guest look like"
+
+[[entry]]
+is = "idea"
+text = "chapter told dog"
+
+[[entry]]
+is = "idea"
+text = "part begins page lamp book"
+
+[[entry]]
+is = "idea"
+text = "lose memory Edric's voice middle sentence"
+
+[[entry]]
+is = "idea"
+text = "bread rolls lamps"
+
+[[doubt]]
+name = "Rowan Teague"
+field = "age"
+values = ["31", "26"]
+
+[[doubt]]
+name = "The Tidewardens"
+field = "Who leads them"
+values = ["Breck", "Ysolde Crane"]

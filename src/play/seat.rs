@@ -1,4 +1,5 @@
 use super::field::Field;
+use super::hosted::{Writers, last_question};
 use super::line::Line;
 use super::notes::Entry;
 use super::pace::Pace;
@@ -10,8 +11,8 @@ use iced::widget::text_editor::Content;
 use quill_book::book::{By, PIECE};
 use quill_book::chance::Chance;
 use quill_book::{Book, Desk, Mode, Owner};
-use quill_local::{Mind, News};
-use quill_mate::{Change, Job, Lengths, Play, Trouble, Way};
+use quill_local::News;
+use quill_mate::{Change, Home, Job, Lengths, Play, Trouble, Way};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -53,7 +54,10 @@ struct Asked {
     number: u32,
     job: Job,
     desk: Option<Desk>,
+    who: Option<&'static str>,
 }
+
+type Known = (u64, u8, bool, Option<Home>);
 
 pub struct Answer {
     pub(super) source: String,
@@ -81,6 +85,7 @@ pub struct Seat {
     text: String,
     asked: Option<Asked>,
     waits: Option<String>,
+    homes: [Cell<Option<Known>>; 2],
     is_awake: bool,
 }
 
@@ -88,9 +93,7 @@ fn told(trouble: &Trouble) -> String {
     match trouble {
         Trouble::Silent => "The answer did not come.".into(),
         Trouble::Declined => {
-            "The model declined to write this. Another one can be chosen under \u{201c}Who \
-             writes\u{201d}."
-                .into()
+            "The model declined. Another one can be chosen under \u{201c}Who writes\u{201d}.".into()
         }
         Trouble::Words => "The answer moved your character or did not fit, twice.".into(),
         Trouble::Young => {
@@ -99,6 +102,9 @@ fn told(trouble: &Trouble) -> String {
         Trouble::Ages(names) => {
             let names = names.join(", ");
             format!("An age is missing before this goes on: {names}")
+        }
+        Trouble::Alone => {
+            "This scene is not sent. A model on this computer is needed for it.".into()
         }
         Trouble::Full => "This book has as many turns as it can hold.".into(),
     }
@@ -136,6 +142,7 @@ impl Seat {
             text: String::new(),
             asked: None,
             waits: None,
+            homes: Default::default(),
             is_awake: false,
         }
     }
@@ -212,12 +219,39 @@ impl Seat {
         if is_ours { &self.shown } else { "" }
     }
 
+    pub fn home_of(&self, project: &Project, tab: Tab) -> Option<Home> {
+        let is_empty = self.slate(tab).draft.is_empty();
+        let key = (project.number(), self.play.rests(), is_empty);
+        let cell = &self.homes[tab as usize];
+        if let Some((number, rests, was_empty, home)) = cell.get()
+            && (number, rests, was_empty) == key
+        {
+            return home;
+        }
+        let words = self.slate(tab).draft.text();
+        let home = match tab {
+            Tab::Talk if is_empty => {
+                let words = last_question(project, self);
+                self.play.talk_home(&project.book, &words)
+            }
+            Tab::Talk => self.play.talk_home(&project.book, &words),
+            Tab::Story if project.book.is_inside() => {
+                let mut book = project.book.clone();
+                book.hold();
+                self.play.home_of(&book, &words)
+            }
+            Tab::Story => self.play.home_of(&project.book, &words),
+        };
+        cell.set(Some((key.0, key.1, key.2, home)));
+        home
+    }
+
     pub fn stand(&self, desk: Desk) -> Option<String> {
         if !self.is_busy_at(desk) {
             return None;
         }
         let asked = self.asked.as_ref()?;
-        if asked.desk != Some(desk) {
+        if asked.desk.is_some_and(|own| own != desk) {
             let text = match (desk, asked.desk) {
                 (_, Some(Desk::Story)) => "Waits until the answer for the story is written",
                 (Desk::Story, _) => "Waits until the side chat is answered",
@@ -229,7 +263,7 @@ impl Seat {
             return Some(format!("Waits until \u{201c}{game}\u{201d} has ended"));
         }
         let does = match asked.job {
-            Job::Start => "Thinks about the beginning",
+            Job::Start | Job::Place => "Thinks about the beginning",
             Job::Card => "Thinks about a character",
             Job::Read => "Reads what happened",
             Job::Judge => "Checks the text",
@@ -237,11 +271,16 @@ impl Seat {
             Job::Gather => "Takes notes",
             Job::Talk => "Writes the answer",
             Job::Keep => "Reads the text",
+            Job::Soften => "Sums up a scene that is not sent",
             _ => "Writes",
+        };
+        let does = match asked.who {
+            Some(who) => format!("{does}: {who}"),
+            None => does.into(),
         };
         Some(match self.again(desk) {
             Some((_, count, all)) if all > 1 => format!("{does} ({count} of {all})"),
-            _ => does.into(),
+            _ => does,
         })
     }
 
@@ -373,20 +412,23 @@ impl Seat {
         self.play.way.lengths = lengths;
     }
 
-    pub fn next(&mut self, project: &mut Project, line: &mut Line, mind: Option<Mind>) {
-        let Some(mind) = mind else {
+    pub fn next(&mut self, project: &mut Project, line: &mut Line, writers: &Writers) {
+        if writers.is_empty() {
             self.play.stop();
             self.checks.stop_all(&End::Bare);
             self.quit(line);
             return;
-        };
+        }
+        if writers.mind.is_none() {
+            self.checks.stop_all(&End::Bare);
+        }
         if !self.play.has_errand()
             && let Some(errand) = self.checks.next()
         {
             self.play.send(errand);
         }
         let is_wanted = self.is_busy() || self.is_awake || self.play.has_errand();
-        let desk = self.play.again_now().map_or(Desk::Story, |(desk, ..)| desk);
+        let desk = self.play.desk_next();
         let question = if is_wanted {
             self.lend_now(project, Play::ask)
         } else {
@@ -401,15 +443,20 @@ impl Seat {
         };
         self.clear();
         let is_story = matches!(question.job, Job::Tell | Job::Mend);
+        let Some(who) = writers.of(question.can_leave) else {
+            self.play.fail(question.number, false);
+            return;
+        };
         self.asked = Some(Asked {
             number: question.number,
             job: question.job,
             desk: self.play.desk_now(),
+            who: writers.program.is_some().then(|| who.name()),
         });
         if is_story {
             self.shown = self.play.shown("");
         }
-        if let Err(error) = line.ask(mind, &question, &project.book) {
+        if let Err(error) = line.ask(&who, &question, &project.book) {
             self.fail(project, question.number, false, Some(error));
         }
     }

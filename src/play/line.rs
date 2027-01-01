@@ -1,7 +1,7 @@
 use crate::app;
 use iced::futures::channel::mpsc::UnboundedSender;
 use quill_book::Book;
-use quill_local::{Desk, Mind, News, Places, Who};
+use quill_local::{Desk, News, Places, Who};
 use quill_mate::Question;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -15,6 +15,8 @@ pub struct Line {
     desk: Option<Desk>,
     #[cfg(test)]
     pub paper: Option<Vec<Question>>,
+    #[cfg(test)]
+    pub asked: Vec<Who>,
     #[cfg(test)]
     pub is_free: bool,
 }
@@ -36,6 +38,8 @@ impl Line {
             #[cfg(test)]
             paper: None,
             #[cfg(test)]
+            asked: Vec::new(),
+            #[cfg(test)]
             is_free: false,
         }
     }
@@ -44,10 +48,11 @@ impl Line {
         self.ring.clone()
     }
 
-    pub fn ask(&mut self, mind: Mind, question: &Question, book: &Book) -> Result<(), String> {
+    pub fn ask(&mut self, who: &Who, question: &Question, book: &Book) -> Result<(), String> {
         #[cfg(test)]
         if let Some(paper) = &mut self.paper {
             paper.push(question.clone());
+            self.asked.push(who.clone());
             return Ok(());
         }
         let desk = self
@@ -57,7 +62,13 @@ impl Line {
         if self.is_free {
             desk.wait_for_games(false);
         }
-        desk.ask(&Who::Own { mind }, question, book, true)
+        desk.ask(who, question, book, !question.can_leave)
+    }
+
+    pub fn keep_to(&self, book: &Book) {
+        if let Some(desk) = &self.desk {
+            desk.keep_to(book);
+        }
     }
 
     pub fn stop(&self, number: u32) {

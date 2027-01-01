@@ -2,7 +2,7 @@ use crate::look::Shade;
 use iced::Size;
 use quill_book::Degree;
 use quill_book::files::write_whole;
-use quill_local::Mind;
+use quill_local::{Mind, Partner};
 use quill_mate::{Lengths, Stale, first_phrases};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -91,6 +91,10 @@ pub struct Settings {
     pub pads: Pads,
     pub checks: f32,
     pub mind: Option<Mind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<Partner>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub agreed: Vec<Partner>,
     pub answers: [usize; 3],
     pub is_scene_kept: bool,
     pub openness: Degree,
@@ -99,6 +103,8 @@ pub struct Settings {
     pub avoided: Option<String>,
     pub list: Panel,
     pub side: Panel,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<Partner, String>,
     pub desks: BTreeMap<String, Desk>,
 }
 
@@ -124,6 +130,8 @@ impl Default for Settings {
             pads: Pads::default(),
             checks: 250.0,
             mind: None,
+            program: None,
+            agreed: Vec::new(),
             answers: Lengths::default().words(),
             is_scene_kept: true,
             openness: Degree::High,
@@ -137,6 +145,7 @@ impl Default for Settings {
                 width: 330.0,
                 is_open: false,
             },
+            models: BTreeMap::new(),
             desks: BTreeMap::new(),
         }
     }
@@ -280,6 +289,9 @@ mod tests {
             shade: Shade::Light,
             author: "A \"writer\"".into(),
             last: "/tmp/a".into(),
+            program: Some(Partner::Gemini),
+            agreed: vec![Partner::Gemini, Partner::Claude],
+            models: [(Partner::Gemini, "helium-low".to_owned())].into(),
             ..Settings::default()
         };
         settings.list.width = 300.0;

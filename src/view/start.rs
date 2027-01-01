@@ -16,6 +16,7 @@ impl App {
         let buttons = row![
             button("New book", Look::Primary, Command::NewBook),
             button("Open \u{2026}", Look::Outlined, Command::OpenOther),
+            button("From a lore text", Look::Outlined, Command::LoreBook),
         ];
         let name = heading(style, "zestquill").size(style.size * 1.7);
         let title = row![

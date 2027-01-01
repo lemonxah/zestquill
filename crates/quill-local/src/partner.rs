@@ -21,7 +21,9 @@ const DECLINES: [&str; 7] = [
     "violat",
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Partner {
     #[default]
@@ -114,6 +116,14 @@ impl Partner {
             Self::Claude => "Claude",
             Self::Grok => "Grok",
             Self::Gemini => "Gemini",
+        }
+    }
+
+    pub fn company(self) -> &'static str {
+        match self {
+            Self::Claude => "Anthropic",
+            Self::Grok => "xAI",
+            Self::Gemini => "Google",
         }
     }
 

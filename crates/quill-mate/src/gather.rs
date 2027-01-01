@@ -359,6 +359,15 @@ fn apply_lines(book: &mut Book, id: u32, chapter: u32, value: &Value) -> Vec<u32
     lines
 }
 
+fn is_told_again(known: &Note, name: &str, about: &str) -> bool {
+    let (one, two) = (roots(&known.text), roots(about));
+    let shared = one.intersection(&two).count();
+    let least = one.len().min(two.len());
+    let is_named = is_same_name(&known.name, name);
+    let is_near = is_named && shared * 10 >= least * 3 || shared * 10 >= least * 7;
+    is_alike(&known.text, about) || least > 0 && is_near
+}
+
 fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
     let seen = word_roots(text);
     let (id, chapter) = (book.pieces[place].id, book.pieces[place].chapter);
@@ -389,7 +398,11 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
             && (holds.iter().any(|own| is_same_name(own, &name))
                 || book.known_note(Kind::Place, &name).is_some());
         let kind = kind.map(|kind| if is_place { Kind::Place } else { kind });
-        if let Some(kind) = kind.filter(|_| is_shown && is_whole && !is_of_one) {
+        let is_thing = kind.is_some_and(|kind| kind != Kind::Thing)
+            && book.known_note(Kind::Thing, &name).is_some();
+        let is_bare = plain(&name).iter().any(|word| word == "world");
+        let is_fine = is_shown && is_whole && !is_of_one && !is_thing && !is_bare;
+        if let Some(kind) = kind.filter(|_| is_fine) {
             let note = Note::new(kind, &short(&name, NAME), &short(&about, ABOUT));
             book.note_fact(id, note);
         }
@@ -398,11 +411,11 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
     for own in rows(value, "events") {
         let (name, about) = (field(own, "name"), short(&field(own, "about"), ABOUT));
         let is_shown = roots(&about).intersection(&roots(text)).count() >= 2;
-        let mut known = book
-            .notes
-            .iter()
-            .filter(|note| Kind::EVENTS.contains(&note.kind));
-        let is_known = known.any(|note| is_alike(&note.text, &about));
+        let is_line = |note: &Note| note.kind.is_line() && is_same_name(&note.name, &name);
+        let is_known = book.notes.iter().any(|note| {
+            let is_event = Kind::EVENTS.contains(&note.kind);
+            is_event && is_told_again(note, &name, &about) || is_line(note)
+        });
         if name.is_empty() || !is_shown || is_known {
             continue;
         }

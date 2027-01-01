@@ -4,8 +4,10 @@ use crate::cast::Stage;
 use crate::chapters::Chapter;
 use crate::files::Loose;
 use crate::front::Matter;
+use crate::genre::Genre;
 use crate::idea::{Idea, Thought};
 use crate::notes::Note;
+use crate::origins::Origin;
 use crate::pads::{Pad, Tie};
 use crate::points::Point;
 use crate::remarks::Remark;
@@ -38,6 +40,8 @@ struct Things {
     names: [String; 3],
     matter: Matter,
     export: Loose,
+    genre: Genre,
+    origins: Vec<Origin>,
     branches: Branches,
 }
 
@@ -69,6 +73,8 @@ impl Things {
             names: [&book.subtitle, &book.author, &book.language].map(String::clone),
             matter: book.matter.clone(),
             export: book.export.clone(),
+            genre: book.genre.clone(),
+            origins: book.origins.clone(),
             branches: book.branches.clone(),
         }
     }
@@ -77,6 +83,7 @@ impl Things {
         (book.stage, book.notes, book.sections) = (self.stage, self.notes, self.sections);
         [book.subtitle, book.author, book.language] = self.names;
         (book.matter, book.export) = (self.matter, self.export);
+        (book.genre, book.origins) = (self.genre, self.origins);
         book.branches = self.branches;
     }
 }

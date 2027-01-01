@@ -38,6 +38,7 @@ pub struct New {
     pub author: String,
     pub genre: String,
     pub mode: quill_book::Mode,
+    pub is_lore: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,6 +72,8 @@ pub enum Popup {
     Ages,
     Avoid,
     Minds,
+    Agree(quill_local::Partner),
+    Line(u32, String),
     Again(Vec<u32>, String),
     Entries,
     Both(Both),

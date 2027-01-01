@@ -1,11 +1,13 @@
-use super::{Play, Question, Work};
+use super::{Pen, Play, Question, Work};
 use crate::ask::{self, Job, Side};
-use crate::{checks, prompts};
+use crate::stale::Hit;
+use crate::{checks, prompts, worn};
 use quill_book::book::By;
 use quill_book::words::{count, is_alike, is_ended, sentences};
 use serde_json::Value;
 
 const MENDS: u32 = 2;
+const MOST: usize = 10;
 const LOOKS_AT: usize = 4;
 const TIRED: usize = 6;
 const LEAST: usize = 2;
@@ -14,10 +16,25 @@ const TOKENS: usize = 3;
 const HOTTER: f32 = 0.95;
 
 impl Play {
+    fn hits(&self, text: &str) -> Vec<Hit> {
+        let mut hits = self.stale.hits(text);
+        if self.stale.is_empty() {
+            return hits;
+        }
+        let places: Vec<(usize, usize)> = hits.iter().map(|hit| (hit.line, hit.place)).collect();
+        let again = worn::again(&self.book, text).into_iter();
+        hits.extend(again.filter(|hit| !places.contains(&(hit.line, hit.place))));
+        hits.sort_by_key(|hit| (hit.line, hit.place));
+        hits.truncate(MOST);
+        hits
+    }
+
     pub(super) fn is_to_mend(&self, text: &str) -> bool {
-        let is_open = |mends: u32| mends < MENDS;
-        let round = self.round.as_ref();
-        round.is_some_and(|round| is_open(round.mends)) && !self.stale.hits(text).is_empty()
+        let Some(round) = self.round.as_ref().filter(|_| self.way.pen != Pen::Hosted) else {
+            return false;
+        };
+        let is_first = round.mends == 0 && !self.hits(text).is_empty();
+        is_first || round.mends < MENDS && !self.stale.hits(text).is_empty()
     }
 
     pub(super) fn tired(&self) -> Vec<String> {
@@ -34,9 +51,9 @@ impl Play {
     }
 
     pub(super) fn mending(&mut self, text: &str) -> Option<Question> {
-        let hits = self.stale.hits(text);
+        let hits = self.hits(text);
         let is_begun = self.round.as_ref()?.told.is_begun();
-        let mut question = self.telling()?;
+        let mut question = self.telling_for(false)?;
         let (words, form) = prompts::mend(&hits);
         let asked = std::mem::replace(&mut question.words, words);
         if is_begun {
@@ -61,7 +78,7 @@ impl Play {
         let wanted = self.wanted(&lent, false);
         let known = checks::faults(text, &wanted);
         let mut mended = text.to_owned();
-        for (place, hit) in self.stale.hits(text).iter().enumerate().rev() {
+        for (place, hit) in self.hits(text).iter().enumerate().rev() {
             let new = ask::field(value, &(place + 1).to_string());
             let most = count(&hit.sentence) * 2 + ROOM;
             let own = sentences(&mended);

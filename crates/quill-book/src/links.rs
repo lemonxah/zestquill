@@ -278,6 +278,7 @@ impl Book {
             }
         });
         self.rename(old, new);
+        self.rename_origins(old, new);
         let swap = |names: &mut Vec<String>| {
             let own = names.iter_mut().filter(|name| *name == old);
             own.for_each(|name| new.clone_into(name));

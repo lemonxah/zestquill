@@ -14,7 +14,7 @@ const SMALL: [&str; 26] = [
     "they", "i", "you", "we", "it", "him", "them", "me", "us", "this", "that", "these", "those",
 ];
 
-pub const FIRST: [&str; 88] = [
+pub const FIRST: [&str; 100] = [
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} spine/back/neck/throat",
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} jaw/jawline/cheek/collarbone/lip",
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} skin/curve/line/arm/hip/thigh",
@@ -103,6 +103,18 @@ pub const FIRST: [&str; 88] = [
     "swallow \u{2026} hard",
     "shadows \u{2026} dance/danced/dancing",
     "hang/hung \u{2026} air",
+    "hang/hung \u{2026} between",
+    "dust motes",
+    "heart \u{2026} hammer/hammering/pound/pounding/race/racing",
+    "voice \u{2026} steady \u{2026} despite",
+    "voice/tone/face \u{2026} carefully/studiously/deliberately \u{2026} neutral/even/blank",
+    "expression/face \u{2026} unreadable",
+    "eyes \u{2026} narrow/narrowed/narrowing",
+    "jaw \u{2026} tighten/clench/clenched",
+    "lie \u{2026} come/came/slip/slid \u{2026} easily/easy/easier/smooth/smoothly",
+    "flicker \u{2026} something/emotion/fear/recognition \u{2026} eyes/face",
+    "silence \u{2026} stretch/stretched/stretches",
+    "speak/spoke \u{2026} volumes",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -232,6 +244,10 @@ impl Stale {
         Self(Arc::default())
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn words(&self, sentence: &str) -> Option<String> {
         let own = plain(sentence);
         let roots: Vec<String> = own.iter().map(|word| root(word).to_owned()).collect();
@@ -329,6 +345,16 @@ mod tests {
             "Their eyes sparkled with mischief.",
             "He tucked a loose strand of hair behind her ear.",
             "She bit her lower lip.",
+            "Dust motes danced in the lamplight.",
+            "The question hangs heavily between them.",
+            "Her heart is hammering.",
+            "Her voice is steady despite the cold.",
+            "His voice was carefully neutral.",
+            "Her expression is unreadable.",
+            "Mara's eyes narrow.",
+            "His jaw tightens.",
+            "The lie comes too easily.",
+            "A flicker of something crosses his face.",
         ] {
             assert!(own.words(text).is_some(), "{text}");
         }

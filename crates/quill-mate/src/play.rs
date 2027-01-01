@@ -2,6 +2,7 @@ mod again;
 mod edit;
 mod errand;
 mod hear;
+mod leave;
 mod longer;
 mod mend;
 mod place;
@@ -16,6 +17,7 @@ use super::gather::Part;
 use super::guard::{self, Bar};
 use super::lengths::Lengths;
 use super::moves::Mover;
+use super::outside::{self, Home};
 use super::pick::{self, Turn};
 use super::recall::{self, Chosen, Shared};
 use super::stale::Stale;
@@ -23,6 +25,7 @@ use super::start::Start;
 use super::{reading, said};
 use again::Again;
 pub use errand::Errand;
+pub use leave::Pen;
 use longer::Told;
 use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Field, Owner, Piece};
@@ -39,7 +42,7 @@ const WISH: usize = 600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Way {
-    pub is_large: bool,
+    pub pen: Pen,
     pub is_staying: bool,
     pub openness: Degree,
     pub is_silent: bool,
@@ -63,11 +66,13 @@ pub enum Trouble {
     Young,
     Ages(Vec<String>),
     Full,
+    Alone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Work {
     Start,
+    Place,
     Card(String),
     Read(Vec<Arc<Piece>>, Vec<u32>),
     Tell,
@@ -81,6 +86,7 @@ enum Work {
     NameChat(u32),
     Again(u32),
     Gather(Vec<Arc<Piece>>, Part),
+    Soften(Vec<Arc<Piece>>),
     Errand,
 }
 
@@ -90,11 +96,13 @@ struct Round {
     is_judged: bool,
     is_ready: bool,
     has_looked: bool,
+    place: Option<String>,
     tries: u32,
     mends: u32,
     faults: Vec<Fault>,
     first: String,
     told: Told,
+    home: Option<Home>,
 }
 
 pub struct Play {
@@ -124,6 +132,9 @@ pub struct Play {
     returned: Option<String>,
     change: Change,
     is_resting: bool,
+    is_out: bool,
+    is_talk_home: bool,
+    rests: u8,
 }
 
 impl Play {
@@ -155,6 +166,9 @@ impl Play {
             returned: None,
             change: Change::None,
             is_resting: false,
+            is_out: false,
+            is_talk_home: false,
+            rests: 0,
         }
     }
 
@@ -212,7 +226,9 @@ impl Play {
 
     fn desk_of(&self, work: &Work) -> Option<Desk> {
         match work {
-            Work::Start | Work::Judge(_) | Work::Tell | Work::Mend(_) => Some(Desk::Story),
+            Work::Start | Work::Place | Work::Judge(_) | Work::Tell | Work::Mend(_) => {
+                Some(Desk::Story)
+            }
             Work::Talk => self.talks.first().copied().map(Desk::Chat),
             Work::Keep => {
                 let chat = self.keep.as_ref().and_then(|keep| keep.chat);
@@ -238,6 +254,7 @@ impl Play {
         match desk {
             Desk::Story => (self.round, self.soon) = (None, None),
             Desk::Chat(chat) => {
+                self.is_talk_home = false;
                 self.talks.retain(|own| *own != chat);
                 let is_other = |keep: &Keep| keep.chat != Some(chat);
                 self.keep = self.keep.take().filter(is_other);
@@ -298,9 +315,8 @@ impl Play {
     }
 
     pub fn memory(&self) -> Vec<Chosen> {
-        let room = if self.way.is_large { LARGE } else { ROOM };
         let then = self.book.at(self.book.moment());
-        recall::choose(&then, &self.shared, room)
+        recall::choose(&then, &self.shared, ROOM)
     }
 
     fn bar(&self, text: &str) -> Option<Trouble> {
@@ -403,6 +419,9 @@ impl Play {
         if let Some(piece) = self.book.piece_mut(place) {
             (piece.is_taken, piece.is_intimate) = (is_taken, is_intimate);
             piece.is_heard = false;
+            if !piece.neutral.is_empty() && !outside::is_hot(&piece.text, true) {
+                piece.neutral.clear();
+            }
         }
         self.find_speakers(place);
     }
@@ -443,8 +462,10 @@ impl Play {
             wishes,
             ..Turn::default()
         };
+        let home = self.first_home();
         self.round = Some(Round {
             turn,
+            home,
             ..Round::default()
         });
     }
@@ -526,12 +547,30 @@ impl Play {
         let work = self.soon.take().or_else(|| self.work())?;
         self.number += 1;
         let question = self.question(&work)?;
+        self.is_out = question.can_leave;
+        if self.way.pen == Pen::Hosted && !self.is_out {
+            self.end_alone(&work);
+            return None;
+        }
         self.now = Some(work);
         Some(question)
     }
 
+    fn keep_unplaced(&mut self) -> bool {
+        let is_placing = self.now == Some(Work::Place);
+        if is_placing {
+            self.now = None;
+            let round = self.round.iter_mut();
+            round.for_each(|round| round.place = Some(String::new()));
+        }
+        is_placing
+    }
+
     pub fn fail(&mut self, number: u32, is_declined: bool) {
         if self.number != number || self.now.is_none() {
+            return;
+        }
+        if is_declined && self.comes_home() {
             return;
         }
         let desk = self.desk_now();
@@ -539,8 +578,13 @@ impl Play {
             self.now = None;
             return self.bring(None);
         }
-        if self.keep_unmended() {
+        if self.keep_unmended() || self.keep_unplaced() {
             return;
+        }
+        if let Some(Work::Soften(pieces)) = &self.now {
+            let pieces = pieces.clone();
+            self.soften(&pieces, &serde_json::Value::Null);
+            self.touch(Change::Quiet);
         }
         let is_keeping = matches!(self.now, Some(Work::Keep));
         self.now = None;

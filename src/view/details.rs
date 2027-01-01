@@ -182,6 +182,7 @@ impl App {
         parts = parts
             .push(self.titled_part("Inside", inside.spacing(4).into()))
             .push(self.links(project))
+            .push(self.lore_places(project, &Entry::Point(id)))
             .push(space().height(20));
         let title = label(style, "Point of the storyline").font(style.strong);
         let head = self.side_head(title.into(), Target::Point(id));

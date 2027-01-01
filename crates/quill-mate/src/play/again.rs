@@ -19,6 +19,10 @@ impl Again {
         self.play.as_deref()
     }
 
+    pub(super) fn play_mut(&mut self) -> Option<&mut Play> {
+        self.play.as_deref_mut()
+    }
+
     fn asked(&self) -> Option<u32> {
         self.play.as_ref().and_then(|play| play.number())
     }
@@ -75,6 +79,7 @@ impl Play {
         let mut play = Self::new(before, self.way, chance);
         play.shared.clone_from(&self.shared);
         play.stale = self.stale.clone();
+        play.rests = self.rests;
         play.older = vec![piece.text.clone()];
         (play.ahead, play.is_leading) = (self.ahead_of(id), self.is_leading);
         let wishes = piece.wishes.iter().cloned();
@@ -106,14 +111,15 @@ impl Play {
         let again = self.again.as_mut()?;
         again.question = again.play.as_mut()?.ask();
         if again.question.is_none() {
-            self.end_again(None);
+            let trouble = again.play.as_mut().and_then(|play| play.trouble.take());
+            self.end_again(trouble);
             return None;
         }
         Some(Work::Again(id))
     }
 
     fn end_again(&mut self, trouble: Option<Trouble>) {
-        self.again = None;
+        (self.again, self.is_talk_home) = (None, false);
         self.trouble = Some(trouble.unwrap_or(Trouble::Words));
         self.touch(Change::Quiet);
     }
@@ -138,6 +144,7 @@ impl Play {
         if let Desk::Chat(_) = desk {
             match self.fine_talk(text) {
                 Ok(text) => self.take_over(desk, id, &text),
+                Err(Trouble::Declined) if self.talk_comes_home() => {}
                 Err(trouble) => self.end_again(Some(trouble)),
             }
             return;
@@ -151,9 +158,17 @@ impl Play {
         };
         play.answer(number, text);
         self.used.clone_from(&play.used);
-        if play.is_writing() {
+        let rests = play.rests;
+        let known = play.lines();
+        let is_writing = play.is_writing();
+        self.rests = self.rests.max(rests);
+        self.take_lines(known);
+        if is_writing {
             return;
         }
+        let Some(play) = self.again.as_mut().and_then(|again| again.play.as_mut()) else {
+            return;
+        };
         let new = play.take_fresh().and_then(|_| play.book.pieces.last());
         let new = new.map(|piece| piece.text.clone());
         let trouble = play.trouble.clone();
@@ -173,13 +188,15 @@ impl Play {
                 }
             }
             Desk::Chat(_) => {
+                let is_here = !self.is_out;
                 if let Some(piece) = self.book.leaf_mut(desk, id) {
                     piece.is_asking = !piece.add_take(text);
+                    piece.is_local |= is_here;
                 }
                 self.touch(Change::Quiet);
             }
         }
-        self.fresh = Some(id);
+        (self.fresh, self.is_talk_home) = (Some(id), false);
         if let Some(again) = &mut self.again {
             again.left.pop_front();
             again.play = None;

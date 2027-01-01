@@ -9,6 +9,7 @@ use crate::front::Matter;
 use crate::genre::Genre;
 use crate::idea::{Idea, Thought};
 use crate::notes::Note;
+use crate::origins::Origin;
 use crate::pads::Pad;
 use crate::points::Point;
 use crate::remarks::Remark;
@@ -148,6 +149,8 @@ pub struct Book {
     #[serde(skip)]
     pub remarks: Vec<Remark>,
     #[serde(skip)]
+    pub origins: Vec<Origin>,
+    #[serde(skip)]
     pub pads: Vec<Pad>,
     #[serde(skip)]
     pub chats: Vec<Chat>,
@@ -283,6 +286,7 @@ impl Book {
         self.check_notes();
         self.check_points();
         self.find_remarks();
+        self.check_origins();
         self.branches = std::mem::take(&mut self.branches).checked();
         self.spelling = std::mem::take(&mut self.spelling).checked();
         self.cleared = std::mem::take(&mut self.cleared).checked(&self);
@@ -309,6 +313,13 @@ impl Book {
 
     pub fn piece_mut(&mut self, place: usize) -> Option<&mut Piece> {
         self.pieces.get_mut(place).map(Arc::make_mut)
+    }
+
+    pub fn set_neutral(&mut self, id: u32, line: &str) {
+        let place = self.place_of(id);
+        if let Some(piece) = place.and_then(|place| self.piece_mut(place)) {
+            piece.neutral = short(line, LINE);
+        }
     }
 
     pub fn place_of(&self, id: u32) -> Option<usize> {

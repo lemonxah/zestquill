@@ -1,13 +1,17 @@
 use super::*;
-use quill_local::State;
+use quill_local::{Ai, State, Who};
 use quill_mate::Question;
 use std::path::PathBuf;
 
 impl App {
     pub fn play_on_paper(&mut self) {
+        self.play_ready();
+        self.partner.line.paper = Some(Vec::new());
+    }
+
+    pub fn play_ready(&mut self) {
         self.partner.states = [State::Here; Mind::ALL.len()];
         (self.partner.has_program, self.partner.is_looked) = (true, true);
-        self.partner.line.paper = Some(Vec::new());
     }
 
     pub fn play_with(&mut self, programs: Vec<PathBuf>) {
@@ -18,6 +22,27 @@ impl App {
         self.partner.shelf = Shelf::new(&places, self.partner.line.ring());
         self.partner.states = self.partner.shelf.states();
         (self.partner.has_program, self.partner.is_looked) = (true, true);
+    }
+
+    pub fn play_accounts(&mut self, folder: PathBuf) {
+        let places = Places {
+            programs: vec![folder],
+            lender: None,
+            ..Places::new(&self.dirs.data)
+        };
+        self.partner.accounts = Accounts::new(&places, self.partner.line.ring());
+    }
+
+    pub fn play_ai(&self, program: quill_local::Partner) -> Ai {
+        self.partner.accounts.read()[program as usize].clone()
+    }
+
+    pub fn play_refused(&self) -> Option<&String> {
+        self.partner.refused.as_ref()
+    }
+
+    pub fn play_who(&self) -> Option<&Who> {
+        self.partner.line.asked.last()
     }
 
     pub fn play_real(&mut self, lender: PathBuf) {

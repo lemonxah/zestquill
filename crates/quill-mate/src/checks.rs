@@ -2,7 +2,7 @@ use super::guard::{self, Bar};
 use super::moves::{Moved, Mover, is_speech};
 use super::stay;
 use super::style::{Form, Style, Tense, is_first, telling, tense};
-use super::worn::Known;
+use super::worn::{self, Known};
 use quill_book::Degree;
 use quill_book::book::{Book, By, Card, Owner};
 use quill_book::way::Mode;
@@ -185,6 +185,8 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
     }
     if wanted.book.way.mode == Mode::Play {
         Known::of(wanted.book).thin(&mut lines);
+    } else {
+        worn::even(wanted.book, &mut lines);
     }
     let mut whole = 0;
     let most = wanted.style.most();

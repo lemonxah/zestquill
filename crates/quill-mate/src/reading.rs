@@ -69,6 +69,24 @@ const STAND: usize = 220;
 const CLOTHES: &str = ", clothes";
 const MOST_NAMES: usize = 6;
 const MOST_THINGS: usize = 3;
+const MOST_OPEN: usize = 2;
+const OPEN: usize = 5;
+const NEXT: [&str; 14] = [
+    "must now",
+    "must decide",
+    "needs to decide",
+    "has to decide",
+    "need to decide",
+    "what to do next",
+    "do next",
+    "say next",
+    "happen next",
+    "happens next",
+    "will do with",
+    "do with this",
+    "next step",
+    "waits for answers",
+];
 
 pub fn is_name(name: &str, text: &str) -> bool {
     let words = plain(name);
@@ -228,6 +246,34 @@ fn source(book: &Book, from: usize, place: usize, note: &Note) -> u32 {
     book.pieces[best].id
 }
 
+fn still_open(book: &Book, text: &str) -> Option<Note> {
+    let known = book.notes.iter().filter(|note| note.kind == Kind::Promise);
+    let known: Vec<BTreeSet<String>> = known.map(|note| roots(&note.text)).collect();
+    let is_new = |sentence: &String| {
+        let own = roots(sentence);
+        let many = own.len();
+        let has = |known: &BTreeSet<String>| own.intersection(known).count() * 10 >= many * 7;
+        many > 0 && !NEXT.iter().any(|next| has_phrase(sentence, next)) && !known.iter().any(has)
+    };
+    let own: Vec<String> = sentences(text).into_iter().filter(is_new).collect();
+    (!own.is_empty()).then(|| Note::open(&own[..own.len().min(MOST_OPEN)].join(" ")))
+}
+
+fn older(book: &Book, chapter: u32) -> Vec<u32> {
+    let is_in = |id: u32| {
+        let place = book.place_of(id);
+        place.is_some_and(|place| book.pieces[place].chapter == chapter)
+    };
+    let own = book.notes.iter().filter(|note| {
+        let is_open = note.kind == Kind::Promise && !note.is_over();
+        let is_free = !note.is_own && !note.is_pinned;
+        is_open && is_free && note.from.is_some_and(is_in)
+    });
+    let own: Vec<u32> = own.map(|note| note.id).collect();
+    let many = (own.len() + 1).saturating_sub(OPEN);
+    own[..many].to_vec()
+}
+
 fn remember(book: &mut Book, from: usize, place: usize, value: &Value, text: &str) {
     let seen = roots(text);
     let now = short(&field(value, "place"), PLACE);
@@ -250,8 +296,13 @@ fn remember(book: &mut Book, from: usize, place: usize, value: &Value, text: &st
         let from = source(book, from, place, &note);
         book.note_fact(from, note);
     }
-    let open = Note::open(&field(value, "open"));
+    let Some(open) = still_open(book, &field(value, "open")) else {
+        return;
+    };
     let from = source(book, from, place, &open);
+    for id in older(book, book.pieces[place].chapter) {
+        book.settle(id, from);
+    }
     book.learn(open, from);
 }
 
@@ -525,6 +576,49 @@ mod tests {
         assert_eq!(book.open_points().len(), 1);
         apply(&mut book, 0, 0, &json!({}), &[]);
         assert!(book.notes.is_empty());
+    }
+
+    #[test]
+    fn open_questions_do_not_pile_up() {
+        let mut book = Book::new("a");
+        book.new_chapter("");
+        let asked = [
+            "Who cut the rope of the bell?",
+            "What is in the letter? Who cut the rope of the bell?",
+            "Mara must now decide what to do.",
+            "Where did the miller go that night?",
+            "Why is the cellar locked with two chains?",
+            "Will Tobin keep his promise to the smith?",
+            "Whose blood is on the white horse?",
+        ];
+        for (place, open) in asked.into_iter().enumerate() {
+            book.add(By::Mate, open, Vec::new());
+            apply(&mut book, place, place, &json!({"open": open}), &[]);
+        }
+        let open = |book: &Book| -> Vec<String> {
+            let open = book.open_points().into_iter();
+            open.map(|note| note.text.clone()).collect()
+        };
+        let wanted = [
+            "What is in the letter?",
+            "Where did the miller go that night?",
+            "Why is the cellar locked with two chains?",
+            "Will Tobin keep his promise to the smith?",
+            "Whose blood is on the white horse?",
+        ];
+        assert_eq!(open(&book), wanted);
+        let before = book.moment_before(book.pieces[6].id).unwrap();
+        assert_eq!(open(&book.at(before))[0], asked[0]);
+        book.new_chapter("");
+        book.add(By::Mate, "Which king is it?", Vec::new());
+        apply(
+            &mut book,
+            7,
+            7,
+            &json!({"open": "Which king has sent the seven riders?"}),
+            &[],
+        );
+        assert_eq!(open(&book).len(), 6);
     }
 
     #[test]

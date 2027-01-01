@@ -206,6 +206,7 @@ fn question(number: u32, words: &str) -> Question {
         form: None,
         length: 120,
         heat: 0.75,
+        can_leave: false,
     }
 }
 

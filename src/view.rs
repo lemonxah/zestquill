@@ -39,6 +39,9 @@ impl App {
             return self.framed(self.home, self.writing(project));
         }
         let mut parts = row![self.bar(project)];
+        if self.is_lore_open() {
+            return self.framed(self.home, parts.push(self.lore_page()).into());
+        }
         if self.settings.list.is_open {
             let width = self.settings.list.width;
             let list = container(self.list(project))

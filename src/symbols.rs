@@ -49,6 +49,7 @@ const SYMBOLS: &[(&str, &[u8])] = symbols![
     "lightbulb",
     "link",
     "list-checks",
+    "lock",
     "maximize",
     "message",
     "message-circle-question-mark",

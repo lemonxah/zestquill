@@ -4006,6 +4006,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quill-import"
+version = "0.2.0"
+dependencies = [
+ "proptest",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "quill-local"
 version = "0.2.0"
 dependencies = [
@@ -4024,6 +4033,7 @@ name = "quill-mate"
 version = "0.2.0"
 dependencies = [
  "quill-book",
+ "serde",
  "serde_json",
 ]
 
@@ -7146,6 +7156,7 @@ dependencies = [
  "jiff",
  "quill-book",
  "quill-export",
+ "quill-import",
  "quill-local",
  "quill-mate",
  "quill-spell",

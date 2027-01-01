@@ -271,7 +271,7 @@ impl App {
         };
         let new = self.head_button("plus", "New character", Command::NewCard);
         column![
-            head(style, "Characters", vec![new]),
+            head(style, "Characters", vec![self.lore_button(), new]),
             self.switch(project),
             space().height(6),
             self.filter(project),
@@ -313,7 +313,9 @@ impl App {
                 .push(self.group_head("Ideas", hint, Command::Think))
                 .push(self.thought_rows(project));
         }
-        let mut top = column![head(style, section.name(), Vec::new())];
+        let has_lore = matches!(section, Section::World | Section::Events | Section::Lines);
+        let buttons = has_lore.then(|| self.lore_button());
+        let mut top = column![head(style, section.name(), buttons.into_iter().collect())];
         if section.board().is_some() {
             top = top.push(self.switch(project)).push(space().height(6));
         }
@@ -359,7 +361,7 @@ impl App {
             .size(style.size * SMALL);
         let rows = scroll(style, self.thought_rows(project)).height(Fill);
         column![
-            head(style, "Ideas", vec![new]),
+            head(style, "Ideas", vec![self.lore_button(), new]),
             container(hint).padding([0, 14]),
             space().height(8),
             rows
@@ -427,6 +429,7 @@ impl App {
         let open = "Open a book from another folder";
         let buttons = vec![
             self.head_button("folder-open", open, Command::OpenOther),
+            self.head_button("file-plus", "New book from a lore text", Command::LoreBook),
             self.head_button("plus", "New book (Ctrl+N)", Command::NewBook),
         ];
         let old = Some(Message::Do(Command::Versions));

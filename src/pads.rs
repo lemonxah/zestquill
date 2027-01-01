@@ -186,7 +186,7 @@ impl App {
             && !project.is_waiting
             && !seat.is_busy_at(Desk::Story)
             && project.book.way.mode != Mode::Alone
-            && self.partner.mind(&self.settings).is_some()
+            && self.has_writer()
     }
 
     pub(crate) fn follow_pads(&mut self, command: Command) -> Task<Message> {

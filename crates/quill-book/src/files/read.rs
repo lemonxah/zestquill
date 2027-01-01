@@ -532,6 +532,7 @@ fn small(reader: &mut Reader, book: &mut Book) {
         book.thoughts = thoughts.collect();
     }
     book.remarks = reader.json("notes/remarks.json").unwrap_or_default();
+    book.origins = reader.json("notes/sources.json").unwrap_or_default();
     book.export = reader.json(EXPORT).unwrap_or_default();
     book.branches = reader.json(TIMELINE).unwrap_or_default();
     book.spelling = reader.json(SPELLING).unwrap_or_default();

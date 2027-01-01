@@ -9,13 +9,12 @@ const FAST_NOW: &str =
 const SLOW_NOW: &str = "Pace: slow. Stay close to this moment and describe it with care. One small step of the plot at most, no jump in time and no summary.";
 const SLOWEST_NOW: &str = "Pace: very slow. Only the next few minutes, told fully: the place, the things, the people, what they think and say. No turn of the plot, no jump in time and no summary, unless it is asked for here.";
 
-fn stand(book: &Book) -> Option<String> {
+fn stand(book: &Book, now: usize) -> Option<String> {
     let plan = book.way.plan;
     let pages = usize::from(plan.pages);
     if pages == 0 {
         return None;
     }
-    let now = book.page_now();
     let is_last = plan.volume() >= plan.volumes;
     let part = match now * 100 / pages {
         0..5 => {
@@ -40,6 +39,10 @@ fn stand(book: &Book) -> Option<String> {
 }
 
 pub fn told(book: &Book) -> String {
+    told_at(book, book.page_now())
+}
+
+pub fn told_at(book: &Book, page: usize) -> String {
     let pace = match book.pace() {
         Pace::Fast => FAST,
         Pace::Medium => "",
@@ -47,7 +50,7 @@ pub fn told(book: &Book) -> String {
         Pace::Slowest => SLOWEST,
     };
     let mut text = String::new();
-    for part in [pace, stand(book).as_deref().unwrap_or_default()] {
+    for part in [pace, stand(book, page).as_deref().unwrap_or_default()] {
         if !part.is_empty() {
             text.push_str(&format!("{part}\n"));
         }

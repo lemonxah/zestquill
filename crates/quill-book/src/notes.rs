@@ -199,7 +199,8 @@ impl Note {
 
     fn is_same(&self, other: &Self) -> bool {
         let is_named = !self.name.is_empty() && plain(&self.name) == plain(&other.name);
-        self.kind == other.kind && (is_named || self.name.is_empty() && self.is_like(other))
+        let is_free = self.name.is_empty() || Kind::EVENTS.contains(&self.kind);
+        self.kind == other.kind && (is_named && !is_free || is_free && self.is_like(other))
     }
 
     fn is_like(&self, other: &Self) -> bool {

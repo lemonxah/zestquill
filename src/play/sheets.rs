@@ -148,6 +148,7 @@ impl App {
             line_of(style, "Written as", self.mode_row(way.mode)),
             about,
             line_of(style, "Who writes", self.mind_name()),
+            self.private_part(book.is_some_and(|book| book.is_private)),
             line_of(style, "Style", forms.spacing(6)),
             faint(STYLES),
             faint(STYLE_NOTE),
@@ -200,7 +201,7 @@ impl App {
         let wish = input(style, Id::new(WISH), hint, wish, |text| {
             app::Message::Play(Message::Wish(text))
         });
-        let has_mind = self.partner.mind(&self.settings).is_some();
+        let has_mind = self.has_writer();
         let message = (has_mind && !ids.is_empty()).then_some(send.clone());
         let wish = wish.on_submit_maybe(message.clone());
         let count = match ids.len() {

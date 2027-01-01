@@ -201,7 +201,12 @@ impl App {
         let mut content = row![text].spacing(12).align_y(Center);
         if let Some(way) = &told.way {
             let undo = Some(Message::Do(way.clone()));
-            content = content.push(text_button(style, "Undo", Look::Outlined, undo));
+            let name = if *way == Command::Lore {
+                "Look through"
+            } else {
+                "Undo"
+            };
+            content = content.push(text_button(style, name, Look::Outlined, undo));
         }
         let card = container(content)
             .padding([8, 14])

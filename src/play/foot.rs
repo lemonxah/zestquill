@@ -1,6 +1,6 @@
 use super::head::{Choice, SIDE};
 use super::lengths::LENGTHS;
-use super::minds::Need;
+use super::minds::{NO_MIND, NO_PROGRAM, Need};
 use super::place::{NAME, pin_name};
 use super::seat::{AsOf, Seat, Tab};
 use super::sheets::{STYLES, length};
@@ -72,20 +72,18 @@ impl App {
         let ask = || self.play_button(project, seat, tab);
         let trouble = &seat.slate(tab).trouble;
         let stand = seat.stand(seat.desk(tab));
-        let need = self.partner.need(&self.settings);
+        let need = self.partner.need(&self.settings, &project.book);
+        let is_told = trouble.is_some() && stand.is_none() && !self.asks_ages(tab);
+        let next = is_told
+            .then(|| self.next_place(project, seat, tab))
+            .flatten();
         let (text, colour, button) = match (need, trouble, stand) {
-            (Some(Need::Program), ..) => {
-                let text = "The program \u{201c}ollama\u{201d} is missing. Install the package.";
-                (text.to_owned(), style.warning, ask())
-            }
+            (Some(Need::Program), ..) => (NO_PROGRAM.to_owned(), style.warning, ask()),
             (Some(Need::Coming(mind, percent)), ..) => {
                 let text = format!("{} is downloaded: {percent} %", mind.entry().name);
                 (text, style.text, open("Show"))
             }
-            (Some(Need::Mind), ..) => {
-                let text = "There is no model on this computer yet that could answer.";
-                (text.to_owned(), style.warning, open("Get one"))
-            }
+            (Some(Need::Mind), ..) => (NO_MIND.to_owned(), style.warning, open("Get one")),
             (None, _, Some(stand)) => (stand, style.text, ask()),
             (None, Some(trouble), None) if self.asks_ages(tab) => {
                 let message = Some(app::Message::Play(Message::Ages));
@@ -94,11 +92,10 @@ impl App {
             }
             (None, Some(trouble), None) => (trouble.clone(), style.warning, ask()),
             (None, None, None) => {
-                let mind = self.partner.mind(&self.settings);
-                let name = mind.map_or("", |mind| mind.entry().name);
+                let who = self.next_writer(project, seat, tab);
                 let text = match tab {
-                    Tab::Story => format!("{name}, on this computer"),
-                    Tab::Talk => format!("{NOTHING} {name}, on this computer"),
+                    Tab::Story => who,
+                    Tab::Talk => format!("{NOTHING} {who}"),
                 };
                 (text, style.muted, ask())
             }
@@ -106,6 +103,7 @@ impl App {
         let text = small(style, text)
             .color(colour)
             .wrapping(Wrapping::WordOrGlyph);
+        let text = column![text].push(next.map(|next| small(style, next)));
         container(row![clipped(text), button].spacing(8).align_y(Center))
             .center_y((style.size * SMALL * 1.3 * 3.0 + 2.0).max(32.0).round())
             .clip(true)
@@ -270,7 +268,7 @@ impl App {
         let is_busy = seat.is_busy_at(seat.desk(tab));
         let is_open = seat.has_open_question(book);
         let has_words = tab == Tab::Story || !is_empty || is_open;
-        let is_possible = is_busy || has_words && self.partner.mind(&self.settings).is_some();
+        let is_possible = is_busy || has_words && self.has_writer();
         let name = match tab {
             _ if is_busy => "Stop",
             Tab::Talk if is_empty && is_open => "Answer",

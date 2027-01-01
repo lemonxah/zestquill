@@ -8,6 +8,7 @@ mod flow;
 mod follow;
 mod foot;
 mod head;
+pub(crate) mod hosted;
 mod lengths;
 mod line;
 mod minds;
@@ -30,6 +31,7 @@ use crate::app::popup::{Named, Popup};
 use crate::app::project::Project;
 use crate::app::windows::What;
 use crate::app::{self, App, focus};
+use crate::lore::FIRST;
 use crate::pads::Paper;
 use crate::settings::{Dirs, Settings};
 pub(crate) use field::Field;
@@ -40,9 +42,9 @@ use iced::widget::text_editor::Action;
 use lengths::Typed;
 use line::Line;
 pub(crate) use panel::start_id;
-use quill_book::{Degree, Desk, Mode, Pin};
-use quill_local::{Mind, News, Places, Shelf, States, has_ollama};
-use quill_mate::{Lengths, Slot};
+use quill_book::{Book, Degree, Desk, Mode, Pin};
+use quill_local::{Accounts, Mind, News, Places, Shelf, States, Who, has_ollama};
+use quill_mate::{Lengths, Question, Slot};
 use seat::Seat;
 pub use seat::{AsOf, Tab};
 use std::time::{Duration, Instant};
@@ -129,6 +131,7 @@ pub enum Message {
     Halt,
     Doom(Mind),
     Remove(Mind),
+    Hosted(hosted::Message),
 }
 
 pub struct Partner {
@@ -143,6 +146,7 @@ pub struct Partner {
     has_program: bool,
     is_looked: bool,
     shelf: Shelf,
+    accounts: Accounts,
     line: Line,
     news: UnboundedSender<app::Message>,
 }
@@ -169,7 +173,7 @@ impl Partner {
         }
         let has_work = settings.is_noting
             && now.saturating_duration_since(since) > CALM
-            && self.mind(settings).is_some()
+            && self.writers(settings, &project.book).mind.is_some()
             && self
                 .seat
                 .as_ref()
@@ -181,7 +185,7 @@ impl Partner {
     }
 
     pub fn new(dirs: &Dirs, news: UnboundedSender<app::Message>) -> Self {
-        let places = Places::new(&dirs.data);
+        let places = places_of(dirs);
         let line = Line::new(places.clone(), news.clone());
         let shelf = Shelf::new(&places, line.ring());
         Self {
@@ -196,6 +200,7 @@ impl Partner {
             has_program: has_ollama(),
             is_looked: false,
             shelf,
+            accounts: Accounts::new(&places, line.ring()),
             line,
             news,
         }
@@ -243,7 +248,24 @@ impl Partner {
         }
     }
 
-    fn look(&mut self) {
+    pub(crate) fn is_free(&self) -> bool {
+        self.seat.as_ref().is_none_or(Seat::is_idle)
+    }
+
+    pub(crate) fn ask_aside(
+        &mut self,
+        mind: Mind,
+        question: &Question,
+        book: &Book,
+    ) -> Result<(), String> {
+        self.line.ask(&Who::Own { mind }, question, book)
+    }
+
+    pub(crate) fn stop_aside(&self, number: u32) {
+        self.line.stop(number);
+    }
+
+    pub(crate) fn look(&mut self) {
         (self.states, self.has_program) = (self.shelf.states(), has_ollama());
         if !self.is_looked {
             self.is_looked = true;
@@ -256,15 +278,16 @@ impl Partner {
     }
 
     fn next(&mut self, project: &mut Project, settings: &Settings) {
-        let mind = self.mind(settings);
+        let writers = self.writers(settings, &project.book);
         if let Some(seat) = &mut self.seat {
+            seat.play.way.pen = writers.pen();
             seat.play.is_leading = settings.is_leading;
             seat.play.way.is_staying = settings.is_scene_kept;
             seat.play.way.openness = settings.openness;
             seat.play.stale = settings.stale();
             seat.play.way.is_silent = !settings.is_noting;
             seat.set_lengths(settings.lengths());
-            seat.next(project, &mut self.line, mind);
+            seat.next(project, &mut self.line, &writers);
         }
     }
 
@@ -275,6 +298,19 @@ impl Partner {
                 self.next(project, settings);
             }
         }
+    }
+}
+
+#[cfg(not(test))]
+fn places_of(dirs: &Dirs) -> Places {
+    Places::new(&dirs.data)
+}
+
+#[cfg(test)]
+fn places_of(dirs: &Dirs) -> Places {
+    Places {
+        programs: Vec::new(),
+        ..Places::new(&dirs.data)
     }
 }
 
@@ -303,7 +339,8 @@ impl App {
 
     pub fn is_play_open(&self) -> bool {
         let is_wanted = self.settings.is_play || self.mode() == Some(Mode::Alone);
-        is_wanted && self.has_play() && !self.is_press_open() && !self.is_play_own()
+        let is_covered = self.is_press_open() || self.is_lore_open();
+        is_wanted && self.has_play() && !is_covered && !self.is_play_own()
     }
 
     pub(crate) fn has_play(&self) -> bool {
@@ -370,8 +407,11 @@ impl App {
                     project.set(|book| part.write(&mut book.way.plan, &text));
                 }
             }
+            Message::Hosted(message) => return self.play_hosted(message),
             Message::Minds => {
                 self.partner.look();
+                let book = self.project.as_ref().map(|project| &project.book);
+                self.partner.find_programs(&self.settings, book);
                 (self.partner.refused, self.partner.doomed) = (None, None);
                 return self.open_popup(Popup::Minds);
             }
@@ -390,6 +430,7 @@ impl App {
             Message::Remove(mind) => {
                 self.partner.doomed = None;
                 self.partner.line.end();
+                self.reader.lost();
                 self.partner.refused = self.partner.shelf.remove(mind).err();
                 self.partner.look();
             }
@@ -433,6 +474,11 @@ impl App {
     }
 
     fn play_news(&mut self, news: Vec<(u32, News)>) -> Task<app::Message> {
+        let (aside, news): (Vec<_>, Vec<_>) =
+            news.into_iter().partition(|(number, _)| *number >= FIRST);
+        for (number, news) in aside {
+            self.hear_lore(number, news);
+        }
         let Some(project) = &mut self.project else {
             return Task::none();
         };
@@ -460,6 +506,7 @@ impl App {
     }
 
     pub(crate) fn show_play(&mut self) -> Task<app::Message> {
+        self.reader.is_open = false;
         self.open_play(true);
         self.take_talk_home();
         if !self.has_room_for_both() && !self.desk().play.is_own {
@@ -563,11 +610,10 @@ impl App {
     }
 
     fn play_turn(&mut self, message: Message, tab: Tab) -> Task<app::Message> {
-        let pad = self.pad_asked();
+        let (pad, has_writer) = (self.pad_asked(), self.has_writer());
         let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
             return Task::none();
         };
-        let has_mind = minds::ready(&self.partner.states, &self.settings).is_some();
         let (desk, slate) = (seat.desk(tab), seat.slate(tab));
         let (is_double, is_empty) = (slate.is_double(), slate.draft.is_empty());
         let is_busy = seat.is_busy_at(desk);
@@ -582,7 +628,7 @@ impl App {
                     }
                 }
             }
-            Message::Enter | Message::Press if has_mind => {
+            Message::Enter | Message::Press if has_writer => {
                 is_followed = match desk {
                     Desk::Story => seat.send(project),
                     Desk::Chat(_) => seat.ask(project, pad),
@@ -606,8 +652,8 @@ impl App {
             }
             Message::Keep => is_out = seat.keep_edit(project, tab),
             Message::TakeOut(id) => is_out = seat.take_out(project, desk, id),
-            Message::Again(id) if has_mind => seat.run_again(project, tab, &[id], ""),
-            Message::AskSeveral if has_mind => {
+            Message::Again(id) if has_writer => seat.run_again(project, tab, &[id], ""),
+            Message::AskSeveral if has_writer => {
                 if let Some(Popup::Again(ids, wish)) = self.popup.take() {
                     seat.run_again(project, tab, &ids, &wish);
                 }
@@ -663,6 +709,7 @@ impl App {
 
     fn play_talk(&mut self, message: Message) -> Task<app::Message> {
         let paper = self.pad_asked().map_or(Paper::Page, Paper::Pad);
+        let has_mind = self.writers().mind.is_some();
         let (Some(project), Some(seat)) = (&mut self.project, &mut self.partner.seat) else {
             return Task::none();
         };
@@ -712,7 +759,6 @@ impl App {
                 }
             }
             Message::ToNotes(id) => {
-                let has_mind = minds::ready(&self.partner.states, &self.settings).is_some();
                 seat.keep_text(project, id, has_mind);
                 self.partner.next(project, &self.settings);
                 return self.open_popup(Popup::Entries);

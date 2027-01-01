@@ -1,0 +1,118 @@
+genre = "detective story"
+premise = "steals clocks Tuesday repaired"
+
+[[entry]]
+name = "Hector Bloom"
+is = "person"
+others = ["Hector"]
+age = "68"
+pronoun = "he"
+who = "station master"
+look = "round little waistcoat"
+speech = "loudspeaker"
+hides = "lonely"
+arc = "late once"
+ties = ["Constance"]
+
+[[entry]]
+name = "Philomena Drew"
+is = "person"
+others = ["Philomena"]
+age = "11"
+pronoun = "she"
+who = "detective book"
+look = "plaits"
+wants = "real case"
+ties = ["Constance"]
+
+[[entry]]
+name = "Constance Drew"
+is = "person"
+others = ["Constance"]
+pronoun = "she"
+who = "librarian"
+ties = ["Hector"]
+
+[[entry]]
+name = "Anselm Pike"
+is = "person"
+others = ["Mr. Anselm Pike", "Mr. Pike"]
+age = "90"
+pronoun = "he"
+who = "watchmaker"
+wants = "put everything right"
+
+[[entry]]
+name = "Dorothea Vance"
+is = "person"
+others = ["Mrs. Dorothea Vance"]
+pronoun = "she"
+who = "chairwoman"
+speech = "progress"
+
+[[entry]]
+name = "Lower Pemberley"
+is = "place"
+text = "one street bridge"
+
+[[entry]]
+name = "The Dawdle"
+is = "place"
+text = "river floods bakery"
+
+[[entry]]
+name = "The clock tower"
+is = "place, thing"
+text = "ten past four 1961"
+
+[[entry]]
+name = "The railway station"
+is = "place"
+text = "empty sweeps platform"
+
+[[entry]]
+name = "The Pemberley Improvement Society"
+is = "group"
+text = "seven people car park"
+"Who leads them" = "Vance"
+
+[[entry]]
+name = "Nobody unkind"
+is = "rule"
+text = "nobody ever really unkind"
+
+[[entry]]
+is = "point"
+text = "clock stolen bakery"
+
+[[entry]]
+is = "point"
+text = "Hector writes list suspects Constance"
+
+[[entry]]
+is = "point"
+text = "Philomena notices scratch"
+
+[[entry]]
+is = "point"
+text = "hide library fall asleep"
+
+[[entry]]
+is = "point"
+text = "Society votes pull down tower"
+
+[[entry]]
+is = "point"
+text = "find Mr. Pike one more Tuesday"
+
+[[entry]]
+is = "point"
+text = "tower strikes wrong four minutes"
+
+[[entry]]
+is = "promise"
+text = "who carries the clocks"
+
+[[entry]]
+is = "idea"
+text = "hide clock every picture different time"

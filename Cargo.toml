@@ -3,6 +3,7 @@ members = [
     "crates/quill-book",
     "crates/quill-export",
     "crates/quill-files",
+    "crates/quill-import",
     "crates/quill-local",
     "crates/quill-mate",
     "crates/quill-spell",
@@ -29,6 +30,7 @@ unimplemented = "deny"
 quill-book = { path = "crates/quill-book" }
 quill-export = { path = "crates/quill-export" }
 quill-files = { path = "crates/quill-files" }
+quill-import = { path = "crates/quill-import" }
 quill-local = { path = "crates/quill-local" }
 quill-mate = { path = "crates/quill-mate" }
 quill-spell = { path = "crates/quill-spell" }
@@ -55,6 +57,7 @@ iced = { version = "0.14.0", features = ["advanced", "canvas", "image-without-co
 jiff = "1"
 quill-book.workspace = true
 quill-export.workspace = true
+quill-import.workspace = true
 quill-local.workspace = true
 quill-mate.workspace = true
 quill-spell.workspace = true

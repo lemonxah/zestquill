@@ -143,7 +143,7 @@ impl App {
             let speller = speller.as_ref();
             speller.is_none_or(|own| own.wrong(word).is_empty())
         };
-        let has_mind = self.partner.mind(&self.settings).is_some();
+        let has_mind = self.writers().mind.is_some();
         let new = Check::new(project, paper, chapter, range, &is_word, has_mind);
         let Some(seat) = &mut self.partner.seat else {
             return Task::none();

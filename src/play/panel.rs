@@ -124,7 +124,7 @@ impl App {
     fn play_turns<'a>(&'a self, project: &'a Project, seat: &'a Seat) -> Element<'a> {
         let book = &project.book;
         let is_help = book.way.mode == Mode::Help;
-        let has_mind = self.partner.mind(&self.settings).is_some();
+        let has_mind = self.has_writer();
         let here = book.here();
         let own = here.before.iter();
         let own = own.filter(|piece| !piece.is_out && (!is_help || piece.by == By::Mate));

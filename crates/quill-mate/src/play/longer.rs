@@ -111,6 +111,9 @@ impl Play {
     }
 
     pub(super) fn hear_more(&mut self, text: &str) {
+        if checks::is_refusal(text) && self.round_comes_home() {
+            return;
+        }
         let Some(round) = &self.round else {
             return;
         };

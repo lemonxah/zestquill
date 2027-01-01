@@ -1,4 +1,5 @@
 use super::flow::{Kind, flow};
+use super::hosted::is_closed;
 use super::seat::{Seat, Tab};
 use super::{EDITED, Message};
 use crate::app::command::Command;
@@ -27,7 +28,7 @@ pub(super) const STARS: &str = "*   *   *";
 const WHOLE: usize = 24_000;
 pub(super) const LONG: usize = 3000;
 const MOST_NAMES: usize = 3;
-const TOOL: f32 = 15.0;
+pub(super) const TOOL: f32 = 15.0;
 const TO_PAD: &str =
     "Take this to a scratch pad. The chapter keeps its text until the pad goes back";
 
@@ -202,6 +203,9 @@ impl App {
             let several = "Write several answers again";
             let message = Message::Several(id);
             tools = tools.push(tool("ellipsis", several, message, !is_busy));
+        }
+        if !is_talk && self.settings.program.is_some() && is_closed(piece) {
+            tools = tools.push(self.line_button(id));
         }
         tools.spacing(2).into()
     }

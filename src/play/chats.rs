@@ -231,10 +231,7 @@ impl App {
         let desk = seat.talk_desk();
         let own = project.book.leaf(desk);
         let from = own.len().saturating_sub(seat.talk.many);
-        let (is_busy, has_mind) = (
-            seat.is_busy_at(desk),
-            self.partner.mind(&self.settings).is_some(),
-        );
+        let (is_busy, has_mind) = (seat.is_busy_at(desk), self.has_writer());
         let mut rows: Vec<(u32, Element)> = Vec::new();
         if from > 0 {
             rows.push(self.earlier("Earlier questions"));

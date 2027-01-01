@@ -1,15 +1,27 @@
 use super::{Message, Partner};
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, clipped, label, line, muted, small, symbol_button, text_button, wrapped,
+    Element, Look, SMALL, clipped, label, line, muted, scroll, small, symbol_button, text_button,
+    wrapped,
 };
 use crate::settings::Settings;
 use crate::view::popups::{sheet, title};
-use iced::widget::{column, container, row, space};
+use iced::widget::{Column, column, container, row, space};
 use iced::{Center, Fill, Right};
+use quill_book::Book;
 use quill_local::{Mind, State, States};
 
 const ROOM: f32 = 11.5;
+pub(super) const NO_PROGRAM: &str =
+    "The program \u{201c}ollama\u{201d} is missing. Install the package.";
+pub(super) const NO_MIND: &str = "There is no model on this computer yet that could answer.";
+const AROUND: f32 = 13.0;
+const WIDE: f32 = 1040.0;
+const NARROW: f32 = 620.0;
+const HERE: &str = "Nothing that these models get leaves this computer. They also read the text, \
+                    take the notes and check the answers, whoever writes. While a game holds the \
+                    graphics card, they wait.";
+const LEAST: f32 = 12.0;
 
 pub fn ready(states: &States, settings: &Settings) -> Option<Mind> {
     let is_ready = |mind: &Mind| states[*mind as usize].is_ready();
@@ -38,7 +50,14 @@ impl Partner {
         ready(&self.states, settings)
     }
 
-    pub fn need(&self, settings: &Settings) -> Option<Need> {
+    pub fn need(&self, settings: &Settings, book: &Book) -> Option<Need> {
+        if self.writers(settings, book).program.is_some() {
+            return None;
+        }
+        self.need_here(settings)
+    }
+
+    fn need_here(&self, settings: &Settings) -> Option<Need> {
         if self.mind(settings).is_some() {
             return (!self.has_program).then_some(Need::Program);
         }
@@ -48,6 +67,16 @@ impl Partner {
             _ => None,
         });
         Some(coming.next_back().unwrap_or(Need::Mind))
+    }
+
+    pub(crate) fn lack(&self, settings: &Settings) -> Option<String> {
+        self.need_here(settings).map(|need| match need {
+            Need::Program => NO_PROGRAM.into(),
+            Need::Coming(mind, percent) => {
+                format!("{} is downloaded: {percent} %", mind.entry().name)
+            }
+            Need::Mind => NO_MIND.into(),
+        })
     }
 }
 
@@ -134,9 +163,8 @@ impl App {
 
     pub(crate) fn minds_sheet(&self) -> Element<'_> {
         let style = self.style;
-        let about = "The models run on this computer. Nothing that is written leaves it. While a \
-                     game holds the graphics card, they wait.";
-        let mut rows = column![];
+        let is_wide = self.size.width > WIDE * style.size / 14.0 + style.size * 4.0;
+        let mut rows = self.part_head("On this computer", HERE, is_wide);
         for mind in order() {
             rows = rows.push(line(style)).push(self.mind_row(mind));
         }
@@ -152,17 +180,43 @@ impl App {
             .color(style.danger)
             .height(style.size * SMALL * 2.8)
             .width(Fill);
+        let (rows, programs) = (rows.spacing(8), self.programs_part(is_wide).spacing(8));
+        let parts: Element = if is_wide {
+            row![rows, programs].spacing(28).into()
+        } else {
+            column![rows, programs].spacing(20).into()
+        };
+        let parts = container(parts).padding(iced::Padding {
+            right: 16.0,
+            ..iced::Padding::ZERO
+        });
+        let room = (self.size.height - style.size * AROUND).max(style.size * LEAST);
+        let parts = container(scroll(style, parts)).max_height(room);
+        let parts = column![title(style, "Who writes"), parts, trouble];
+        sheet(style, if is_wide { WIDE } else { NARROW }, parts)
+    }
+
+    pub(super) fn part_head<'a>(
+        &self,
+        name: &'a str,
+        about: &'a str,
+        is_wide: bool,
+    ) -> Column<'a, app::Message> {
+        let style = self.style;
+        let lines = if is_wide { 4.0 } else { 3.0 };
         let about = wrapped(style, about)
             .size(style.size * SMALL)
-            .color(style.muted);
-        let parts = column![title(style, "Who writes"), about, rows, trouble];
-        sheet(style, 620.0, parts)
+            .color(style.muted)
+            .width(Fill)
+            .height(style.size * SMALL * 1.35 * lines);
+        column![label(style, name).font(style.strong), about].width(Fill)
     }
 
     pub(super) fn mind_name(&self) -> Element<'_> {
         let style = self.style;
-        let mind = self.partner.mind(&self.settings);
-        let name = mind.map_or("Nobody yet", |mind| mind.entry().name);
+        let writers = self.writers();
+        let who = writers.of(true);
+        let name = who.map_or("Nobody yet", |who| who.name());
         let choose = Some(app::Message::Play(Message::Minds));
         let choose = text_button(style, "Choose", Look::Outlined, choose);
         row![clipped(small(style, name).size(style.size)), choose]

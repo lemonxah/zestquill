@@ -2,7 +2,7 @@
 
 # zestquill
 
-Book editor for Linux. All chapters of a book stand in one long page. Characters, the world and the storyline have pages beside it. A book can be written alone or as a role play in turns with an AI model that runs on this computer. A book is a folder with text files that other programs can read.
+Book editor for Linux. All chapters of a book stand in one long page. Characters, the world and the storyline have pages beside it. A book can be written alone or as a role play in turns with an AI model: one that runs on this computer, or Claude, Gemini or Grok. A book is a folder with text files that other programs can read.
 
 ## Install
 
@@ -92,7 +92,7 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 
 - The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up.
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
-- Your character is never moved by the other side. If an answer does so, it is written again.
+- The other side does not move your character and does not speak for it. If an answer does so, it is written again, and what is left of it is taken out. What comes after words that were put into the mouth of your character is taken out as well, and the answer goes on from there. Words of the card count as a name: with "A courier from the north", "the courier" is your character.
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again. The button with three dots writes several answers again.
 - The button with the notebook above the field opens a scratch pad at the place of the role play and takes along what stands in the field. "Send to the role play" sends it from there.
 - The line below the tabs names the place where the role play goes on: the end of a chapter, or before or after a paragraph. The list changes the chapter. The button with the bent arrow goes on at the cursor in the text: before the paragraph if the cursor is in front of its first letter, else after it. The button with the arrow down leads to the end of the book.
@@ -109,16 +109,36 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - "Sex scenes: Stay in the scene", on at first, works in books with adult stories on. A scene stays where you put it: while it is intimate, the model gets no storylines, plans and events, it is told not to end the scene and not to jump ahead, and sentences that do so are left out. The scene ends with your own text or a wish, for example "the next morning". The model is also told not to begin such a scene by itself. The program knows such a scene and its end by English words. "Follow the story" switches this off.
 - "How they are told" sets how openly: hinted, like the text before, or with every detail. At first it is every detail. An answer that only hints at the scene or tells of something else is then asked for again.
 - In a book with the genre "erotica", such scenes are the main matter: the model takes them up when the text gives a reason. In all other genres it waits for you.
-- "Phrases to avoid" (gear, "Edit the list") is a list of worn-out phrases, for all books. At first it has 88. When an answer has one of them, the model is asked for another sentence in its place; if that fails twice, the sentence is left out, unless somebody speaks in it. One phrase stands on each line. Other forms of the words are found too: `trace` also finds "traced". `XX`, `YY` or `…` stand for up to five other words, `/` stands between words that mean the same: `XX finger/hand traces YY's spine/back`. A selected phrase on the page gets there with a right click, "Avoid this phrase". An empty list switches this off. Your own text is not changed.
+- "Phrases to avoid" (gear, "Edit the list") is a list of worn-out phrases, for all books. At first it has 100. When an answer has one of them, the model is asked for another sentence in its place; if that fails twice, the sentence is left out, unless somebody speaks in it. One phrase stands on each line. Other forms of the words are found too: `trace` also finds "traced". `XX`, `YY` or `…` stand for up to five other words, `/` stands between words that mean the same: `XX finger/hand traces YY's spine/back`. A selected phrase on the page gets there with a right click, "Avoid this phrase". An empty list switches this off. Your own text is not changed.
+- While the list is not empty, sentences that use the same words as an earlier answer in the chapter, for example "looks around the crowded kitchen", are asked for anew once, at most six in an answer. In co-writer mode, additions such as ", his voice low" are left out if one of the two answers before had such an addition.
 - In a sex scene, every step gets two suggestions for something particular that could happen, taken at random from a built-in list. The model may leave them out.
 - For somebody new, the model gets four names to choose from, taken at random from a built-in list.
-- If you name no place in co-writer mode, the first scene of a book gets a place from a built-in list that fits the genre. A new chapter, and a wish such as "the next morning", get a place as a suggestion too. A wish with a place, for example "they meet in the barn", or the place in the panel goes first.
+- In co-writer mode, the model first looks for the place in your wish and in the title and the idea of the book: "A smith gets a strange order" begins in the smithy. If nothing there points to a place, the first scene gets one from a built-in list that fits the genre. A new chapter, and a wish such as "the next morning", get a place as a suggestion too. A wish with a place, for example "they meet in the barn", or the place in the panel goes first.
 - In an intimate scene, the age of everybody has to be known. For characters that the AI brought in, it is taken from the story and put on the card. For characters that you brought in, the program asks once.
 - The newest answer has a coloured ground on the page until the next turn is sent.
 
-The model runs on this computer. It needs the package `ollama` and one download of 4 to 8 GB, which "Who writes" offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
+"Who writes" in the same place chooses the model, see the next section. At first it is one that runs on this computer, and nothing that is written leaves the computer.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
+
+## Who writes
+
+"Who writes" opens from "How this book is written" (gear) and has two parts.
+
+"On this computer" lists models that run here. They need the package `ollama` and one download of 4 to 8 GB, which the list offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
+
+"Programs with an account" lists Claude (`claude`), Grok (`grok`) and Gemini (`agy`, Antigravity). They write the answers with an account of their own, and what they get is sent to their company.
+
+- A program has to be installed. "Get it" opens the page of its maker. "Check" starts the program once to see whether it is signed in and which models it has. "Sign in" opens its own sign-in in a terminal. zestquill asks for no key and no password and keeps none.
+- "Choose" opens a page the first time that says what is sent, to whom, and that their rules and prices apply. Nothing is sent before it is confirmed there. The choice holds for all books. "Turn off" ends it. The model "In use" on the left writes the scenes that stay here.
+- The answers of the story and of the side chat are written by the program. Everything else stays with the model on this computer: reading the text, taking notes, checking the answers, other sentences for worn-out phrases, titles, and "Check against the book". Without such a model, these things are not done.
+- Intimate and gory scenes are never sent, in any book. The model on this computer writes them. This is decided before anything is sent, from your turn, your wish and the text before. If there is no model on this computer, such a scene is not written, and the panel says so.
+- In place of such a scene, the program later gets one sentence, for example "They spend the night together." The model on this computer writes it. The lock below the last turn of the scene shows it, and it can be changed there. Without a sentence, "(A part of the story is not told here.)" is sent.
+- If the program declines an answer, the model on this computer writes it, and the next three answers of the story too.
+- In books with adult stories on, only English is sent, because such scenes are known by English words.
+- "Keep this book on this computer" in "How this book is written" holds for one book: no such program is asked for it. "Stays on this computer" on a card or a page keeps this page back. A person who takes part in the scene is then sent with the name only. What the story itself tells is part of the text and is sent.
+- What a model on this computer has answered in the side chat is not sent later.
+- The line below the field says who writes the next answer and whether the text leaves the computer.
 
 ## Notes from the text
 
@@ -135,7 +155,27 @@ The local model reads the new text after each turn. It reads text that you write
 - A character or a page that is named in the text cannot be deleted. It can be renamed and changed.
 - A fact belongs to the passage it comes from. If the passage is taken out, the fact goes too. Earlier in the book, the model is not told of it.
 - "Married" is only noted if the text says so.
+- An event is noted once, also if the story tells of it again. Of the open questions that the program notes, the newest five of a chapter stay open. Those that you write yourself stay until you close them.
 - Notes can be wrong or miss something, since a small model makes them.
+
+## Import lore
+
+"Import lore" at the top of the lists Characters, World, Events, Story lines and Idea reads a text about the world of the book and makes pages of it. "From a lore text" on the start page, or "A text about its world" in the window for a new book, begins a book with it.
+
+- The text is pasted or chosen as files, also several at once: TXT, Markdown, HTML, DOCX and ODT. PDF cannot be read.
+- "Read it" gives the text to the local model in parts of about 420 words. Headings, lists and tables are read without the model. The page shows the part, the time that is left and how much was found. "Stop" and "Go on" work at any time, also after the program was closed. The page can be closed while it reads. "Import lore" is coloured while a text is read or waits to be looked through.
+- The role play, the notes and the side chat go first. Reading waits until the model had nothing else to do for 45 seconds, and while a game runs.
+- "Only headings and lists" needs no model. It finds what has a heading of its own or stands in a list, and little in running text.
+
+What was found is listed by kind: characters, places, peoples and groups, magic systems, things, rules, history, languages, story lines, points of the storyline, open questions, ideas, genre and idea of the book. Nothing is in the book until "Take over" is pressed.
+
+- Every field has the sentences of the text it was made from. What has no such sentence is left out.
+- Entries and fields have a tick. Text, name and kind can be changed. "Is the same as" joins two entries.
+- If the text says two things about the same matter, both are shown. One of them is chosen, or it becomes an open question in the book.
+- "Adds to" means that the book has such a card or page. Only its empty fields are filled. Where both have something, the text of the book stays unless "Add this to it" or "Take this instead" is pressed.
+- "Not sorted in" lists the paragraphs that led to no entry. Each can become an entry or be added to one.
+
+"Take over" is one step for undo. Chapters are not changed. The whole text is kept as a page in Notes, under Research. Cards, pages and points show under "From the lore text" the sentences they were made from.
 
 ## Side chat
 
@@ -222,6 +262,8 @@ Folder of a book:
 | `taken.json` | The passages that scratch pads were taken from, written when there are some |
 | `checked.json` | What is "not a mistake" in this book, written when there is some |
 | `spelling.json` | Known words of this book and the places that are ignored, written when there are some |
+| `import/lore.json` | The lore text that is being read and what was found in it. "Throw away" and "Another text" delete it |
+| `notes/sources.json` | The sentences of a lore text that cards, pages and points were made from, written when there are some |
 | `pictures/` | The cover |
 | `versions/` | Earlier versions as zip files |
 | `versions/aside/` | Files that were replaced after another program had changed them |
@@ -250,9 +292,14 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 - A question from a scratch pad gets the events of the chapter in which the pad stands, even if they happen after its place in the chapter.
 - A scene that is put into an earlier chapter does not change the chapters behind it, even if they no longer fit.
 - The place of the role play is not kept when the book is closed. It starts at the end of the chapter again.
+- Intimate and gory scenes are known by lists of English words. A scene that has none of these words can be sent, and a harmless one that has them stays here.
+- An answer can still move your character if it calls it something that is not on the card, such as "the woman", or if more than two people talk and a line names nobody.
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
 - Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Names, ages and the entries that are offered for the cards are not checked.
 - "Check against the book" can miss things and can list things that are right. It compares with the pages and the notes from the text, not with every sentence of the earlier chapters. What stands in the fields of a card counts for the whole book.
+- A lore text can have about 300,000 words, a file up to 64 MB. The headings, kinds and cue words that the import knows are English. In another language it depends on the model alone and finds less.
+- The import can miss entries, give a sentence to the wrong character, or list one character twice under two names. "Not sorted in" shows what was missed.
+- After taking over a very long text, saving can take some seconds, since every page is a file.
 - No pictures in the text and no comments yet.
 - The export has no covers with a back and a spine for printing.
 - The page is not divided into sheets of paper.

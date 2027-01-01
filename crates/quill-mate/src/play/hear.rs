@@ -3,7 +3,7 @@ use super::{Change, Play, Trouble, Work};
 use crate::ask;
 use crate::checks::{self, Fault, Wanted};
 use crate::guard::{self, Bar};
-use crate::{gather, prompts, reading};
+use crate::{gather, opening, prompts, reading};
 use quill_book::book::{By, Chapter, Piece};
 use quill_book::chats::Desk;
 use quill_book::words::{count, short};
@@ -20,6 +20,13 @@ impl Play {
         let mut pairs = now.iter().zip(read);
         let is_same = pairs.all(|(one, two)| one.id == two.id && one.text == two.text);
         is_same.then_some((from, from + read.len() - 1))
+    }
+
+    fn is_there(&self, read: &[Arc<Piece>]) -> bool {
+        read.iter().all(|own| {
+            let place = self.book.place_of(own.id);
+            place.is_some_and(|place| self.book.pieces[place].text == own.text)
+        })
     }
 
     pub fn answer(&mut self, number: u32, text: &str) {
@@ -40,6 +47,7 @@ impl Play {
                 | Work::Title(_)
                 | Work::NameChat(_)
                 | Work::Gather(..)
+                | Work::Soften(_)
         );
         if is_kept {
             self.touch(Change::Quiet);
@@ -48,6 +56,12 @@ impl Play {
             Work::Start => {
                 if let Some(start) = self.start.take() {
                     start.finish(&value, &mut self.book);
+                }
+            }
+            Work::Place => {
+                if let Some(round) = &mut self.round {
+                    let wishes = &round.turn.wishes;
+                    round.place = Some(opening::found(&self.book, wishes, &value));
                 }
             }
             Work::Card(name) => self.fill_card(&name, &value),
@@ -88,6 +102,11 @@ impl Play {
                 self.shorten(chapter, until, &ask::field(&value, "short"));
             }
             Work::Title(chapter) => self.name_chapter(chapter, &value),
+            Work::Soften(pieces) => {
+                if self.is_there(&pieces) {
+                    self.soften(&pieces, &value);
+                }
+            }
             Work::Tell => self.hear(text),
             Work::Mend(text) => self.mend(&text, &value),
             Work::Talk => self.hear_talk(text),
@@ -172,6 +191,9 @@ impl Play {
             return;
         }
         if checks::is_refusal(text) {
+            if self.round_comes_home() {
+                return;
+            }
             self.stop_at(Desk::Story);
             self.trouble = Some(Trouble::Declined);
             return;

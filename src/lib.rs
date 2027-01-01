@@ -4,6 +4,7 @@ mod keeper;
 pub mod kit;
 mod lanes;
 pub mod look;
+mod lore;
 mod pads;
 pub mod page;
 mod play;

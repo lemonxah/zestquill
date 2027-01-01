@@ -16,6 +16,7 @@ use crate::keeper::News;
 pub use crate::kit::focus;
 use crate::lanes;
 use crate::look::{Shade, Style};
+use crate::lore::{self, Reader};
 use crate::pads::Paper;
 use crate::page::Act;
 use crate::play::{self, Partner};
@@ -118,6 +119,7 @@ pub enum Message {
     Lift(Option<Thing>),
     Drop(Goal, Side),
     Play(play::Message),
+    Lore(lore::Message),
     Export(u64, export::Message),
 }
 
@@ -142,6 +144,7 @@ pub struct App {
     pub panes: Vec<Pane>,
     pub here: window::Id,
     pub(crate) partner: Partner,
+    pub(crate) reader: Reader,
     pub(crate) words: Words,
     pub(crate) typed: Option<Where>,
     pub(crate) aim: Cell<Option<Point>>,
@@ -166,6 +169,7 @@ impl App {
         let window = window::Id::unique();
         let mut app = Self {
             partner: Partner::new(&dirs, news.clone()),
+            reader: Reader::default(),
             words: Words::read(&dirs),
             typed: None,
             aim: Cell::new(None),
@@ -238,6 +242,7 @@ impl App {
         let project = self.project.as_ref();
         self.settings.side.is_open
             && !self.is_press_open()
+            && !self.is_lore_open()
             && project.is_some_and(|project| project.chosen != Chosen::Nothing)
     }
 
@@ -246,6 +251,7 @@ impl App {
             || self.settings != self.written
             || self.project.as_ref().is_some_and(Project::has_changes)
             || self.has_press_ticks()
+            || self.reader.has_ticks()
     }
 
     fn tick(&mut self, now: Instant) {
@@ -265,6 +271,7 @@ impl App {
             self.partner.rest(project, &self.settings, now);
         }
         self.tick_press(now);
+        self.reader.tick(now);
         self.keep_settings();
     }
 
@@ -280,6 +287,7 @@ impl App {
     pub fn end(&mut self) {
         self.press = None;
         self.partner.end();
+        self.reader.close();
         if let Some(project) = &mut self.project {
             project.close();
         }
@@ -379,7 +387,8 @@ impl App {
         let is_changed = self.number() != number;
         self.told.take_if(|told| {
             let is_known = known == Some(told.since);
-            is_changed && is_known && told.way.is_some()
+            let is_undo = told.way.as_ref().is_some_and(|way| *way != Command::Lore);
+            is_changed && is_known && is_undo
         });
     }
 
@@ -392,6 +401,7 @@ impl App {
         let project = self.project.as_mut();
         self.partner
             .settle(project, &self.settings, has_entries, has_talk);
+        self.tend_lore();
         self.drop_old_undo(known, number);
         match self.arrange() {
             Some(windows) => Task::batch([task, windows]),
@@ -524,6 +534,7 @@ impl App {
                 self.dress();
             }
             Message::Play(message) => return self.play(message),
+            Message::Lore(message) => return self.lore(message),
             Message::Export(number, message) if number == self.count => {
                 return self.export(message);
             }
@@ -601,6 +612,7 @@ impl App {
 
     fn go_to_section(&mut self, section: Section) {
         self.is_bare = false;
+        let was_lore = std::mem::take(&mut self.reader.is_open);
         if section == Section::Books {
             self.read_shelf();
         }
@@ -608,7 +620,7 @@ impl App {
             return;
         };
         let is_same = project.section == section;
-        self.settings.list.is_open = !is_same || !self.settings.list.is_open;
+        self.settings.list.is_open = !is_same || was_lore || !self.settings.list.is_open;
         project.show(section);
         if section == Section::Export && !is_same {
             self.wake_press();
@@ -657,6 +669,9 @@ impl App {
         };
         if self.popup_at == self.here && self.popup.take().is_some() {
             return first;
+        }
+        if std::mem::take(&mut self.reader.is_open) {
+            return focus(self.first_field(self.here));
         }
         if self.partner.leave() {
             return self.to_draft();

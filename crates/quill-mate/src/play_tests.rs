@@ -8,11 +8,12 @@ use quill_book::samples::book;
 use quill_book::way::Mode;
 use serde_json::json;
 
-fn play(is_large: bool) -> Play {
+fn play(is_hosted: bool) -> Play {
+    let pen = if is_hosted { Pen::Both } else { Pen::Own };
     Play::new(
         book(),
         Way {
-            is_large,
+            pen,
             is_silent: true,
             ..Way::default()
         },
@@ -307,7 +308,6 @@ fn a_model_that_is_silent_or_declines_leaves_the_story_as_it_is() {
     play.fail(question.number, false);
     assert_eq!(play.trouble, Some(Trouble::Silent));
     assert!(play.ask().is_none() && play.book.pieces.len() == 1);
-    play.way.is_large = true;
     play.go_on("");
     let question = play.ask().unwrap();
     play.answer(
@@ -655,7 +655,7 @@ fn a_book_begins_with_a_talk_and_without_a_chapter() {
     let mut play = Play::new(
         Book::new("a"),
         Way {
-            is_large: true,
+            pen: Pen::Both,
             ..Way::default()
         },
         Chance::from(1),
@@ -1314,6 +1314,12 @@ fn a_book_without_a_place_begins_somewhere_particular() {
     play.book.new_chapter("");
     play.book.way.mode = Mode::Help;
     play.go_on("Anna meets Corin");
+    let placing = play.ask().unwrap();
+    assert_eq!(placing.job, Job::Place);
+    play.answer(
+        placing.number,
+        &json!({"word": "", "where": ""}).to_string(),
+    );
     let question = play.ask().unwrap();
     assert!(question.words.contains("The author has named no place."));
     play.answer(question.number, "Anna holds the ladder, and Corin climbs.");
@@ -1326,6 +1332,65 @@ fn a_book_without_a_place_begins_somewhere_particular() {
         play.answer(question.number, &usual(&question, ""));
     };
     assert!(!next.words.contains("named no place"));
+}
+
+#[test]
+fn a_wish_that_points_to_a_place_begins_there() {
+    for (is_failed, lead) in [
+        (
+            false,
+            "The story begins at this place, and the first sentences show it: a quay in the fog.",
+        ),
+        (true, "The author has named no place."),
+    ] {
+        let mut play = Play::new(Book::new("Bare"), Way::default(), Chance::from(3));
+        play.book.new_chapter("");
+        play.book.way.mode = Mode::Help;
+        play.go_on("A customs officer finds a boat without a crew");
+        let placing = play.ask().unwrap();
+        assert_eq!(placing.job, Job::Place);
+        assert!(placing.words.contains("finds a boat without a crew"));
+        assert!(play.is_writing() && play.is_busy_at(Desk::Story));
+        if is_failed {
+            play.fail(placing.number, false);
+        } else {
+            let found = json!({"word": "boat", "where": "a quay in the fog"});
+            play.answer(placing.number, &found.to_string());
+        }
+        let question = play.ask().unwrap();
+        assert_eq!(question.job, Job::Tell);
+        assert!(question.words.contains(lead), "{}", question.words);
+        assert!(play.trouble.is_none());
+    }
+}
+
+#[test]
+fn words_that_the_story_had_before_are_told_anew_once() {
+    let mut play = stale_play();
+    play.book.way.mode = Mode::Help;
+    let old = "Mara looks around the crowded kitchen again. The kettle sings.";
+    play.book.add(By::Mate, old, Vec::new());
+    play.go_on("");
+    let text = "The dog barks. Tobin looks around the crowded kitchen, counts the four cups on the shelf and takes the blue one. Outside a cart stops.";
+    let mending = loop {
+        let question = play.ask().unwrap();
+        match question.job {
+            Job::Mend => break question,
+            Job::Tell => play.answer(question.number, text),
+            _ => play.answer(question.number, &usual(&question, "")),
+        }
+    };
+    assert!(
+        mending
+            .words
+            .contains("1. Tobin looks around the crowded kitchen, counts")
+    );
+    play.answer(
+        mending.number,
+        &json!({"1": "Tobin looks around the crowded kitchen, counts the four cups on the shelf and takes the blue one."}).to_string(),
+    );
+    assert!(!play.is_writing(), "it is not asked twice");
+    assert_eq!(play.book.pieces.last().unwrap().text, text);
 }
 
 #[test]

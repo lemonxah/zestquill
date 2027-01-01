@@ -48,6 +48,8 @@ pub struct Style {
     pub is_staying: bool,
     pub openness: Degree,
     pub length: usize,
+    pub is_held: bool,
+    pub page: usize,
 }
 
 fn found(words: &[String], known: &[&str]) -> usize {
@@ -137,6 +139,7 @@ impl Style {
             is_staying: false,
             openness: Degree::Middle,
             length,
+            ..Self::default()
         }
     }
 

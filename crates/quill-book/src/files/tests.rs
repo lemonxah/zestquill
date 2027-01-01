@@ -154,6 +154,34 @@ fn a_book_becomes_files_and_comes_back_the_same() {
 }
 
 #[test]
+fn the_places_in_a_lore_text_are_kept() {
+    let mut book = full();
+    let page = book.note(Note {
+        page: "Mara runs the inn.".into(),
+        ..Note::new(Kind::Research, "Lore", "")
+    });
+    let mara = crate::links::Entry::Card("Mara".into());
+    book.add_origin(&mara, page, 0, "Mara runs the inn.");
+    let mut files = render(&book, "The Cellar.quill");
+    let path = "notes/sources.json";
+    let back = built(&files, "The Cellar.quill").unwrap().book;
+    assert_same(&back, &book);
+    let own = String::from_utf8(files[path].clone()).unwrap();
+    let later = own.replacen("\"page\"", "\"mark\": \"later\", \"page\"", 1);
+    files.insert(path.into(), later.into_bytes());
+    let back = built(&files, "The Cellar.quill").unwrap().book;
+    let again = render(&back, "The Cellar.quill");
+    assert!(String::from_utf8_lossy(&again[path]).contains("later"));
+    files.insert(path.into(), b"[broken".to_vec());
+    assert!(
+        !built(&files, "The Cellar.quill")
+            .unwrap()
+            .damages
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_project_is_saved_opened_and_saved_without_a_change() {
     let home = tempfile::tempdir().unwrap();
     let folder = folder_for(home.path(), "The: Cellar/..");

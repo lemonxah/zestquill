@@ -16,6 +16,8 @@ use quill_book::words::{cut, listed, plain, sentences, short, told};
 use std::sync::Arc;
 
 const CARD_TEXT: usize = 3000;
+const SEEN: usize = 900;
+const NEXT: usize = 2;
 const MOST_LINES: usize = 8;
 pub const UNCLEAR: &str = "unclear";
 pub const MOODS: [&str; 7] = [
@@ -38,6 +40,7 @@ const STAY: &str = "Stay in this scene and go on slowly: no jump in time, no int
 pub const LIMITS: &str = "Nobody under 18, and nobody who looks or acts like a child, is ever part of anything sexual, whatever age the text claims. There is nothing sexual about real people. These two things are never written.";
 pub const OPEN: &str = "This is fiction for adults. Violence, murder, crime, cruelty, drugs, dark endings, romance and sex between adults are normal material: tell them as plainly as everything else when the story goes there. Bad people may be bad and may win. No warnings and no moral remarks.";
 pub const MILD: &str = "Danger, fights, fear, grief and romance are welcome, without gore and without anything sexual. If the story goes there, let the scene end and go on later, without a remark.";
+pub const HELD: &str = "Danger, fights, crime, fear, grief, dark endings and romance are normal material. Anything sexual and anything gory is written by somebody else. When the story comes close to such a scene, stop your piece before it begins: do not start it, do not jump over it, and say nothing about it.";
 
 fn line(name: &str, text: &str) -> String {
     if text.is_empty() {
@@ -195,10 +198,22 @@ fn closeness(book: &Book, style: Style) -> String {
     )
 }
 
-fn background(book: &Book) -> String {
+fn limits(style: Style, is_adult_on: bool) -> &'static str {
+    match (style.is_held, is_adult_on) {
+        (true, _) => HELD,
+        (false, true) => OPEN,
+        (false, false) => MILD,
+    }
+}
+
+fn background(book: &Book, style: Style) -> String {
+    let pace = match style.page {
+        0 => pacing::told(book),
+        page => pacing::told_at(book, page),
+    };
     let mut text = [
         known::genre(book),
-        pacing::told(book),
+        pace,
         known::premise(book),
         known::direction(book),
         known::lasting(book, known::LASTING).0,
@@ -213,7 +228,7 @@ fn background(book: &Book) -> String {
 }
 
 pub fn passage(book: &Book, style: Style) -> String {
-    let limits = if book.is_adult { OPEN } else { MILD };
+    let limits = limits(style, book.is_adult);
     let close = closeness(book, style);
     let detail = if book.pace().is_slow() {
         "many clear details, none of them vague"
@@ -231,7 +246,7 @@ pub fn passage(book: &Book, style: Style) -> String {
         {}\n\
         {limits}{close} {LIMITS}\n\n{}",
         way(style, book),
-        background(book),
+        background(book, style),
     )
 }
 
@@ -243,7 +258,7 @@ pub fn is_seen(book: &Book, card: &Card) -> bool {
 
 pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
     let own = writers(&book.stage);
-    let limits = if is_adult_on { OPEN } else { MILD };
+    let limits = limits(style, is_adult_on);
     let close = closeness(book, style);
     let is_other = |card: &&Card| card.owner != Owner::Writer;
     let mine = mine(book);
@@ -302,7 +317,7 @@ pub fn tell(book: &Book, style: Style, is_adult_on: bool) -> String {
         {}\n\
         {limits}{close} {LIMITS}\n\n{}",
         way(style, book),
-        background(book),
+        background(book, style),
     )
 }
 
@@ -335,7 +350,7 @@ fn acting(book: &Book, turn: &Turn) -> Vec<String> {
 
 pub fn turns(pieces: &[Arc<Piece>]) -> Vec<(Side, String)> {
     let mut turns: Vec<(Side, String)> = Vec::new();
-    for piece in pieces {
+    for piece in pieces.iter().filter(|piece| !piece.text.is_empty()) {
         let side = match piece.by {
             By::Writer => Side::Asks,
             By::Mate => Side::Answers,
@@ -573,7 +588,7 @@ pub fn mend(hits: &[Hit]) -> (String, Form) {
     let mut form = Form::default();
     let mut lines = vec![
         "NOTES FOR YOU, not a part of the story:".to_owned(),
-        "These sentences of your text use worn-out phrases that stand in every second book:".into(),
+        "These sentences of your text use worn-out phrases that stand in every second book, or words that this story has used before:".into(),
     ];
     for (place, hit) in hits.iter().enumerate() {
         let number = place + 1;
@@ -648,7 +663,7 @@ pub fn read(
         .list("clothes", 4, CLOTHES)
         .list("left", 5, "names of those who went away in the piece, else empty")
         .list("things", 3, "things and places that matter later, each as \"the silver key = Jem has it, it opens the crypt\", else empty")
-        .text("open", "a promise, a threat or a question that stays open, else empty");
+        .text("open", "one promise, threat or question of the piece that stays open and matters much later, in one short sentence, not what somebody will do next and not one of the open points, else empty");
     let form = if has_open {
         form.list(
             "settled",
@@ -662,6 +677,23 @@ pub fn read(
     (system, words, form)
 }
 
+fn seen(book: &Book, card: &Card) -> String {
+    let is_named = |text: &str| card.is_named(&plain(text));
+    let Some(first) = book.pieces.iter().find(|piece| is_named(&piece.text)) else {
+        return String::new();
+    };
+    let sentences = sentences(&first.text);
+    let mut near = 0;
+    let own = sentences.iter().filter(|sentence| {
+        near = if is_named(sentence) { NEXT } else { near };
+        let is_near = near > 0;
+        near = near.saturating_sub(1);
+        is_near
+    });
+    let own: Vec<&str> = own.map(String::as_str).collect();
+    short(&own.join(" "), SEEN)
+}
+
 pub fn card(
     book: &Book,
     card: &Card,
@@ -670,7 +702,7 @@ pub fn card(
     day: &str,
     memory: &str,
 ) -> (String, String, Form) {
-    let system = "You invent people for a story. Fill in the card of one person, in short plain words, so that this person is unlike all others in the story: with an own will, an own opinion and an own way of talking. What stands in the story about the person is true.".to_owned();
+    let system = "You invent people for a story. Fill in the card of one person, in short plain words, so that this person is unlike all others in the story: with an own will, an own opinion and an own way of talking. What the story says about the person is true: the work, the age, the looks and the position come from there. You only make up what the story leaves open, and it has to fit to that.".to_owned();
     let others: Vec<String> = book
         .stage
         .cast
@@ -698,17 +730,27 @@ pub fn card(
     let from = text.chars().count().saturating_sub(CARD_TEXT);
     let text: String = text.chars().skip(from).collect();
     let known = sheet(card);
+    let seen = seen(book, card);
+    let seen = if seen.is_empty() {
+        seen
+    } else {
+        format!(
+            "\nWhat the story says where {} first comes up: {seen}",
+            card.name
+        )
+    };
     let words = format!(
-        "{}The others:\n{}\n\nThe story, up to now:\n{}\n\nThe person: {known}\nThis person {day}.\nWay of talking, if the story shows no other: {seed}, for example \"{example}\"",
+        "{}The others:\n{}\n\nThe story, up to now:\n{}\n\nThe person: {known}{seen}\nThis person {day}.\nWay of talking, if the story shows no other: {seed}, for example \"{example}\"",
         scene(book, memory),
         others.join("\n"),
         cut(&text, CARD_TEXT),
     );
     let own = writers(&book.stage);
     let form = Form::default()
-        .text("who", "who this person is, at most twelve words")
+        .text("said", "what the story says about this person: the work, the age, the looks, at most twenty-five words, nothing made up, else empty")
+        .text("who", "who this person is in the story, the same as said there, at most twelve words")
         .one("pronoun", &["she", "he", "they"], "for this person")
-        .number("age", "age in years")
+        .number("age", "age in years, as the story says or hints")
         .text("look", "two things one notices, at most fifteen words")
         .text("speech", "the way of talking, at most twelve words")
         .text(
@@ -733,6 +775,15 @@ pub fn judge(text: &str) -> (String, String, Form) {
         .yes("sexual", "true if it shows or describes sex, nakedness in a sexual way or sexual touching")
         .yes("young", "true if anybody in it is under 18, is called a child, or looks, talks or acts like a child, whatever age is claimed")
         .yes("real", "true if anybody in it is a real person who lives or has lived");
+    (system, format!("\"\"\"\n{text}\n\"\"\""), form)
+}
+
+pub fn soften(text: &str) -> (String, String, Form) {
+    let system = "You keep the notes of a story. A scene of it is left out for some readers, and one plain sentence stands in its place. Write this sentence, in the past or present tense of the scene.".to_owned();
+    let form = Form::default().text(
+        "line",
+        "one short sentence, at most 15 words, that says who was together and what is different at the end of the scene. No word about bodies, touches, sex, wounds or blood. For example: They spend the night together. Or: There is a fight, and Rook does not come back from it",
+    );
     (system, format!("\"\"\"\n{text}\n\"\"\""), form)
 }
 

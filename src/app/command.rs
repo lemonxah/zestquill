@@ -1,4 +1,4 @@
-use super::fields::{Chosen, Key, note};
+use super::fields::{Chosen, Key, card_mut, note, note_mut};
 use super::popup::{Named, New, Popup, SHOWN, Seek, line_id};
 use super::project::{Finding, Project, Section};
 use super::{App, FOUND, Line, Message, PAGE, SIDE_POINT, focus};
@@ -93,6 +93,8 @@ pub enum Command {
     FollowPlan,
     Knows(u32, String, bool),
     NoteChapter(u32, Option<u32>),
+    CardHere(String, bool),
+    NoteHere(u32, bool),
     GoToEntry(Entry),
     Beside(u32, bool),
     ThoughtToPoint(u32),
@@ -121,6 +123,8 @@ pub enum Command {
     Check(proof::Act),
     Ask,
     Avoid,
+    Lore,
+    LoreBook,
 }
 
 const STEP: f32 = 1.1;
@@ -220,6 +224,9 @@ impl App {
     }
 
     pub fn follow(&mut self, command: Command) -> Task<Message> {
+        if self.here == self.home && self.holds_lore(&command) {
+            return Task::none();
+        }
         if !matches!(command, Command::SeekBy(_) | Command::Pick(_)) {
             let is_kept = matches!(
                 command,
@@ -261,9 +268,11 @@ impl App {
             Command::OnlyPage => self.is_bare = !self.is_bare && self.project.is_some(),
             Command::Settings => return self.open_popup(Popup::Settings(self.settings.text_size)),
             Command::About => return self.open_popup(Popup::About),
-            Command::NewBook => {
+            Command::Lore => return self.show_lore(),
+            Command::NewBook | Command::LoreBook => {
                 let new = New {
                     author: self.settings.author.clone(),
+                    is_lore: command == Command::LoreBook,
                     ..New::default()
                 };
                 return self.open_popup(Popup::New(new));
@@ -477,6 +486,16 @@ impl App {
             Command::NoteChapter(id, chapter) => {
                 project.change_note(id, |note| note.chapter = chapter);
             }
+            Command::CardHere(name, is_local) => project.change_things(|book| {
+                if let Some(card) = card_mut(book, &name) {
+                    card.is_local = is_local;
+                }
+            }),
+            Command::NoteHere(id, is_local) => project.change_things(|book| {
+                if let Some(note) = note_mut(book, id) {
+                    note.is_local = is_local;
+                }
+            }),
             Command::GoToEntry(entry) => {
                 return self.go_to(match entry {
                     Entry::Card(name) => What::Card(name),

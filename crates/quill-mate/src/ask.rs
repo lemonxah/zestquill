@@ -8,6 +8,7 @@ const NOTHING: [&str; 9] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Job {
     Start,
+    Place,
     Card,
     Read,
     Tell,
@@ -18,7 +19,9 @@ pub enum Job {
     Title,
     Talk,
     Keep,
+    Lore,
     Gather,
+    Soften,
     Check,
 }
 
@@ -38,6 +41,7 @@ pub struct Question {
     pub form: Option<Form>,
     pub length: u32,
     pub heat: f32,
+    pub can_leave: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -84,6 +88,11 @@ impl Form {
     pub fn list(self, name: &str, most: usize, about: &str) -> Self {
         let item = json!({"type": "string"});
         let kind = json!({"type": "array", "items": item, "maxItems": most});
+        self.with(name, kind, about)
+    }
+
+    pub fn rows(self, name: &str, kinds: Vec<Value>, about: &str) -> Self {
+        let kind = json!({"type": "array", "items": {"anyOf": kinds}});
         self.with(name, kind, about)
     }
 
@@ -218,6 +227,7 @@ mod tests {
             form,
             length: 100,
             heat: 0.7,
+            can_leave: false,
         }
     }
 

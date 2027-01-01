@@ -1,7 +1,6 @@
 use crate::mind::{Folders, Mind};
 use crate::partner::Partner;
 use crate::programs::folders;
-use quill_mate::Way;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -67,13 +66,6 @@ impl Who {
     pub fn is_hosted(&self) -> bool {
         matches!(self, Self::Hosted { .. })
     }
-
-    pub fn way(&self) -> Way {
-        Way {
-            is_large: self.is_hosted(),
-            ..Way::default()
-        }
-    }
 }
 
 #[cfg(test)]
@@ -91,7 +83,7 @@ mod tests {
             let text = toml::to_string(&who).unwrap();
             assert_eq!(toml::from_str::<Who>(&text).unwrap(), who, "{text}");
         }
-        assert!(hosted(None).way().is_large && !Who::default().way().is_large);
+        assert!(hosted(None).is_hosted() && !Who::default().is_hosted());
     }
 
     #[test]

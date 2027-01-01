@@ -1,8 +1,69 @@
+use super::ask::{Form, field};
 use super::seeds::draw;
 use super::stay;
 use quill_book::book::Book;
 use quill_book::chance::Chance;
-use quill_book::words::{has_phrase, plain};
+use quill_book::words::{has_phrase, plain, root, short};
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+const WORLD: usize = 600;
+const PLACE: usize = 90;
+const LEAST: usize = 4;
+const STOCK: [&str; 8] = [
+    "library",
+    "tavern",
+    "inn",
+    "castle",
+    "coffee",
+    "cafe",
+    "caf\u{e9}",
+    "mansion",
+];
+const ANYWHERE: [&str; 34] = [
+    "meet",
+    "met",
+    "talk",
+    "kiss",
+    "love",
+    "sex",
+    "argue",
+    "fight",
+    "quarrel",
+    "begin",
+    "start",
+    "story",
+    "scene",
+    "chapter",
+    "book",
+    "romance",
+    "evening",
+    "morning",
+    "night",
+    "secret",
+    "character",
+    "people",
+    "woman",
+    "women",
+    "man",
+    "men",
+    "friend",
+    "couple",
+    "chase",
+    "murder",
+    "death",
+    "somebody",
+    "someone",
+    "everybody",
+];
+const NOWHERE: [&str; 6] = [
+    "book",
+    "story",
+    "scene",
+    "outdoors",
+    "somewhere",
+    "anywhere",
+];
 
 const LEADS: [&str; 14] = [
     "in", "at", "on", "inside", "into", "under", "near", "by", "behind", "onto", "beside",
@@ -56,6 +117,13 @@ const OLD_TIMES: [&str; 7] = [
     "myth",
 ];
 const LATER_TIMES: [&str; 5] = ["science", "sci", "space", "dystopia", "cyberpunk"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begin {
+    Book,
+    Chapter,
+    Scene,
+}
 
 pub const OLD: [&str; 40] = [
     "a ferry in the middle of a river, the rope has just torn",
@@ -204,25 +272,116 @@ pub fn drawn(book: &mut Book, chance: &mut Chance) -> &'static str {
     pool[place]
 }
 
-pub fn asked(book: &mut Book, wishes: &[String], chance: &mut Chance) -> String {
-    if wishes.iter().any(|wish| has_place(wish)) {
-        return String::new();
-    }
+fn begins(book: &Book, wishes: &[String]) -> Option<Begin> {
     let is_first = book.pieces.is_empty();
-    if is_first && !book.stage.place.is_empty() {
-        return String::new();
+    let is_known = is_first && !book.stage.place.is_empty();
+    if is_known || wishes.iter().any(|wish| has_place(wish)) {
+        return None;
     }
-    let is_new_chapter = !is_first && book.range(book.now).is_empty();
     let is_new = |wish: &String| NEW_SCENE.iter().any(|own| has_phrase(wish, own));
-    let is_new_scene = wishes.iter().any(|wish| stay::leaves(wish) || is_new(wish));
-    let lead = if is_first {
-        "The author has named no place. The story begins here, or at a place just as particular that fits its world better"
-    } else if is_new_chapter {
-        "A new chapter begins. If nothing in the text says where, it begins at a place that was not in the book yet, for example"
-    } else if is_new_scene {
-        "The scene changes. If nothing in the text says where to, go to a place that was not in the book yet, for example"
+    if is_first {
+        Some(Begin::Book)
+    } else if book.range(book.now).is_empty() {
+        Some(Begin::Chapter)
     } else {
+        let is_scene = wishes.iter().any(|wish| stay::leaves(wish) || is_new(wish));
+        is_scene.then_some(Begin::Scene)
+    }
+}
+
+pub fn is_to_find(book: &Book, wishes: &[String]) -> bool {
+    let has_words = wishes.iter().any(|wish| !plain(wish).is_empty());
+    has_words && begins(book, wishes).is_some()
+}
+
+pub fn searched(book: &Book, wishes: &[String]) -> (String, String, Form) {
+    let system = "You read what an author asks for and say where it happens. You do not make up a place that the words do not point to.".to_owned();
+    let idea = &book.idea;
+    let world = [&idea.idea, &idea.about, &idea.beginning];
+    let world: Vec<&str> = world.into_iter().map(|text| text.trim()).collect();
+    let mut lines = vec![
+        format!("Title: {}", book.title),
+        format!("Genre: {}", book.genre.names().join(", ")),
+        format!("About the book: {}", short(&world.join(" "), WORLD)),
+    ];
+    if !book.pieces.is_empty() {
+        lines.push(format!(
+            "Where the story was until now: {}",
+            book.stage.place
+        ));
+    }
+    lines.push(format!("The author asks for: {}", wishes.join(" ")));
+    let form = Form::default()
+        .text("word", "the thing, the work or the event in what the author asks for that belongs to a certain kind of place, one word as written there, else empty")
+        .text("where", "the place where one finds that, one particular spot in three to ten words, else empty");
+    (system, lines.join("\n"), form)
+}
+
+pub fn found(book: &Book, wishes: &[String], value: &Value) -> String {
+    let where_ = short(&field(value, "where"), PLACE);
+    let idea = &book.idea;
+    let texts = [&book.title, &idea.idea, &idea.about, &idea.beginning];
+    let texts = texts.into_iter().chain(wishes).map(|text| plain(text));
+    let known: BTreeSet<String> = texts.flatten().map(|word| root(&word).to_owned()).collect();
+    let is_known = |word: &String| known.contains(root(word));
+    let own = field(value, "word");
+    let word = plain(&own);
+    let is_shown = word.iter().any(is_known) && !word.iter().all(|word| has_any(word, &ANYWHERE));
+    let places = plain(&where_);
+    let is_told = places
+        .iter()
+        .any(|word| word.chars().count() >= LEAST && is_known(word));
+    let is_stock = places
+        .iter()
+        .any(|word| has_any(word, &STOCK) && !is_known(word));
+    let is_nowhere = places.iter().any(|word| has_any(word, &NOWHERE));
+    let is_new_name = where_.split_whitespace().skip(1).any(|word| {
+        let own = plain(word);
+        word.starts_with(char::is_uppercase) && !own.iter().any(is_known)
+    });
+    let is_fine = !places.is_empty() && !is_stock && !is_nowhere && !is_new_name;
+    if is_fine && (is_shown || is_told) {
+        where_
+    } else if is_shown {
+        format!(
+            "where the {} is",
+            short(own.trim_start_matches("the "), PLACE)
+        )
+    } else {
+        String::new()
+    }
+}
+
+fn has_any(word: &str, all: &[&str]) -> bool {
+    all.iter().any(|own| root(own) == root(word))
+}
+
+pub fn asked(book: &mut Book, wishes: &[String], found: &str, chance: &mut Chance) -> String {
+    let Some(begin) = begins(book, wishes) else {
         return String::new();
+    };
+    if !found.is_empty() {
+        let lead = match begin {
+            Begin::Book => "The story begins at this place, and the first sentences show it",
+            Begin::Chapter => {
+                "The new chapter begins at this place, and the first sentences show it"
+            }
+            Begin::Scene => "The scene changes to this place, and the first sentences show it",
+        };
+        return format!(
+            "{lead}: {found}. Begin in the middle of what the author asks for, not with the weather or a description."
+        );
+    }
+    let lead = match begin {
+        Begin::Book => {
+            "The author has named no place. The story begins here, or at a place just as particular that fits its world better"
+        }
+        Begin::Chapter => {
+            "A new chapter begins. If nothing in the text says where, it begins at a place that was not in the book yet, for example"
+        }
+        Begin::Scene => {
+            "The scene changes. If nothing in the text says where to, go to a place that was not in the book yet, for example"
+        }
     };
     let place = drawn(book, chance);
     format!(
@@ -234,6 +393,7 @@ pub fn asked(book: &mut Book, wishes: &[String], chance: &mut Chance) -> String 
 mod tests {
     use super::*;
     use quill_book::book::By;
+    use serde_json::json;
 
     #[test]
     fn a_place_is_only_given_where_the_author_named_none() {
@@ -243,21 +403,21 @@ mod tests {
         let wish = |text: &str| vec![text.to_owned()];
         for text in ["They meet in a barn", "Anna is at the lake", "On the roof"] {
             assert!(has_place(text), "{text}");
-            assert_eq!(asked(&mut book, &wish(text), &mut chance), "", "{text}");
+            assert_eq!(asked(&mut book, &wish(text), "", &mut chance), "", "{text}");
         }
         for text in ["Anna meets Corin", "They meet in the evening", ""] {
             assert!(!has_place(text), "{text}");
-            let own = asked(&mut book, &wish(text), &mut chance);
+            let own = asked(&mut book, &wish(text), "", &mut chance);
             assert!(own.starts_with("The author has named no place."), "{own}");
         }
         book.add(By::Mate, "The wheel is broken.", Vec::new());
-        assert_eq!(asked(&mut book, &wish("They quarrel"), &mut chance), "");
+        assert_eq!(asked(&mut book, &wish("They quarrel"), "", &mut chance), "");
         for text in ["The next morning", "Start a new scene"] {
-            let next = asked(&mut book, &wish(text), &mut chance);
+            let next = asked(&mut book, &wish(text), "", &mut chance);
             assert!(next.starts_with("The scene changes."), "{text}");
         }
         book.new_chapter("");
-        let next = asked(&mut book, &[], &mut chance);
+        let next = asked(&mut book, &[], "", &mut chance);
         assert!(next.starts_with("A new chapter begins."));
     }
 
@@ -282,5 +442,42 @@ mod tests {
         let all = OLD.iter().chain(&NOW).chain(&LATER);
         assert!(all.clone().all(|own| !own.contains("library")));
         assert!(all.clone().all(|own| own.len() < 90));
+    }
+
+    #[test]
+    fn a_place_comes_from_the_words_of_the_author() {
+        let mut book = Book::new("a");
+        book.title = "The Ledger".into();
+        book.new_chapter("");
+        let wish = |text: &str| vec![text.to_owned()];
+        let boat = wish("A customs officer finds a boat without a crew");
+        assert!(is_to_find(&book, &boat) && !is_to_find(&book, &[]));
+        assert!(!is_to_find(&book, &wish("They meet in a barn")));
+        let (_, words, _) = searched(&book, &boat);
+        assert!(words.contains("The Ledger") && words.contains("a boat without a crew"));
+        for (word, place, wanted) in [
+            ("boat", "a quay in the fog", "a quay in the fog"),
+            ("boats", "a quay in the fog", "a quay in the fog"),
+            ("ship", "a quay in the fog", ""),
+            ("", "a quay in the fog", ""),
+            ("officer", "the library of the town", "where the officer is"),
+            ("boat", "the harbour of Rotterdam", "where the boat is"),
+            ("the boat", "somewhere in a story", "where the boat is"),
+            ("boat", "", "where the boat is"),
+        ] {
+            let value = json!({"word": word, "where": place});
+            assert_eq!(found(&book, &boat, &value), wanted, "{word}");
+        }
+        let value = json!({"word": "meets", "where": "a market square"});
+        assert_eq!(found(&book, &wish("Anna meets Corin"), &value), "");
+        book.title = "The Harbour".into();
+        let value = json!({"word": "meets", "where": "the harbour"});
+        assert_eq!(
+            found(&book, &wish("Anna meets Corin"), &value),
+            "the harbour"
+        );
+        let value = json!({"word": "librarian", "where": "the reading room of a library"});
+        let wish = wish("A librarian of the old library hides a letter");
+        assert!(!found(&book, &wish, &value).is_empty());
     }
 }

@@ -3,8 +3,8 @@ use crate::app::popup::{Item, NO_GENRE, Named, New, Popup, SHOWN, Seek, Target, 
 use crate::app::project::Project;
 use crate::app::{App, FOUND, Line, Message};
 use crate::kit::{
-    Element, Look, SMALL, Style, choice, clipped, fade, filled, heading, input, label, line, muted,
-    raised, row_button, scroll, small, symbol, symbol_button, text_button, wrapped,
+    Element, Look, SMALL, Style, check, choice, clipped, fade, filled, heading, input, label, line,
+    muted, raised, row_button, scroll, small, symbol, symbol_button, text_button, wrapped,
 };
 use crate::look::Shade;
 use crate::spelling::Act;
@@ -92,6 +92,8 @@ impl App {
             Popup::Ages => (self.ages_sheet(), None),
             Popup::Avoid => (self.avoid_sheet(), None),
             Popup::Minds => (self.minds_sheet(), None),
+            Popup::Agree(program) => (self.agree_sheet(*program), None),
+            Popup::Line(_, line) => (self.line_sheet(line), Some(120.0)),
             Popup::Again(ids, wish) => (self.again_sheet(ids, wish), None),
             Popup::Entries => (self.entries_sheet(), None),
             Popup::Both(both) => (self.both_sheet(both), None),
@@ -174,6 +176,9 @@ impl App {
         let genre = choice(style, genres, Some(genre.to_owned()), |name| {
             Message::Type(Line::Genre, name)
         });
+        let lore = check(style, "A text about its world", new.is_lore, |is_on| {
+            Message::Lore(crate::lore::Message::Begin(is_on))
+        });
         let home = self.settings.home(&self.dirs);
         let place = small(style, format!("A folder of its own in {}", home.display()));
         let buttons = row![
@@ -186,6 +191,7 @@ impl App {
             line_of(style, "Author", author.on_submit(make())),
             line_of(style, "Genre", genre),
             line_of(style, "Written as", self.mode_row(new.mode)),
+            line_of(style, "Begins with", lore),
             clipped(place),
             container(buttons.spacing(8)).align_right(Fill),
         ];

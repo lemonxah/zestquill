@@ -1,6 +1,7 @@
+use crate::desk::Places;
 use crate::partner::{Partner, is_plain};
 use crate::process::without_keys;
-use crate::programs::{folders, found};
+use crate::programs::found;
 use crate::wall::{Pass, pass_for_accounts};
 use quill_book::Book;
 use quill_files::Ring;
@@ -49,6 +50,7 @@ pub struct Ai {
     pub account: Account,
     pub models: Arc<[Model]>,
     pub is_signing_in: bool,
+    pub is_looking: bool,
 }
 
 #[derive(Clone)]
@@ -191,15 +193,23 @@ fn terminal(program: &Path, words: &[&str], folders: &[PathBuf]) -> Option<Comma
 }
 
 impl Accounts {
-    pub fn new(ring: Ring) -> Self {
-        Self::with(folders(), ring)
-    }
-
-    fn with(programs: Vec<PathBuf>, ring: Ring) -> Self {
+    pub fn new(places: &Places, ring: Ring) -> Self {
         Self {
             known: Arc::default(),
-            programs: programs.into(),
+            programs: places.programs.clone().into(),
             ring,
+        }
+    }
+
+    pub fn find(&self) {
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        for (partner, ai) in Partner::ALL.into_iter().zip(known.iter_mut()) {
+            let is_there = found(partner.program(), &self.programs).is_some();
+            match (is_there, &ai.account) {
+                (false, _) => ai.account = Account::Missing,
+                (true, Account::Missing) => ai.account = Account::Unknown,
+                _ => {}
+            }
         }
     }
 
@@ -228,11 +238,13 @@ impl Accounts {
         is_in
     }
 
-    pub fn look(&self, book: Option<&Book>) -> Result<(), String> {
-        for partner in Partner::ALL {
-            let (own, pass) = (self.clone(), pass_for_accounts(book)?);
-            std::thread::spawn(move || own.look_at(partner, &pass));
-        }
+    pub fn look(&self, partner: Partner, book: Option<&Book>) -> Result<(), String> {
+        let (own, pass) = (self.clone(), pass_for_accounts(book)?);
+        own.change(partner, |ai| ai.is_looking = true);
+        std::thread::spawn(move || {
+            own.look_at(partner, &pass);
+            own.change(partner, |ai| ai.is_looking = false);
+        });
         Ok(())
     }
 
@@ -339,8 +351,14 @@ mod tests {
         let ring = Arc::new(move || {
             let _ = tell.lock().unwrap().send(());
         });
-        let accounts = Accounts::with(vec![folder.to_owned()], ring);
-        (accounts.look(book), accounts, told)
+        let places = Places {
+            programs: vec![folder.to_owned()],
+            ..Places::inside(folder)
+        };
+        let accounts = Accounts::new(&places, ring);
+        let looked = Partner::ALL.map(|partner| accounts.look(partner, book));
+        let looked = looked.into_iter().collect();
+        (looked, accounts, told)
     }
 
     #[test]
@@ -354,7 +372,7 @@ mod tests {
         add("grok", "echo 'You are not authenticated.'");
         let (looked, accounts, told) = look(folder.path(), None);
         looked.unwrap();
-        for _ in 0..4 {
+        for _ in 0..10 {
             told.recv_timeout(Duration::from_secs(5)).unwrap();
         }
         let [claude, grok, gemini] = accounts.read();
@@ -362,6 +380,29 @@ mod tests {
         assert_eq!(claude.models.len(), 4);
         assert_eq!(grok.account, Account::Out);
         assert_eq!(gemini.account, Account::Missing);
+    }
+
+    #[test]
+    fn a_program_is_found_without_being_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("started");
+        add_program(folder.path(), "grok", &format!("touch {}", mark.display()));
+        let places = Places {
+            programs: vec![folder.path().to_owned()],
+            ..Places::inside(folder.path())
+        };
+        let accounts = Accounts::new(&places, Arc::new(|| ()));
+        accounts.find();
+        let known = accounts.read().map(|ai| ai.account);
+        assert_eq!(
+            known,
+            [Account::Missing, Account::Unknown, Account::Missing]
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!mark.exists());
+        std::fs::remove_file(folder.path().join("grok")).unwrap();
+        accounts.find();
+        assert_eq!(accounts.read()[1].account, Account::Missing);
     }
 
     #[test]
@@ -380,8 +421,10 @@ mod tests {
     #[test]
     #[ignore = "asks the real programs"]
     fn the_real_programs_tell_their_state() {
-        let accounts = Accounts::new(Arc::new(|| ()));
-        accounts.look(None).unwrap();
+        let accounts = Accounts::new(&Places::new(Path::new("/tmp")), Arc::new(|| ()));
+        for partner in Partner::ALL {
+            accounts.look(partner, None).unwrap();
+        }
         std::thread::sleep(Duration::from_secs(8));
         for (partner, ai) in Partner::ALL.into_iter().zip(accounts.read()) {
             let account = match ai.account {

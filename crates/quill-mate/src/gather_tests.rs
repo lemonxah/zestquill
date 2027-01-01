@@ -225,3 +225,44 @@ fn a_place_gets_only_the_name_that_the_text_gives() {
         [(INSIDE.to_owned(), "The castle".to_owned())]
     );
 }
+
+#[test]
+fn an_event_that_is_told_again_is_noted_once() {
+    let first = "Magnus comes into the pool hall at night and counts the chairs for the inventory.";
+    let again = "Magnus says that he was in the pool hall at night for the inventory. Then Magnus comes to the office with a lamp.";
+    let mut book = read(&[first, again]);
+    let event = |name: &str, about: &str| json!({"name": name, "weight": "main", "about": about});
+    let value = json!({"events": [event("The inventory", "Magnus counts the chairs in the pool hall at night.")]});
+    apply(&mut book, 0, 0, &value, Part::World);
+    let value = json!({"events": [
+        event("The inventory", "Magnus was in the pool hall at night and hid a bag."),
+        event("The inventory", "Magnus comes to the office with a lamp."),
+    ]});
+    apply(&mut book, 1, 1, &value, Part::World);
+    let told = book.notes.iter().filter(|note| note.kind == Kind::Event);
+    let told: Vec<(&str, bool)> = told
+        .map(|note| (note.text.as_str(), note.is_over()))
+        .collect();
+    let wanted = [
+        ("Magnus counts the chairs in the pool hall at night.", false),
+        ("Magnus comes to the office with a lamp.", false),
+    ];
+    assert_eq!(told, wanted);
+}
+
+#[test]
+fn a_known_thing_is_no_part_of_the_world_as_well() {
+    let text = "The satchel lies on the floor of the pool. In the world of the pool every satchel is counted.";
+    let mut book = read(&[text]);
+    let id = book.pieces[0].id;
+    book.note_fact(
+        id,
+        Note::new(Kind::Thing, "the satchel", "It lies in the pool."),
+    );
+    let value = json!({"world": [
+        {"kind": "world", "name": "The satchel", "about": "A bag with old photographs in it.", "words": "The satchel lies on the floor"},
+        {"kind": "world", "name": "The world of the pool", "about": "A modern world with a pool.", "words": "the world of the pool"},
+    ]});
+    apply(&mut book, 0, 0, &value, Part::World);
+    assert!(names(&book, Kind::World).is_empty());
+}

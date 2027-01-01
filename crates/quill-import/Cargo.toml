@@ -1,0 +1,17 @@
+[package]
+name = "quill-import"
+description = "Reads text, Markdown, HTML, DOCX and ODT files as plain text with headings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile.workspace = true

@@ -3,6 +3,7 @@ use super::popup::{Named, Popup};
 use super::project::{Project, Section};
 use super::{App, Message, PAGE, focus};
 use crate::keeper::Keeper;
+use crate::lore::Reader;
 use crate::shelf::Shelf;
 use iced::Task;
 use quill_book::Book;
@@ -141,6 +142,8 @@ impl App {
         project.split = self.settings.pads.split;
         self.popup = None;
         self.partner.sit(&project);
+        self.reader.close();
+        self.reader = Reader::of(&project.folder);
         self.project.insert(project)
     }
 
@@ -211,6 +214,9 @@ impl App {
                 project.go_to_chapter(id);
                 self.settings.side.is_open = false;
                 self.read_shelf();
+                if new.is_lore {
+                    return self.show_lore();
+                }
                 focus(PAGE)
             }
             Err(error) => {

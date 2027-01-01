@@ -1,0 +1,217 @@
+genre = "fantasy"
+premise = "cartographer false map coast"
+about = "who owns a place"
+
+[[entry]]
+name = "Ilse Marrow"
+is = "person"
+others = ["Ilse"]
+age = "34"
+pronoun = "she"
+who = "draws maps"
+look = "thin; ink"
+speech = "quickly; corrects"
+wants = "mother's house"
+hides = "signed real name"
+history = "trained Hall of Lines"
+arc = "burns best"
+
+[[entry]]
+name = "Corin Thale"
+is = "person"
+others = ["Corin", "the Reeve"]
+age = "51"
+pronoun = "he"
+who = "keeps order Low Harrow"
+look = "limps; seal leather"
+speech = "says little"
+wants = "border stones"
+hides = "smuggler"
+ties = ["Brede", "Ilse"]
+
+[[entry]]
+name = "Brede Thale"
+is = "person"
+others = ["Brede"]
+age = "46"
+pronoun = "she"
+who = "ferry"
+look = "scar"
+wants = "leave the marsh city"
+ties = ["Ilse"]
+
+[[entry]]
+name = "Master Oduya"
+is = "person"
+others = ["Oduya"]
+age = "70"
+pronoun = "he"
+who = "teaches Hall of Lines"
+look = "blind one eye"
+hides = "sold order"
+ties = ["Ilse"]
+
+[[entry]]
+name = "Lord Pell Averane"
+is = "person"
+others = ["Lord Averane", "Pell Averane"]
+age = "27"
+pronoun = "he"
+who = "paid false map"
+look = "boots"
+speech = "soft voice"
+wants = "salt pans"
+
+[[entry]]
+name = "Mother Anneth"
+is = "person"
+others = ["Anneth"]
+who = "eldest"
+
+[[entry]]
+name = "Low Harrow"
+is = "place"
+text = "village ridge marsh"
+"What it looks and smells like" = "stilts tarred"
+"Who lives there" = "two hundred people"
+
+[[entry]]
+name = "Verrin"
+is = "place"
+text = "capital"
+
+[[entry]]
+name = "The Hall of Lines"
+is = "place, group"
+text = "school guild mapmakers"
+
+[[entry]]
+name = "The Slow Water"
+is = "place"
+text = "brackish water"
+
+[[entry]]
+name = "The Harrowers"
+is = "group"
+text = "people of the marsh"
+"What they believe" = "ground hears promised"
+"Customs" = "barefoot; low tide"
+"Who leads them" = "reeve"
+
+[[entry]]
+name = "The Salt Widows"
+is = "group"
+others = ["salt widows"]
+text = "seven women salt pans"
+"Customs" = "grey sweet"
+"Who leads them" = "Anneth"
+
+[[entry]]
+name = "Drawing true"
+is = "magic"
+text = "line hold place"
+"Rules" = "walked every step"
+"What it costs" = "forgets day mile"
+"Limits" = "water; folded"
+"Who can do it" = "trained Hall of Lines"
+
+[[entry]]
+name = "The false map"
+is = "thing"
+text = "calfskin coast"
+"Where it is" = "Averane's study"
+
+[[entry]]
+name = "The border stones"
+is = "thing"
+text = "forty-one edge common land"
+
+[[entry]]
+name = "Maps are law"
+is = "rule"
+text = "sealed map true court"
+
+[[entry]]
+name = "Tide line"
+is = "rule"
+text = "nobody own tide line"
+
+[[entry]]
+name = "The Drowning of Old Harrow"
+is = "history, event"
+text = "village went under"
+when = "eighty years ago"
+
+[[entry]]
+name = "Old Harrow"
+is = "place"
+text = "roofs"
+is_extra = true
+
+[[entry]]
+name = "The Map War"
+is = "history, event"
+text = "two brothers valley"
+when = "212"
+
+[[entry]]
+name = "Harrower language"
+is = "language"
+text = "eleven words mud"
+
+[[entry]]
+name = "Tarn"
+is = "place"
+is_extra = true
+
+[[entry]]
+is = "main"
+text = "Ilse decide court map lie"
+
+[[entry]]
+is = "side"
+text = "Brede city Corin keep"
+
+[[entry]]
+is = "point"
+text = "Ilse comes Low Harrow measure coast"
+
+[[entry]]
+is = "point"
+text = "Brede shows roofs Old Harrow"
+
+[[entry]]
+is = "point"
+text = "sea takes first house"
+
+[[entry]]
+is = "point"
+text = "writes Master Oduya no answer"
+
+[[entry]]
+is = "point"
+text = "Corin finds copy bell house"
+
+[[entry]]
+is = "point"
+text = "walks whole coast barefoot"
+
+[[entry]]
+is = "point"
+text = "court Verrin burns best map"
+
+[[entry]]
+is = "promise"
+text = "who broke promise Old Harrow"
+
+[[entry]]
+is = "promise"
+text = "what Ilse forget draws coast"
+
+[[entry]]
+is = "idea"
+text = "chapter begin piece map wrong name"
+
+[[entry]]
+is = "idea"
+text = "bell lies in Old Harrow rings before storm"

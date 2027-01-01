@@ -7,6 +7,7 @@ use crate::kit::{
     Element, Named, SMALL, Style, adder, calm, choice, clipped, fade, input, input_style, label,
     muted, named, row_button, scroll, small, spot, symbol, symbol_button, wrapped,
 };
+use crate::play::hosted::here_check;
 use crate::spelling::{Where, asks};
 use crate::view::list::face;
 use crate::view::times::is_event;
@@ -15,7 +16,7 @@ use iced::keyboard::key::{Key as Pressed, Named as Press};
 use iced::widget::text_editor::{self, Binding, KeyPress, TextEditor};
 use iced::widget::{column, container, row, space};
 use iced::{Background, Border, Center, Color, Fill, Top};
-use quill_book::{Card, Field, Kind, Note, Shift, State};
+use quill_book::{Card, Entry, Field, Kind, Note, Shift, State};
 
 const FIELDS: [(Field, &str, &str); 8] = [
     (Field::Age, "Age", ""),
@@ -235,7 +236,11 @@ impl App {
             .color(style.danger)
             .height(style.size * 1.2);
         let others = self.field(project, Key::Others, "Also called", "Separated by commas");
-        let mut parts = column![taken, others].spacing(12);
+        let own = card.name.clone();
+        let here = here_check(style, card.is_local, move |is_local| {
+            Message::Do(Command::CardHere(own.clone(), is_local))
+        });
+        let mut parts = column![taken, others, here].spacing(12);
         for (field, title, hint) in FIELDS {
             parts = parts.push(self.field(project, Key::Card(field), title, hint));
         }
@@ -244,6 +249,7 @@ impl App {
             .push(self.steps(project, "What the story did", &card.steps))
             .push(self.field(project, Key::Page, "Free page", "Everything else"))
             .push(self.links(project))
+            .push(self.lore_places(project, &Entry::Card(card.name.clone())))
             .push(self.places(project));
         let head = self.side_head(title.into(), Target::Card(card.name.clone()));
         let body = scroll(style, parts.padding([0, 14])).height(Fill);
@@ -300,9 +306,13 @@ impl App {
         let kind = kinds.iter().find(|kind| kind.0 == own.kind).cloned();
         let title = choice(style, kinds, kind, |kind| Message::Kind(kind.0));
         let hint = "What matters most, in a few sentences";
+        let id = own.id;
         let mut parts = column![
             self.field(project, Key::Name, "Name", ""),
             self.field(project, Key::Text, "In short", hint),
+            here_check(style, own.is_local, move |is_local| {
+                Message::Do(Command::NoteHere(id, is_local))
+            }),
         ]
         .spacing(12);
         if own.kind.is_line() || own.kind == Kind::Promise {
@@ -311,7 +321,6 @@ impl App {
             let pick = choice(style, states, state, |state| Message::State(state.0));
             parts = parts.push(column![small(style, "State"), pick].spacing(4));
         }
-        let id = own.id;
         if Kind::WORLD.contains(&own.kind) {
             parts = parts.push(self.steps(project, "Later in the story", &own.steps));
         }
@@ -337,6 +346,7 @@ impl App {
         parts = parts
             .push(self.field(project, Key::Page, "Free page", "Everything else"))
             .push(self.links(project))
+            .push(self.lore_places(project, &Entry::Note(own.id)))
             .push(self.places(project));
         let head = self.side_head(title, Target::Note(own.id));
         let body = scroll(style, parts.padding([4, 14])).height(Fill);

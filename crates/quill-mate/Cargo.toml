@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 quill-book.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

@@ -55,6 +55,7 @@ fn question(number: u32, turns: usize, length: u32) -> Question {
         form: None,
         length,
         heat: 0.8,
+        can_leave: false,
     }
 }
 

@@ -1,7 +1,8 @@
 use super::moves::BODY;
 use super::said;
+use super::stale::Hit;
 use quill_book::book::{Book, By};
-use quill_book::words::{count, plain, sentences, told};
+use quill_book::words::{count, lines, plain, sentences, told};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -24,6 +25,11 @@ const TAGS: [&str; 9] = [
     "lips",
     "face",
 ];
+const TONES: [&str; 6] = ["voice", "tone", "expression", "brow", "brows", "gaze"];
+const CLOSE: usize = 2;
+const FAR: usize = 12;
+const PARTS: [(usize, usize); 2] = [(8, 1), (5, 3)];
+const MOST_AGAIN: usize = 6;
 const MOST: usize = 6;
 const LETTERS: usize = 4;
 const OFTEN: usize = 3;
@@ -124,6 +130,64 @@ fn untagged(sentence: &str, known: &HashSet<String>) -> String {
         }
     }
     text
+}
+
+fn tones(sentence: &str) -> impl Iterator<Item = String> {
+    let tags = tags(sentence).into_iter().map(|tag| tag.1);
+    tags.filter(|what| TONES.contains(&what.as_str()))
+}
+
+pub fn even(book: &Book, lines: &mut [Vec<String>]) {
+    let hers = book.pieces.iter().rev().filter(|own| own.by == By::Mate);
+    let near = hers.take(CLOSE).flat_map(|own| sentences(&own.text));
+    let mut known: HashSet<String> = near
+        .flat_map(|one| tones(&one).collect::<Vec<_>>())
+        .collect();
+    for one in lines.iter_mut().flatten() {
+        let own: Vec<String> = tones(one).collect();
+        *one = untagged(one, &known);
+        known.extend(own);
+    }
+}
+
+fn parts(words: &[String], names: &HashSet<String>) -> Vec<Vec<String>> {
+    let is_own = |word: &String| {
+        let bare = word.strip_suffix("'s").unwrap_or(word);
+        is_full(word) && !names.contains(bare)
+    };
+    let parts = PARTS.iter().flat_map(|(long, least)| {
+        let windows = words.windows(*long);
+        windows.filter(|part| part.iter().filter(|word| is_own(word)).count() >= *least)
+    });
+    parts.map(<[String]>::to_vec).collect()
+}
+
+pub fn again(book: &Book, text: &str) -> Vec<Hit> {
+    let names = book.stage.cast.iter().flat_map(|card| card.names());
+    let names: HashSet<String> = names.flat_map(|name| plain(&name)).collect();
+    let hers = book.pieces.iter().rev();
+    let hers = hers.filter(|own| own.by == By::Mate && own.chapter == book.now);
+    let before = hers.take(FAR).flat_map(|own| sentences(&own.text));
+    let mut known: HashSet<Vec<String>> =
+        before.flat_map(|one| parts(&plain(&one), &names)).collect();
+    let mut hits = Vec::new();
+    for (line, sentences) in lines(text).into_iter().enumerate() {
+        for (place, sentence) in sentences.into_iter().enumerate() {
+            let own = parts(&plain(&sentence), &names);
+            if let Some(words) = own.iter().find(|part| known.contains(*part)) {
+                let words = words.join(" ");
+                hits.push(Hit {
+                    line,
+                    place,
+                    sentence,
+                    words,
+                });
+            }
+            known.extend(own);
+        }
+    }
+    hits.truncate(MOST_AGAIN);
+    hits
 }
 
 fn is_spoken(text: &str) -> bool {
@@ -323,5 +387,32 @@ mod tests {
         assert!(worn(&book).is_empty() && last_start(&book).is_none());
         book.add(By::Mate, "Mara puts her bandaged hand away.", Vec::new());
         assert!(worn(&book).is_empty());
+    }
+
+    #[test]
+    fn a_tone_is_told_once_in_a_while_when_one_writer_tells_all() {
+        let mut book = book();
+        book.add(By::Mate, "\"No,\" says Mara, her voice firm.", Vec::new());
+        let text = "\"Go,\" she says, her voice low, and sits down, her eyes on the door. Tobin nods, his tone flat. \"Go,\" he says, his tone flat, and stays.";
+        let mut lines = lines(text);
+        even(&book, &mut lines);
+        let wanted = "\"Go,\" she says, and sits down, her eyes on the door. Tobin nods, his tone flat. \"Go,\" he says, and stays.";
+        assert_eq!(joined(&lines), wanted);
+    }
+
+    #[test]
+    fn sentences_that_say_what_was_said_before_are_found() {
+        let mut book = book();
+        book.add(
+            By::Mate,
+            "Mara looks around the crowded kitchen again.",
+            Vec::new(),
+        );
+        let text = "Tobin looks around the crowded kitchen. He looks around.\n\nThe brown horse sleeps beside the table. The brown horse sleeps beside the bench.";
+        let hits = again(&book, text);
+        let found: Vec<(usize, usize)> = hits.iter().map(|hit| (hit.line, hit.place)).collect();
+        assert_eq!(found, [(0, 0), (2, 1)]);
+        assert_eq!(hits[0].words, "looks around the crowded kitchen");
+        assert!(again(&book, "Mara gives the kettle to Tobin and Jem.").is_empty());
     }
 }

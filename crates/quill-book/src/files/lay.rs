@@ -310,6 +310,9 @@ pub fn render(book: &Book, name: &str) -> Files {
             text.clone().into_bytes(),
         );
     }
+    if !book.origins.is_empty() {
+        files.insert("notes/sources.json".into(), json(&book.origins));
+    }
     if !book.remarks.is_empty() {
         files.insert("notes/remarks.json".into(), json(&book.remarks));
     }
