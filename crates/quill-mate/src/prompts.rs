@@ -890,6 +890,7 @@ pub fn title(text: &str) -> (String, String, Form) {
 
 pub fn start(
     [writer, own, others, place]: [&str; 4],
+    usual: &str,
     name: &str,
     rub: &str,
 ) -> (String, String, Form) {
@@ -910,7 +911,13 @@ pub fn start(
         } else {
             others
         },
-        answer(place),
+        if place.is_empty() {
+            format!(
+                "no answer, take this: {usual}. If their world has no such place, take the nearest thing to it that it has"
+            )
+        } else {
+            place.to_owned()
+        },
     );
     let form = Form::default()
         .text("title", "two to five words")

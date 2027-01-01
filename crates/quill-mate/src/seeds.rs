@@ -251,21 +251,6 @@ pub const NAMES: [&str; 120] = [
     "Isak", "Joost", "Karel", "Ludo", "Milan", "Nico", "Olaf", "Pascal",
 ];
 
-pub const PLACES: [&str; 12] = [
-    "a harbour town in the evening",
-    "an inn in very bad weather",
-    "a night train that is late",
-    "a big old house after a funeral",
-    "a bridge with a toll house",
-    "a theatre before the first night",
-    "a ship with one passenger too many",
-    "a mountain village that is packing its things",
-    "a mine that was closed yesterday",
-    "a border post in the snow",
-    "a market on its last day",
-    "a hospital at three in the morning",
-];
-
 pub fn draw(chance: &mut Chance, count: usize, used: &[usize]) -> usize {
     let free: Vec<usize> = (0..count).filter(|at| !used.contains(at)).collect();
     let all = if free.is_empty() {

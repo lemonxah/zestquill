@@ -1075,7 +1075,11 @@ fn in_a_book_of_erotica_such_scenes_are_the_main_matter() {
     assert!(system.contains("the main matter of this book") && !system.contains("decided by"));
     let mut play = bare_play();
     play.go_on("smut with Anna and Corin");
-    assert!(play.ask().unwrap().system.contains(STAYS));
+    let place = play.ask().unwrap();
+    assert_eq!(place.job, Job::Place);
+    play.answer(place.number, "{}");
+    let question = play.ask().unwrap();
+    assert!(question.system.contains(STAYS) && question.words.contains("The story begins here: "));
 }
 
 fn bare_play() -> Play {
@@ -1537,5 +1541,32 @@ fn the_dead_are_named_and_not_chosen_to_speak() {
             assert!(turn.speakers.contains(&own));
             play.stop();
         }
+    }
+}
+
+#[test]
+fn a_story_that_is_begun_again_does_not_stay_in_the_old_place() {
+    for (is_adult, wish) in [
+        (false, "Anna meets Corin."),
+        (
+            true,
+            "Anna and Corin kiss on the bed, Anna shivers, and they have sex.",
+        ),
+    ] {
+        let mut play = bare_play();
+        play.book.set_adult(is_adult);
+        play.way.is_staying = true;
+        play.book.stage.place = "The castle library".into();
+        play.go_on(wish);
+        let question = loop {
+            let question = play.ask().unwrap();
+            if question.job == Job::Tell {
+                break question;
+            }
+            play.answer(question.number, "{}");
+        };
+        let all = format!("{}{}", question.system, question.words);
+        assert!(!all.contains("castle library"), "{all}");
+        assert!(all.contains("The story begins here: "), "{all}");
     }
 }

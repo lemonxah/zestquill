@@ -209,7 +209,8 @@ impl Play {
         round.is_some_and(|round| {
             let wishes = &round.turn.wishes;
             let is_staying = self.way.is_staying && stay::is_on(&self.book, wishes);
-            self.is_help() && !is_staying && opening::is_to_find(&self.book, wishes)
+            let is_open = !is_staying || self.book.pieces.is_empty();
+            self.is_help() && is_open && opening::is_to_find(&self.book, wishes)
         })
     }
 
@@ -395,11 +396,14 @@ impl Play {
         };
         let is_erotic = self.book.is_adult && self.book.genre.names().contains(&EROTICA);
         let wishes = self.round.as_ref().map(|round| round.turn.wishes.clone());
-        let opening = if self.is_help() && !is_staying {
+        let opening = if self.is_help() && (!is_staying || self.book.pieces.is_empty()) {
             let wishes = wishes.unwrap_or_default();
+            let is_close = opening::is_close(&wishes) || stay::goes_on(&self.book, &wishes);
+            let is_quiet = self.book.is_adult && is_close;
+            opening::leave_old_place(&mut self.book);
             let found = self.round.as_ref().and_then(|round| round.place.clone());
             let found = found.unwrap_or_default();
-            opening::asked(&mut self.book, &wishes, &found, &mut self.chance)
+            opening::asked(&mut self.book, &wishes, &found, is_quiet, &mut self.chance)
         } else {
             String::new()
         };

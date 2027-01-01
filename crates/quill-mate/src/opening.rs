@@ -3,6 +3,7 @@ use super::seeds::draw;
 use super::stay;
 use quill_book::book::Book;
 use quill_book::chance::Chance;
+use quill_book::notes::Kind;
 use quill_book::words::{has_phrase, plain, root, short};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -56,6 +57,26 @@ const ANYWHERE: [&str; 34] = [
     "someone",
     "everybody",
 ];
+const ACTS: [&str; 12] = [
+    "each", "other", "heart", "mind", "they", "he", "she", "lips", "time", "meet", "kiss", "sex",
+];
+const CLOSE: [&str; 15] = [
+    "kiss",
+    "passion",
+    "passionate",
+    "seduce",
+    "seduction",
+    "undress",
+    "naked",
+    "lover",
+    "lovers",
+    "affair",
+    "desire",
+    "lust",
+    "sex",
+    "smut",
+    "bed",
+];
 const NOWHERE: [&str; 6] = [
     "book",
     "story",
@@ -72,7 +93,29 @@ const LEADS: [&str; 14] = [
 const AFTER: [&str; 12] = [
     "the", "a", "an", "his", "her", "their", "my", "our", "some", "this", "that", "front",
 ];
-const NO_PLACE: [&str; 22] = [
+const NO_PLACE: [&str; 44] = [
+    "bed",
+    "floor",
+    "table",
+    "chair",
+    "dark",
+    "arms",
+    "arm",
+    "hand",
+    "hands",
+    "lap",
+    "knees",
+    "neck",
+    "lips",
+    "mouth",
+    "hair",
+    "back",
+    "skin",
+    "body",
+    "ground",
+    "wall",
+    "door",
+    "window",
     "morning",
     "evening",
     "night",
@@ -107,7 +150,7 @@ const NEW_SCENE: [&str; 9] = [
     "new place",
     "new location",
 ];
-const OLD_TIMES: [&str; 7] = [
+const OLD_TIMES: [&str; 24] = [
     "fantasy",
     "fairy",
     "historical",
@@ -115,6 +158,23 @@ const OLD_TIMES: [&str; 7] = [
     "sword",
     "medieval",
     "myth",
+    "kingdom",
+    "knight",
+    "knights",
+    "king",
+    "queen",
+    "prince",
+    "princess",
+    "castle",
+    "throne",
+    "wizard",
+    "witch",
+    "dragon",
+    "dragons",
+    "elf",
+    "elves",
+    "viking",
+    "vikings",
 ];
 const LATER_TIMES: [&str; 5] = ["science", "sci", "space", "dystopia", "cyberpunk"];
 
@@ -234,6 +294,47 @@ pub const LATER: [&str; 20] = [
     "a survey tent on a planet with two sunsets",
 ];
 
+pub const OLD_QUIET: [&str; 12] = [
+    "a hot spring in the snow, the clothes hang on a branch",
+    "a hayloft above a wedding that has got too loud",
+    "a vineyard hut in a hailstorm",
+    "a tent on the last night of a long march",
+    "a boat that drifts down a slow river under a tarpaulin",
+    "a public bath an hour after it has closed",
+    "a fur trader's sledge, two people under one hide",
+    "a weaver's room with one narrow bed and a half-finished carpet",
+    "a shepherd's hut above the tree line, the fire has just caught",
+    "a gardener's shed full of drying lavender",
+    "a mill at night, the wheel is turning below",
+    "the room of the bell ringer, the next bell is in an hour",
+];
+
+pub const NOW_QUIET: [&str; 12] = [
+    "a camper van with a view of the sea",
+    "a sauna in a garden, in the rain",
+    "a sleeper train with one berth booked twice",
+    "a flat with the walls half painted, the mattress on the floor",
+    "a beach hut at low tide",
+    "a photo lab, red light, nobody may open the door",
+    "a dressing room after the last show",
+    "a houseboat whose heating has failed",
+    "a roof terrace in a warm night, above the traffic",
+    "a mountain hut after the last cable car has gone",
+    "a hotel room that was given to two people by mistake",
+    "a painter's studio with sheets over everything",
+];
+
+pub const LATER_QUIET: [&str; 8] = [
+    "a greenhouse deck while the lamps are dimmed",
+    "a sleeping hall where two people were given the same bunk",
+    "an observation dome with the lights off",
+    "a shuttle with one seat and two passengers",
+    "a crew cabin during a power cut",
+    "a survey tent on a planet with two sunsets",
+    "a capsule hotel above a drowned city",
+    "a bunk on a freighter, gravity comes and goes",
+];
+
 pub fn has_place(text: &str) -> bool {
     let words = plain(text);
     let mut pairs = words.windows(3);
@@ -244,23 +345,40 @@ pub fn has_place(text: &str) -> bool {
     })
 }
 
-fn pool(book: &Book) -> (&'static [&'static str], usize) {
+type Pool = (&'static [&'static str], usize);
+
+fn world(book: &Book) -> String {
     let idea = &book.idea;
-    let names = book.genre.names().join(" ");
-    let text = plain(&format!("{names} {} {}", idea.idea, idea.about));
+    let notes = book.notes.iter().filter(|note| !note.is_over());
+    let notes = notes.filter(|note| matches!(note.kind, Kind::World | Kind::Place));
+    let notes = notes.flat_map(|note| [note.name.as_str(), note.text.as_str()]);
+    let people = book.stage.cast.iter().map(|card| card.who.as_str());
+    let own = [&book.title, &idea.idea, &idea.about, &idea.beginning];
+    let all = own
+        .into_iter()
+        .map(String::as_str)
+        .chain(notes)
+        .chain(people);
+    all.collect::<Vec<_>>().join(" ")
+}
+
+fn pool(book: &Book, asked: &str, is_quiet: bool) -> Pool {
+    let genre = book.genre.names().join(" ");
+    let text = plain(&format!("{genre} {asked} {}", world(book)));
     let has = |known: &[&str]| text.iter().any(|word| known.contains(&word.as_str()));
     let is_city = text.iter().any(|word| word == "urban");
-    if has(&LATER_TIMES) {
-        (&LATER, 5000)
-    } else if has(&OLD_TIMES) && !is_city {
-        (&OLD, 3000)
-    } else {
-        (&NOW, 4000)
+    match (has(&LATER_TIMES), has(&OLD_TIMES) && !is_city, is_quiet) {
+        (true, _, false) => (&LATER, 5000),
+        (_, true, false) => (&OLD, 3000),
+        (_, _, false) => (&NOW, 4000),
+        (true, _, true) => (&LATER_QUIET, 8000),
+        (_, true, true) => (&OLD_QUIET, 6000),
+        (_, _, true) => (&NOW_QUIET, 7000),
     }
 }
 
-pub fn drawn(book: &mut Book, chance: &mut Chance) -> &'static str {
-    let (pool, from) = pool(book);
+pub fn drawn(book: &mut Book, asked: &str, is_quiet: bool, chance: &mut Chance) -> &'static str {
+    let (pool, from) = pool(book, asked, is_quiet);
     let used = book.used.iter().filter_map(|own| own.checked_sub(from));
     let used: Vec<usize> = used.filter(|own| *own < pool.len()).collect();
     let place = draw(chance, pool.len(), &used);
@@ -274,8 +392,7 @@ pub fn drawn(book: &mut Book, chance: &mut Chance) -> &'static str {
 
 fn begins(book: &Book, wishes: &[String]) -> Option<Begin> {
     let is_first = book.pieces.is_empty();
-    let is_known = is_first && !book.stage.place.is_empty();
-    if is_known || wishes.iter().any(|wish| has_place(wish)) {
+    if wishes.iter().any(|wish| has_place(wish)) {
         return None;
     }
     let is_new = |wish: &String| NEW_SCENE.iter().any(|own| has_phrase(wish, own));
@@ -287,6 +404,32 @@ fn begins(book: &Book, wishes: &[String]) -> Option<Begin> {
         let is_scene = wishes.iter().any(|wish| stay::leaves(wish) || is_new(wish));
         is_scene.then_some(Begin::Scene)
     }
+}
+
+pub fn leave_old_place(book: &mut Book) {
+    if !book.range(book.now).is_empty() {
+        return;
+    }
+    book.stage.place.clear();
+    for card in &mut book.stage.cast {
+        card.place.clear();
+    }
+}
+
+pub fn is_stock(place: &str, known: &str) -> bool {
+    let known: BTreeSet<String> = roots(known).collect();
+    let mut places = roots(place);
+    places.any(|word| has_any(&word, &STOCK) && !known.contains(&word))
+}
+
+fn roots(text: &str) -> impl Iterator<Item = String> {
+    let words = plain(text).into_iter();
+    words.map(|word| root(&word).to_owned())
+}
+
+pub fn is_close(wishes: &[String]) -> bool {
+    let words = wishes.iter().flat_map(|wish| plain(wish));
+    words.into_iter().any(|word| has_any(&word, &CLOSE))
 }
 
 pub fn is_to_find(book: &Book, wishes: &[String]) -> bool {
@@ -330,7 +473,9 @@ pub fn found(book: &Book, wishes: &[String], value: &Value) -> String {
     let places = plain(&where_);
     let is_told = places
         .iter()
+        .filter(|word| !NO_PLACE.contains(&word.as_str()) && !has_any(word, &ANYWHERE))
         .any(|word| word.chars().count() >= LEAST && is_known(word));
+    let is_act = places.iter().any(|word| has_any(word, &ACTS));
     let is_stock = places
         .iter()
         .any(|word| has_any(word, &STOCK) && !is_known(word));
@@ -339,7 +484,7 @@ pub fn found(book: &Book, wishes: &[String], value: &Value) -> String {
         let own = plain(word);
         word.starts_with(char::is_uppercase) && !own.iter().any(is_known)
     });
-    let is_fine = !places.is_empty() && !is_stock && !is_nowhere && !is_new_name;
+    let is_fine = !places.is_empty() && !is_stock && !is_nowhere && !is_new_name && !is_act;
     if is_fine && (is_shown || is_told) {
         where_
     } else if is_shown {
@@ -356,7 +501,13 @@ fn has_any(word: &str, all: &[&str]) -> bool {
     all.iter().any(|own| root(own) == root(word))
 }
 
-pub fn asked(book: &mut Book, wishes: &[String], found: &str, chance: &mut Chance) -> String {
+pub fn asked(
+    book: &mut Book,
+    wishes: &[String],
+    found: &str,
+    is_quiet: bool,
+    chance: &mut Chance,
+) -> String {
     let Some(begin) = begins(book, wishes) else {
         return String::new();
     };
@@ -374,7 +525,7 @@ pub fn asked(book: &mut Book, wishes: &[String], found: &str, chance: &mut Chanc
     }
     let lead = match begin {
         Begin::Book => {
-            "The author has named no place. The story begins here, or at a place just as particular that fits its world better"
+            "The author has named no place. If the world of the story has no such place, take the nearest thing to it that it has. The story begins here"
         }
         Begin::Chapter => {
             "A new chapter begins. If nothing in the text says where, it begins at a place that was not in the book yet, for example"
@@ -383,7 +534,7 @@ pub fn asked(book: &mut Book, wishes: &[String], found: &str, chance: &mut Chanc
             "The scene changes. If nothing in the text says where to, go to a place that was not in the book yet, for example"
         }
     };
-    let place = drawn(book, chance);
+    let place = drawn(book, &wishes.join(" "), is_quiet, chance);
     format!(
         "{lead}: {place}. Begin in the middle of what is being done there, not with the weather or a description."
     )
@@ -393,6 +544,7 @@ pub fn asked(book: &mut Book, wishes: &[String], found: &str, chance: &mut Chanc
 mod tests {
     use super::*;
     use quill_book::book::By;
+    use quill_book::notes::Note;
     use serde_json::json;
 
     #[test]
@@ -403,21 +555,33 @@ mod tests {
         let wish = |text: &str| vec![text.to_owned()];
         for text in ["They meet in a barn", "Anna is at the lake", "On the roof"] {
             assert!(has_place(text), "{text}");
-            assert_eq!(asked(&mut book, &wish(text), "", &mut chance), "", "{text}");
+            assert_eq!(
+                asked(&mut book, &wish(text), "", false, &mut chance),
+                "",
+                "{text}"
+            );
         }
-        for text in ["Anna meets Corin", "They meet in the evening", ""] {
+        for text in [
+            "Anna meets Corin",
+            "They meet in the evening",
+            "He lies on the bed and takes her in his arms",
+            "",
+        ] {
             assert!(!has_place(text), "{text}");
-            let own = asked(&mut book, &wish(text), "", &mut chance);
+            let own = asked(&mut book, &wish(text), "", false, &mut chance);
             assert!(own.starts_with("The author has named no place."), "{own}");
         }
         book.add(By::Mate, "The wheel is broken.", Vec::new());
-        assert_eq!(asked(&mut book, &wish("They quarrel"), "", &mut chance), "");
+        assert_eq!(
+            asked(&mut book, &wish("They quarrel"), "", false, &mut chance),
+            ""
+        );
         for text in ["The next morning", "Start a new scene"] {
-            let next = asked(&mut book, &wish(text), "", &mut chance);
+            let next = asked(&mut book, &wish(text), "", false, &mut chance);
             assert!(next.starts_with("The scene changes."), "{text}");
         }
         book.new_chapter("");
-        let next = asked(&mut book, &[], "", &mut chance);
+        let next = asked(&mut book, &[], "", false, &mut chance);
         assert!(next.starts_with("A new chapter begins."));
     }
 
@@ -434,14 +598,48 @@ mod tests {
             book.genre.main = genre.into();
             let mut seen: Vec<&str> = Vec::new();
             for _ in 0..pool.len() - 1 {
-                let own = drawn(&mut book, &mut chance);
+                let own = drawn(&mut book, "", false, &mut chance);
                 assert!(pool.contains(&own) && !seen.contains(&own), "{genre} {own}");
                 seen.push(own);
             }
         }
         let all = OLD.iter().chain(&NOW).chain(&LATER);
-        assert!(all.clone().all(|own| !own.contains("library")));
+        let all = all.chain(&OLD_QUIET).chain(&NOW_QUIET).chain(&LATER_QUIET);
+        assert!(all.clone().all(|own| !is_stock(own, "")));
         assert!(all.clone().all(|own| own.len() < 90));
+    }
+
+    #[test]
+    fn the_world_of_the_book_and_the_wish_choose_the_places() {
+        let mut chance = Chance::from(4);
+        let mut book = Book::new("Bare");
+        book.genre.main = "romance".into();
+        book.genre.more = vec!["erotica".into(), "thriller".into()];
+        let mut own =
+            |book: &mut Book, wish: &str, is_quiet: bool| drawn(book, wish, is_quiet, &mut chance);
+        assert!(NOW.contains(&own(&mut book, "Anna meets Corin", false)));
+        assert!(NOW_QUIET.contains(&own(&mut book, "They kiss", true)));
+        assert!(OLD.contains(&own(&mut book, "A knight loves the queen", false)));
+        assert!(OLD_QUIET.contains(&own(&mut book, "The queen kisses a knight", true)));
+        book.note(Note::new(
+            Kind::World,
+            "The Kingdom",
+            "Three cities and a river.",
+        ));
+        assert!(OLD.contains(&own(&mut book, "Anna meets Corin", false)));
+    }
+
+    #[test]
+    fn a_new_beginning_forgets_the_place_of_a_text_that_is_gone() {
+        let mut book = quill_book::samples::book();
+        book.stage.place = "The castle library".into();
+        book.stage.cast[0].place = "between the shelves".into();
+        leave_old_place(&mut book);
+        assert!(book.stage.place.is_empty() && book.stage.cast[0].place.is_empty());
+        book.add(By::Mate, "The wheel is broken.", Vec::new());
+        book.stage.place = "the mill".into();
+        leave_old_place(&mut book);
+        assert_eq!(book.stage.place, "the mill");
     }
 
     #[test]
@@ -468,6 +666,13 @@ mod tests {
             let value = json!({"word": word, "where": place});
             assert_eq!(found(&book, &boat, &value), wanted, "{word}");
         }
+        let value = json!({"word": "kiss", "where": "Their lips meet for the first time"});
+        let kiss = wish("They kiss for the first time");
+        assert_eq!(found(&book, &kiss, &value), "");
+        let value = json!({"word": "kiss", "where": "in each other's hearts"});
+        assert_eq!(found(&book, &kiss, &value), "");
+        assert!(is_close(&kiss) && is_close(&wish("A passionate night")));
+        assert!(!is_close(&boat) && !is_close(&[]));
         let value = json!({"word": "meets", "where": "a market square"});
         assert_eq!(found(&book, &wish("Anna meets Corin"), &value), "");
         book.title = "The Harbour".into();

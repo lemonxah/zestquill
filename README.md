@@ -108,7 +108,7 @@ In English books, quotation marks and apostrophes that are typed on the page or 
 
 The panel on the right (F8) writes a book in turns. You write your character, an AI model answers as the other characters, and every turn is text of the chapter. The tab "Side chat" beside "Story" is for questions, see below.
 
-- The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up.
+- The start page asks who you are, who the other side is, who else is there, and where it begins. One line for each is enough. What stays empty is thought up. Without an answer to where it begins, a place is drawn from the same list.
 - Enter sends a turn, Shift+Enter starts a new line. An empty turn lets the other side go on. A wish in brackets at the end stays out of the book.
 - The other side does not move your character and does not speak for it. If an answer does so, it is written again, and what is left of it is taken out. What comes after words that were put into the mouth of your character is taken out as well, and the answer goes on from there. Words of the card count as a name: with "A courier from the north", "the courier" is your character.
 - The buttons below a turn correct it, write it again, copy it or take it out. Every version of an answer stays and can be chosen again, up to 200 of them. The button with three dots writes several answers again.
@@ -134,7 +134,7 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - While the list is not empty, sentences that use the same words as an earlier answer in the chapter, for example "looks around the crowded kitchen", are asked for anew once, at most six in an answer. In co-writer mode, additions such as ", his voice low" are left out if one of the two answers before had such an addition.
 - In a sex scene, every step gets two suggestions for something particular that could happen, taken at random from a built-in list. The model may leave them out.
 - For somebody new, the model gets four names to choose from, taken at random from a built-in list.
-- In co-writer mode, the model first looks for the place in your wish and in the title and the idea of the book: "A smith gets a strange order" begins in the smithy. If nothing there points to a place, the first scene gets one from a built-in list that fits the genre. A new chapter, and a wish such as "the next morning", get a place as a suggestion too. A wish with a place, for example "they meet in the barn", or the place in the panel goes first.
+- In co-writer mode, the model first looks for the place in your wish and in the title and the idea of the book: "A smith gets a strange order" begins in the smithy. If nothing there points to a place, one is drawn from a built-in list: places of today, of old times or of the future, depending on the genre, the wish and the pages of the world. An intimate first scene gets one from a list of private places. When the text of a book or a chapter is deleted, its last place is forgotten, and a new beginning gets a new one. A new chapter, and a wish such as "the next morning", get a place as a suggestion too. A wish with a place, for example "they meet in the barn", goes first.
 - In an intimate scene, the age of everybody has to be known. For characters that the AI brought in, it is taken from the story and put on the card. For characters that you brought in, the program asks once.
 - The newest answer has a coloured ground on the page until the next turn is sent.
 

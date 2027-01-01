@@ -17,6 +17,7 @@ use super::gather::Part;
 use super::guard::{self, Bar};
 use super::lengths::Lengths;
 use super::moves::Mover;
+use super::opening;
 use super::outside::{self, Home};
 use super::pick::{self, Turn};
 use super::recall::{self, Chosen, Shared};
@@ -177,7 +178,9 @@ impl Play {
     }
 
     pub fn begin(&mut self, answers: [&str; 4]) {
-        let start = Start::new(answers, &mut self.chance);
+        let asked = answers.join(" ");
+        let usual = opening::drawn(&mut self.book, &asked, false, &mut self.chance);
+        let start = Start::new(answers, usual, &mut self.chance);
         start.settle(&mut self.book);
         self.start = Some(start).filter(|start| !start.is_whole());
         self.touch(Change::Quiet);

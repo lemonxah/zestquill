@@ -1,8 +1,9 @@
 use super::asides::role;
 use super::ask::{Form, field, list};
 use super::guard::stated_age;
+use super::opening::is_stock;
 use super::prompts;
-use super::seeds::{NAMES, PLACES, RUBS, draw};
+use super::seeds::{NAMES, RUBS, draw};
 use quill_book::book::{Book, Card, Field, Owner};
 use quill_book::chance::Chance;
 use quill_book::notes::{Kind, Note};
@@ -41,7 +42,7 @@ fn parts(text: &str) -> Vec<&str> {
 }
 
 impl Start {
-    pub fn new([writer, own, others, place]: [&str; 4], chance: &mut Chance) -> Self {
+    pub fn new([writer, own, others, place]: [&str; 4], usual: &str, chance: &mut Chance) -> Self {
         let clean = |text: &str| short(text, 400);
         let is_yours = |part: &&str| part.to_lowercase().starts_with("you ");
         let all = parts(writer);
@@ -60,7 +61,7 @@ impl Start {
             place: clean(place),
             name: name.to_owned(),
             rub: RUBS[draw(chance, RUBS.len(), &[])].to_owned(),
-            usual: PLACES[draw(chance, PLACES.len(), &[])].to_owned(),
+            usual: usual.to_owned(),
         }
     }
 
@@ -93,7 +94,7 @@ impl Start {
                 None => book.stage.add(card),
             }
         }
-        if !self.place.is_empty() {
+        if !self.place.is_empty() || book.pieces.is_empty() {
             book.stage.place = short(&self.place, 90);
         }
     }
@@ -107,7 +108,7 @@ impl Start {
     pub fn asked(&self) -> (String, String, Form) {
         let rub = self.rub.replace("{w}", "the character of the first writer");
         let answers = [&self.writer, &self.own, &self.others, &self.place];
-        prompts::start(answers.map(String::as_str), &self.name, &rub)
+        prompts::start(answers.map(String::as_str), &self.usual, &self.name, &rub)
     }
 
     pub fn finish(self, value: &Value, book: &mut Book) {
@@ -123,7 +124,9 @@ impl Start {
         }
         if book.stage.place.is_empty() {
             let place = text("place");
-            let place = if place.is_empty() {
+            let known = [&self.writer, &self.own, &self.others, &book.title];
+            let known = known.map(String::as_str).join(" ");
+            let place = if place.is_empty() || is_stock(&place, &known) {
                 self.usual.clone()
             } else {
                 place
@@ -164,9 +167,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const FERRY: &str = "a ferry in the middle of a river";
+
     fn begun(answers: [&str; 4], value: &Value) -> Book {
         let mut book = Book::new("a");
-        let start = Start::new(answers, &mut Chance::from(5));
+        let start = Start::new(answers, FERRY, &mut Chance::from(5));
         start.settle(&mut book);
         start.finish(value, &mut book);
         book
@@ -222,7 +227,7 @@ mod tests {
             ..Card::new("Mara", Owner::Shared)
         };
         book.stage.add(own);
-        let start = Start::new(["Jem", "Mara", "", ""], &mut Chance::from(5));
+        let start = Start::new(["Jem", "Mara", "", ""], FERRY, &mut Chance::from(5));
         start.settle(&mut book);
         start.finish(&json!({"title": "The Cellar"}), &mut book);
         assert_eq!(book.title, "The Ford");
@@ -238,7 +243,7 @@ mod tests {
             "I play Jem, a thief and you play the crew of the ship",
             "I play Jem, a thief. You play the crew of the ship",
         ] {
-            let start = Start::new([text, "", "", ""], &mut Chance::from(1));
+            let start = Start::new([text, "", "", ""], FERRY, &mut Chance::from(1));
             assert_eq!(start.writer, "I play Jem, a thief", "{text}");
             assert_eq!(start.own.to_lowercase(), "you play the crew of the ship");
             assert!(start.asked().1.contains("crew of the ship"));
@@ -254,5 +259,38 @@ mod tests {
         assert!(NAMES.contains(&own.name.as_str()) && !own.stands.contains('{'));
         assert!(!book.stage.place.is_empty());
         assert_eq!(book.stage.cast.len(), 1);
+    }
+
+    #[test]
+    fn a_story_without_a_place_does_not_begin_in_a_stock_place() {
+        let place = |answers: [&str; 4], place: &str| {
+            let book = begun(answers, &json!({ "place": place }));
+            book.stage.place
+        };
+        let answers = ["Jem, a thief", "Mara", "", ""];
+        assert!(
+            Start::new(answers, FERRY, &mut Chance::from(5))
+                .asked()
+                .1
+                .contains(FERRY)
+        );
+        for stock in ["the library of a castle", "a tavern", "an old inn", ""] {
+            assert_eq!(place(answers, stock), FERRY, "{stock}");
+        }
+        assert_eq!(place(answers, "a raft on a lake"), "a raft on a lake");
+        let reader = ["Jem, who works in the library", "Mara", "", ""];
+        assert_eq!(place(reader, "the town library"), "the town library");
+        let given = ["Jem", "Mara", "", "the castle library"];
+        assert_eq!(place(given, "a raft"), "the castle library");
+    }
+
+    #[test]
+    fn a_new_start_forgets_the_place_of_a_text_that_is_gone() {
+        let mut book = Book::new("a");
+        book.stage.place = "The castle library".into();
+        let start = Start::new(["Jem", "Mara", "", ""], FERRY, &mut Chance::from(5));
+        start.settle(&mut book);
+        start.finish(&Value::Null, &mut book);
+        assert_eq!(book.stage.place, FERRY);
     }
 }
