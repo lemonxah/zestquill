@@ -1,4 +1,5 @@
 use super::guard::{self, Bar};
+use super::habits;
 use super::marks;
 use super::moves::{Moved, Mover, is_speech};
 use super::paragraphs;
@@ -203,6 +204,10 @@ pub fn cleaned(text: &str, wanted: &Wanted) -> String {
         if is_open && wanted.book.way.mode == Mode::Play {
             worn::still(wanted.book, &mut lines);
         }
+    }
+    if wanted.style.form == Form::Prose {
+        habits::without_refrains(wanted.book, &mut lines);
+        habits::without_old_manners(wanted.book, &mut lines);
     }
     let mut whole = 0;
     let most = wanted.style.most();

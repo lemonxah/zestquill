@@ -14,7 +14,7 @@ const SMALL: [&str; 26] = [
     "they", "i", "you", "we", "it", "him", "them", "me", "us", "this", "that", "these", "those",
 ];
 
-pub const FIRST: [&str; 100] = [
+pub const FIRST: [&str; 148] = [
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} spine/back/neck/throat",
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} jaw/jawline/cheek/collarbone/lip",
     "finger/fingers/fingertips/hand/thumb \u{2026} trace \u{2026} skin/curve/line/arm/hip/thigh",
@@ -115,6 +115,54 @@ pub const FIRST: [&str; 100] = [
     "flicker \u{2026} something/emotion/fear/recognition \u{2026} eyes/face",
     "silence \u{2026} stretch/stretched/stretches",
     "speak/spoke \u{2026} volumes",
+    "eyes/gaze \u{2026} fill \u{2026} with \u{2026} tears/concern/worry/determination/questions/gratitude/guilt/sorrow/sadness/grief/fear/curiosity/emotion",
+    "eyes/gaze \u{2026} reflect/mirror",
+    "determination/resolve \u{2026} eyes/voice/face/harden/hardened/unbroken",
+    "jaw \u{2026} set",
+    "square \u{2026} jaw/shoulders",
+    "blood \u{2026} turn/run/ran/freeze/froze \u{2026} ice/cold/veins",
+    "heart \u{2026} leap/leapt/lurch/sink/sank/swell/ache",
+    "pulse \u{2026} echo/drum/drumbeat",
+    "feeling/sense/wave/calm/relief/dread/peace \u{2026} wash \u{2026} over",
+    "sense/feeling \u{2026} unease/dread/foreboding/calm/urgency/purpose/rightness/belonging/peace",
+    "wave/surge/rush/pang/twinge/stab/flicker/glimmer \u{2026} panic/relief/fear/hope/guilt/longing/dread/anger/jealousy/sadness/grief",
+    "weight of \u{2026} secrets/guilt/loss/grief/past/silence/regret/regrets/responsibility/words/world/truth/burden/decision",
+    "weigh/hang/hung \u{2026} heavy/heavily",
+    "heavy with \u{2026} secrets/tears/tension/words/meaning",
+    "silence/air \u{2026} oppressive/deafening/suffocating",
+    "fraught with",
+    "stone unturned",
+    "barely/scarcely audible",
+    "threaten \u{2026} consume/overwhelm/engulf/swallow/spill/drown",
+    "secrets \u{2026} lie/lay/lurk/buried/untold",
+    "like \u{2026} halo",
+    "fiber/fibre \u{2026} being",
+    "mind \u{2026} race/reel/whirl",
+    "steel \u{2026} himself/herself/nerves",
+    "hair/hairs \u{2026} neck \u{2026} stand/stood/rise/rose/prickle",
+    "little did \u{2026} know",
+    "no matter \u{2026} took/takes/cost/costs",
+    "pieces \u{2026} puzzle",
+    "tapestry/symphony/kaleidoscope of",
+    "cast/casting \u{2026} shadows/glow",
+    "time \u{2026} tell",
+    "let \u{2026} out \u{2026} breath",
+    "deep/shaky/shuddering/steadying breath",
+    "nod \u{2026} solemnly/grimly",
+    "voice \u{2026} crack/waver/tremble/laced/tinged",
+    "whirlwind/storm/swirl/cocktail/mix \u{2026} emotions",
+    "haunted by",
+    "share/exchange \u{2026} look/looks/glance/glances",
+    "for a beat",
+    "lost in \u{2026} thought/thoughts/memories",
+    "voice \u{2026} drop \u{2026} to",
+    "voice \u{2026} cut \u{2026} through",
+    "knuckles \u{2026} whiten",
+    "eyes \u{2026} widen/dart",
+    "wide eyes",
+    "finger/fingers \u{2026} dig \u{2026} into",
+    "dancing shadows",
+    "like \u{2026} physical blow",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -310,6 +358,42 @@ impl Hit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_phrases_of_other_scenes_are_known_from_the_start() {
+        let own = Stale::default();
+        for text in [
+            "Her eyes filled with concern.",
+            "His blood turned to ice.",
+            "A feeling of calm washed over him.",
+            "The way back would be fraught with danger.",
+            "He sets his jaw. His jaw was set.",
+            "The waves threatened to swallow them.",
+            "They leave no stone unturned.",
+            "He felt the weight of their secrets.",
+            "Her eyes reflected the glow of the lantern.",
+            "They exchange a glance.",
+            "Her voice drops to a whisper.",
+            "She holds the edge, knuckles whitening.",
+            "Tobin watches with wide eyes.",
+        ] {
+            assert!(own.words(text).is_some(), "{text}");
+        }
+        for text in [
+            "She fills the jug with water and sets it on the stove.",
+            "The mirror has a crack.",
+            "He washes the pan and hangs it over the sink.",
+            "The stone is heavy, and he weighs it in both hands.",
+            "She reads the letter a second time and folds it.",
+            "He tells her the time.",
+            "He digs a hole with his hands.",
+            "The river is wide here.",
+            "The ice on the lake is thick.",
+            "He pays the cost of the ferry for both of them.",
+        ] {
+            assert!(own.words(text).is_none(), "{text}: {:?}", own.words(text));
+        }
+    }
 
     #[test]
     fn a_phrase_is_found_in_all_its_forms() {

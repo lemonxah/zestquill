@@ -7,6 +7,7 @@ mod dead;
 mod fellow;
 mod gather;
 mod guard;
+mod habits;
 mod known;
 mod lengths;
 pub mod lore;

@@ -5,7 +5,7 @@ use quill_book::way::Mode;
 use quill_book::words::{acted, count, is_english, plain, told};
 
 const LOOKS_AT: usize = 3;
-const BRIEF: usize = 35;
+pub const BRIEF: usize = 35;
 pub const LONGER: usize = 80;
 const PAST: [&str; 40] = [
     "was", "were", "had", "did", "said", "went", "took", "stood", "sat", "felt", "saw", "heard",

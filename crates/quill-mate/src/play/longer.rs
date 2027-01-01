@@ -1,6 +1,6 @@
 use super::Play;
 use crate::checks::{self, Fault, Wanted};
-use crate::style::{Form, Style};
+use crate::style::{BRIEF, Form, Style};
 use crate::{marks, sparks};
 use quill_book::book::{Book, By};
 use quill_book::way::Mode;
@@ -31,8 +31,13 @@ fn joined(told: &str, text: &str) -> String {
 }
 
 fn is_enough(style: Style, words: usize, mode: Mode) -> bool {
-    let part = if mode == Mode::Play { 85 } else { 90 };
-    !style.is_long() || words * 100 >= style.length * part
+    let part = match mode {
+        _ if style.length < BRIEF => return true,
+        _ if !style.is_long() => 60,
+        Mode::Play => 85,
+        _ => 90,
+    };
+    words * 100 >= style.length * part
 }
 
 fn tries(style: Style, words: usize) -> usize {
@@ -187,8 +192,9 @@ mod tests {
         assert_eq!(part(style(140), 125).length, 40);
         let help = |length, words| is_enough(style(length), words, Mode::Help);
         let play = |length, words| is_enough(style(length), words, Mode::Play);
-        assert!(help(60, 9) && help(360, 324) && play(60, 9) && play(360, 306));
+        assert!(help(30, 9) && help(360, 324) && play(30, 9) && play(360, 306));
         assert!(!help(360, 279) && !help(360, 323) && !play(360, 305));
+        assert!(play(60, 36) && !play(60, 35) && help(60, 36) && !help(60, 18));
         assert_eq!(first(style(180), Mode::Play).length, 216);
         assert_eq!(first(style(180), Mode::Help).length, 180);
         assert_eq!(first(style(60), Mode::Play).length, 60);

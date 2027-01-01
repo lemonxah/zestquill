@@ -5,8 +5,8 @@ use crate::app::popup::Target;
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, SMALL, Way, button_style, clipped, fade, grab, heading, label, muted, scroll,
-    small, spot, symbol, text_button,
+    Element, Look, SMALL, Way, button_style, clipped, ended_strong, fade, grab, heading, label,
+    muted, scroll, small, spot, symbol, text_button,
 };
 use crate::view::list::face;
 use iced::widget::text::Wrapping;
@@ -115,8 +115,8 @@ impl App {
 
     fn told_in<'a>(&'a self, project: &'a Project, name: String, goal: Goal) -> Element<'a> {
         let style = self.style;
-        let name = label(style, name).font(style.strong);
-        let head = container(clipped(name)).padding([7, 6]);
+        let name = ended_strong(style, &name, style.text);
+        let head = container(name).padding([7, 6]);
         self.target(project, head, Way::Down, goal)
     }
 

@@ -5,8 +5,8 @@ use crate::app::popup::Target;
 use crate::app::project::Project;
 use crate::app::{App, Message};
 use crate::kit::{
-    Element, Look, SMALL, Way, button_style, clipped, face_ring, grab, heading, label, muted,
-    row_button, scatter, scroll, small, spot,
+    Element, Look, SMALL, Way, button_style, clipped, ended, face_ring, grab, heading, label,
+    muted, row_button, scatter, scroll, small, spot,
 };
 use crate::view::list::face;
 use iced::widget::text::Wrapping;
@@ -172,13 +172,13 @@ impl App {
         relation: &'a quill_book::Relation,
     ) -> Element<'a> {
         let style = self.style;
-        let name = |own: &'a str| container(label(style, own)).width(NAME).clip(true);
+        let name = |own: &'a str| container(ended(style, own, style.text)).width(NAME);
         let text = relation.text.trim();
         let kind = first_line(text);
         let history = short(text[kind.len()..].trim(), 160);
         let mut words = row![label(style, kind)].spacing(10);
         if !history.is_empty() {
-            words = words.push(muted(style, history));
+            words = words.push(ended(style, &history, style.muted));
         }
         let content = row![
             face(style, own, 22.0),

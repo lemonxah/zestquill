@@ -2,8 +2,8 @@ use super::marks::{GROUPS, UNSORTED, of_group};
 use super::{ENTRIES, FIELDS, Message};
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, SMALL, adder, calm, check, choice, clipped, ended, fade, hinted, input, label,
-    line, muted, named, row_button, scroll, small, symbol, text_button, upright, wrapped,
+    Element, Look, SMALL, adder, calm, check, choice, clipped, ended, ended_small, fade, hinted,
+    input, label, line, named, row_button, scroll, small, symbol, text_button, upright, wrapped,
 };
 use crate::play::Field;
 use crate::view::list::number;
@@ -327,7 +327,7 @@ impl App {
         let head = row![
             tick,
             container(slots).width(style.size * 16.0),
-            clipped(small(style, to)),
+            ended_small(style, &to, style.muted),
         ]
         .spacing(4)
         .align_y(Center);
@@ -387,7 +387,7 @@ impl App {
             .align_y(Center)
         };
         let mut parts = column![
-            clipped(muted(style, aim)).height(style.size * 1.6),
+            clipped(ended(style, &aim, style.muted)).height(style.size * 1.6),
             row![container(sorts).width(Fill), container(join).width(Fill)].spacing(8),
         ]
         .spacing(10);
@@ -528,14 +528,14 @@ impl App {
                 many => format!("{} questions stay open", number(many)),
             });
         }
-        let text = if self.reader.is_taken {
+        let text: String = if self.reader.is_taken {
             "This text was taken over. It can be looked through and taken again.".into()
         } else {
             text.join(", ")
         };
         let take = (marks.ticked > 0).then(|| own(Message::Take));
         row![
-            clipped(muted(style, text)),
+            ended(style, &text, style.muted),
             self.away_button(),
             text_button(style, "Take over", Look::Primary, take),
         ]

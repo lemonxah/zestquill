@@ -7,6 +7,7 @@ impl App {
     pub fn play_on_paper(&mut self) {
         self.play_ready();
         self.partner.line.paper = Some(Vec::new());
+        self.settings.answers[1] = 30;
     }
 
     pub fn play_ready(&mut self) {

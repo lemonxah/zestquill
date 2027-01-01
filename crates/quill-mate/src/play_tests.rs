@@ -8,6 +8,13 @@ use quill_book::samples::book;
 use quill_book::way::Mode;
 use serde_json::json;
 
+fn brief() -> Way {
+    Way {
+        lengths: Lengths::new([30; 3]),
+        ..Way::default()
+    }
+}
+
 fn play(is_hosted: bool) -> Play {
     let pen = if is_hosted { Pen::Both } else { Pen::Own };
     Play::new(
@@ -15,7 +22,7 @@ fn play(is_hosted: bool) -> Play {
         Way {
             pen,
             is_silent: true,
-            ..Way::default()
+            ..brief()
         },
         Chance::from(2),
     )
@@ -381,7 +388,7 @@ fn a_second_look_of_the_model_can_stop_such_a_scene() {
 #[test]
 fn a_new_story_makes_its_cards_by_itself() {
     let answers = ["Jem, a thief", "", "", ""];
-    let mut play = Play::new(Book::new("a"), Way::default(), Chance::from(1));
+    let mut play = Play::new(Book::new("a"), brief(), Chance::from(1));
     play.begin(answers);
     assert!(play.is_starting());
     let jobs = run(&mut play, &[]);
@@ -656,7 +663,7 @@ fn a_book_begins_with_a_talk_and_without_a_chapter() {
         Book::new("a"),
         Way {
             pen: Pen::Both,
-            ..Way::default()
+            ..brief()
         },
         Chance::from(1),
     );
@@ -753,7 +760,7 @@ fn ten_questions_leave_the_story_and_its_instructions_as_they_are() {
 
 #[test]
 fn a_turn_in_an_early_chapter_knows_nothing_of_the_later_ones() {
-    let mut play = Play::new(quill_book::samples::long(), Way::default(), Chance::from(2));
+    let mut play = Play::new(quill_book::samples::long(), brief(), Chance::from(2));
     let first = play.book.chapters[0].id;
     play.book.go_to(first);
     play.write("Jem asks Tobin about the bridge.");
@@ -1050,6 +1057,7 @@ fn how_openly_a_close_scene_is_told_is_a_setting() {
 fn an_answer_about_something_else_is_asked_again_in_a_close_scene() {
     let mut play = close_play(Mode::Help);
     play.way.openness = Degree::High;
+    play.way.lengths = Lengths::default();
     let question = asked(&mut play, "");
     let away = "The road to the mill is long and full of holes. ".repeat(8);
     play.answer(question.number, &away);
@@ -1071,7 +1079,7 @@ fn in_a_book_of_erotica_such_scenes_are_the_main_matter() {
 }
 
 fn bare_play() -> Play {
-    let mut play = Play::new(Book::new("Bare"), Way::default(), Chance::from(3));
+    let mut play = Play::new(Book::new("Bare"), brief(), Chance::from(3));
     play.way.is_staying = true;
     play.book.new_chapter("");
     play.book.set_adult(true);
@@ -1166,18 +1174,24 @@ fn a_stop_keeps_what_was_told_in_the_parts_before() {
 }
 
 #[test]
-fn a_short_or_medium_turn_is_written_at_once() {
-    for turns in [Degree::Low, Degree::Middle] {
-        let mut play = long_play(500);
-        play.book.way.turns = turns;
+fn a_short_turn_is_written_at_once_and_a_medium_one_goes_on_if_most_is_missing() {
+    let told = |words: usize, pieces: &[&str]| {
+        let mut play = long_play(words);
         play.write("Jem opens the door.");
-        assert_eq!(run(&mut play, &[RAIN]), [Job::Tell, Job::Read]);
-    }
+        (run(&mut play, pieces), play.book.pieces[1].text.clone())
+    };
+    assert_eq!(told(30, &[RAIN]), (vec![Job::Tell, Job::Read], RAIN.into()));
+    let (jobs, text) = told(60, &[RAIN, LONGER]);
+    assert_eq!(jobs, [Job::Tell, Job::Tell, Job::Read]);
+    assert!(
+        text.starts_with(RAIN) && text.len() > RAIN.len() + 100,
+        "{text}"
+    );
 }
 
 #[test]
 fn a_question_gets_the_newest_lines_and_the_note_that_fits() {
-    let mut play = Play::new(quill_book::samples::long(), Way::default(), Chance::from(2));
+    let mut play = Play::new(quill_book::samples::long(), brief(), Chance::from(2));
     let chat = play.book.new_chat("Tobin");
     let mut ask = |words: &str, chapter: usize| {
         let at = play.book.chapters[chapter].id;
@@ -1312,6 +1326,26 @@ fn worn_sentences_are_told_anew_and_the_rest_stays() {
 }
 
 #[test]
+fn a_new_sentence_does_not_bring_its_neighbours_with_it() {
+    let mut play = stale_play();
+    play.write("Jem opens the door.");
+    let telling = play.ask().unwrap();
+    play.answer(telling.number, WORN);
+    let mending = play.ask().unwrap();
+    let new = json!({
+        "1": "Mara puts a bucket under the hole. The drops are so cold that she swears.",
+        "2": "\"It drinks more than you,\" she says into the bucket.",
+    });
+    play.answer(mending.number, &new.to_string());
+    while let Some(question) = play.ask().filter(|question| question.job == Job::Mend) {
+        play.answer(question.number, &new.to_string());
+    }
+    let text = &play.book.pieces.last().unwrap().text;
+    assert_eq!(text.matches("Mara puts a bucket").count(), 1, "{text}");
+    assert!(text.contains("into the bucket"));
+}
+
+#[test]
 fn a_sentence_that_stays_worn_is_left_out_and_speech_is_kept() {
     let mut play = stale_play();
     play.write("Jem opens the door.");
@@ -1364,7 +1398,7 @@ fn a_stop_or_a_failure_while_mending_keeps_the_answer() {
 
 #[test]
 fn a_book_without_a_place_begins_somewhere_particular() {
-    let mut play = Play::new(Book::new("Bare"), Way::default(), Chance::from(3));
+    let mut play = Play::new(Book::new("Bare"), brief(), Chance::from(3));
     play.book.new_chapter("");
     play.book.way.mode = Mode::Help;
     play.go_on("Anna meets Corin");
@@ -1397,7 +1431,7 @@ fn a_wish_that_points_to_a_place_begins_there() {
         ),
         (true, "The author has named no place."),
     ] {
-        let mut play = Play::new(Book::new("Bare"), Way::default(), Chance::from(3));
+        let mut play = Play::new(Book::new("Bare"), brief(), Chance::from(3));
         play.book.new_chapter("");
         play.book.way.mode = Mode::Help;
         play.go_on("A customs officer finds a boat without a crew");

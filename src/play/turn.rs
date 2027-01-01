@@ -6,7 +6,8 @@ use crate::app::command::Command;
 use crate::app::project::Project;
 use crate::app::{self, App};
 use crate::kit::{
-    Element, Look, Style, calm, clipped, fade, label, muted, sized_button, small, text_button,
+    Element, Look, SMALL, Style, calm, ended_strong, fade, label, muted, sized_button, small,
+    text_button,
 };
 use crate::look::shade;
 use crate::pads::Take;
@@ -130,8 +131,11 @@ fn name<'a>(style: Style, book: &Book, by: By, speakers: &[String]) -> Element<'
     let colour = cards.first().map_or(style.muted, |card| {
         crate::look::mix(shade(card.shade, style.is_dark), style.text, 0.15)
     });
-    let name = small(style, names).font(style.strong).color(colour);
-    clipped(name).into()
+    let small = Style {
+        size: style.size * SMALL,
+        ..style
+    };
+    ended_strong(small, &names, colour)
 }
 
 pub(super) fn line_height(style: Style) -> f32 {

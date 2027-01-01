@@ -435,6 +435,7 @@ fn what_short_medium_and_long_mean_is_set_by_the_writer() {
     let mut rig = Rig::at_play();
     rig.answer(GOOSE);
     rig.tell(own(Own::Way));
+    rig.tell(own(Own::FirstWords));
     rig.tell(own(Own::Turns(Degree::High)));
     rig.show("play-lengths");
     let (before, texts) = (rig.frames(), rig.place_of("Adult stories"));

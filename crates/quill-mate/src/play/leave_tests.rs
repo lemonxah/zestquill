@@ -40,6 +40,7 @@ fn play(pen: Pen) -> Play {
     let way = Way {
         pen,
         is_silent: true,
+        lengths: crate::Lengths::new([30; 3]),
         ..Way::default()
     };
     Play::new(book, way, Chance::from(2))

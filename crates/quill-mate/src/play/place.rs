@@ -48,7 +48,11 @@ mod tests {
         let at = book.text(chapter).find(NEXT).unwrap();
         let pin = book.pin(chapter, at, false).unwrap();
         assert!(book.play_at(&pin, None) && book.is_inside());
-        let play = Play::new(book.clone(), Way::default(), Chance::from(2));
+        let way = Way {
+            lengths: crate::Lengths::new([30; 3]),
+            ..Way::default()
+        };
+        let play = Play::new(book.clone(), way, Chance::from(2));
         (play, book, chapter)
     }
 
