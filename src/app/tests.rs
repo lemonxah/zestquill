@@ -2,6 +2,7 @@ mod asking;
 mod avoiding;
 mod boards;
 mod export;
+mod facts;
 mod finding;
 mod flowing;
 mod hosting;
@@ -70,7 +71,8 @@ impl Rig {
         let dirs = Dirs::inside(home.path());
         let (told, news) = unbounded();
         let settings = Settings::read(&dirs);
-        let app = App::new(dirs, settings, told);
+        let mut app = App::new(dirs, settings, told);
+        app.wiki = quill_files::Wiki::near(9);
         Self {
             app,
             news,

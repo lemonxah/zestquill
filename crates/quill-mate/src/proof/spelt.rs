@@ -96,6 +96,7 @@ pub fn doubts(scene: &Scene, is_word: &dyn Fn(&str) -> bool) -> Vec<Doubt> {
                 at: word.at.clone(),
                 quote: String::new(),
                 known: format!("The name is \u{201c}{shown}\u{201d}."),
+                compared: shown.clone(),
                 why: String::new(),
                 page: page.clone(),
                 sure: Sure::Likely,

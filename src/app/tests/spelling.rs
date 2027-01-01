@@ -165,7 +165,13 @@ fn a_word_is_replaced_from_its_menu_and_undo_brings_it_back() {
     rig.right_click_on(pad.id(), "cellar", pad);
     assert_eq!(
         rig.menu(),
-        ["Ask about this", "Copy", "Avoid this phrase", BOOK]
+        [
+            "Ask about this",
+            "Copy",
+            "Avoid this phrase",
+            BOOK,
+            "Check facts"
+        ]
     );
 }
 
@@ -185,7 +191,8 @@ fn a_word_is_added_to_the_book_or_to_all_books_and_taken_out_again() {
             "Ask about this",
             "Copy",
             "Avoid this phrase",
-            BOOK
+            BOOK,
+            "Check facts"
         ]
     );
     rig.show("spelling-known");
@@ -228,7 +235,8 @@ fn a_word_is_ignored_at_one_place_only() {
             "Ask about this",
             "Copy",
             "Avoid this phrase",
-            BOOK
+            BOOK,
+            "Check facts"
         ]
     );
     rig.tell(Message::Escape);

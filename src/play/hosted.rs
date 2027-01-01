@@ -12,7 +12,7 @@ use iced::widget::{Column, Id, column, container, row, space};
 use iced::{Center, Fill, Right, Task};
 use quill_book::{Book, By};
 use quill_local::{Account, Ai, Mind, Partner as Program, Who};
-use quill_mate::{Home, Pen, is_fine_line};
+use quill_mate::{Home, Job, Pen, is_fine_line};
 
 const ROOM: f32 = 13.0;
 const LINE: &str = "line for a scene";
@@ -45,6 +45,7 @@ pub enum Message {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Writers {
     pub mind: Option<Mind>,
+    pub judge: Option<Mind>,
     pub program: Option<Who>,
 }
 
@@ -61,8 +62,13 @@ impl Writers {
         }
     }
 
-    pub fn of(&self, can_leave: bool) -> Option<Who> {
-        let own = self.mind.map(|mind| Who::Own { mind });
+    pub fn of(&self, job: Job, can_leave: bool) -> Option<Who> {
+        let mind = if job == Job::Check {
+            self.judge
+        } else {
+            self.mind
+        };
+        let own = mind.map(|mind| Who::Own { mind });
         self.program.clone().filter(|_| can_leave).or(own)
     }
 }
@@ -78,6 +84,7 @@ impl Partner {
         let is_fine = self.has_program || program.is_none();
         Writers {
             mind: minds::ready(&self.states, settings).filter(|_| is_fine),
+            judge: minds::judge(&self.states, settings).filter(|_| is_fine),
             program,
         }
     }

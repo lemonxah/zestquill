@@ -5,9 +5,10 @@ mod dead;
 mod dies;
 mod facts;
 mod looks;
-mod plainly;
+mod near;
+pub(crate) mod plainly;
 #[cfg(test)]
-mod real;
+pub(crate) mod real;
 mod scene;
 mod spelt;
 #[cfg(test)]
@@ -18,18 +19,20 @@ pub use facts::Basis;
 use crate::fellow::seen_from;
 use crate::play::Errand;
 use facts::{Fact, facts};
+use near::Near;
 use plainly::Plainly;
 use quill_book::pins::paragraphs;
 use quill_book::words::count;
 use quill_book::{Ask, Book};
 use scene::Scene;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::ops::Range;
 
-const PART: usize = 450;
+const PART: usize = 160;
 const TRIES: u8 = 2;
 const LOOK: u32 = 1000;
-const WEIGH: u32 = 500;
+const WEIGH: u32 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sure {
@@ -43,6 +46,7 @@ pub struct Doubt {
     pub at: Range<usize>,
     pub quote: String,
     pub known: String,
+    pub compared: String,
     pub why: String,
     pub page: Basis,
     pub sure: Sure,
@@ -58,6 +62,7 @@ struct Part {
     text: String,
     start: usize,
     facts: Vec<Fact>,
+    new: usize,
 }
 
 pub struct Proof {
@@ -65,7 +70,9 @@ pub struct Proof {
     parts: Vec<Part>,
     place: usize,
     found: Vec<Doubt>,
-    weighed: Vec<Doubt>,
+    weighed: VecDeque<Doubt>,
+    kept: Vec<Doubt>,
+    names: String,
     tries: u8,
     missed: usize,
 }
@@ -76,12 +83,12 @@ impl Doubt {
     }
 }
 
-fn parts(text: &str) -> Vec<Range<usize>> {
+pub(crate) fn parts(text: &str, most: usize) -> Vec<Range<usize>> {
     let mut all: Vec<Range<usize>> = Vec::new();
     let mut long = 0;
     for own in paragraphs(text).filter(|own| !text[own.clone()].trim().is_empty()) {
         let words = count(&text[own.clone()]);
-        match all.last_mut().filter(|_| long + words <= PART) {
+        match all.last_mut().filter(|_| long + words <= most) {
             Some(last) => {
                 last.end = own.end;
                 long += words;
@@ -124,6 +131,12 @@ fn put(all: &mut Vec<Doubt>, mut new: Vec<Doubt>) {
     }
 }
 
+fn names(book: &Book) -> String {
+    let all = book.stage.cast.iter();
+    let all = all.flat_map(|card| std::iter::once(&card.name).chain(&card.others));
+    all.map(String::as_str).collect::<Vec<_>>().join(" ")
+}
+
 impl Proof {
     pub fn new(book: &Book, spot: Origin, source: &str, is_word: &dyn Fn(&str) -> bool) -> Self {
         let whole = Plainly::of(source);
@@ -131,12 +144,14 @@ impl Proof {
             parts: Vec::new(),
             place: 0,
             found: Vec::new(),
-            weighed: Vec::new(),
+            weighed: VecDeque::new(),
+            kept: Vec::new(),
+            names: names(book),
             tries: 0,
             missed: 0,
             whole,
         };
-        for range in parts(&own.whole.text) {
+        for range in parts(&own.whole.text, PART) {
             let text = own.whole.text[range.clone()].to_owned();
             let at = own.whole.source(&range).start;
             let (then, cut) = known(book, spot, at);
@@ -145,8 +160,10 @@ impl Proof {
             doubts.extend(looks::doubts(&scene));
             doubts.extend(dead::doubts(&scene));
             doubts.extend(spelt::doubts(&scene, is_word));
+            let (facts, new) = facts(&then, cut, &text);
             let part = Part {
-                facts: facts(&then, cut, &text),
+                facts,
+                new,
                 start: range.start,
                 text: text.clone(),
             };
@@ -198,10 +215,9 @@ impl Proof {
 
     pub fn ask(&self) -> Option<Errand> {
         let part = self.now()?;
-        Some(if self.weighed.is_empty() {
-            Errand::new(ask::look(&part.facts, &part.text), LOOK)
-        } else {
-            Errand::new(ask::weigh(&part.text, &self.weighed), WEIGH)
+        Some(match self.weighed.front() {
+            None => Errand::new(ask::look(&part.facts, part.new, &part.text), LOOK),
+            Some(doubt) => Errand::new(ask::weigh(&part.text, doubt), WEIGH),
         })
     }
 
@@ -218,30 +234,38 @@ impl Proof {
         let Some(part) = self.parts.get(self.place) else {
             return;
         };
-        let is_weighing = !self.weighed.is_empty();
-        let Some(value) = value else {
-            self.tries += 1;
-            if self.tries >= TRIES {
-                self.missed += usize::from(!is_weighing);
-                let doubts = std::mem::take(&mut self.weighed);
-                self.end_part(doubts);
-            }
+        self.tries += 1;
+        if value.is_none() && self.tries < TRIES {
             return;
-        };
-        self.tries = 0;
-        if is_weighing {
-            let doubts = std::mem::take(&mut self.weighed);
-            return self.end_part(ask::weighed(doubts, value));
         }
-        self.weighed = ask::found(&part.facts, &part.text, value);
+        self.tries = 0;
+        if let Some(doubt) = self.weighed.pop_front() {
+            let own = ask::weighed(doubt, value);
+            if let Some(own) = &own {
+                self.weighed.retain(|other| !other.is_near(&own.at));
+            }
+            self.kept.extend(own);
+        } else if let Some(value) = value {
+            let near = Near::new(&part.facts, part.new, &self.names);
+            let (sure, open) = ask::found(&part.facts, &near, &part.text, value);
+            (self.kept, self.weighed) = (sure, open.into());
+        } else {
+            self.missed += 1;
+        }
         if self.weighed.is_empty() {
-            self.end_part(Vec::new());
+            let kept = std::mem::take(&mut self.kept);
+            self.end_part(kept);
         }
     }
 
     pub fn stop(&mut self) {
         self.missed += self.parts.len() - self.place;
+        if let Some(part) = self.now() {
+            let kept = self.placed(part, self.kept.clone());
+            put(&mut self.found, kept);
+        }
         self.place = self.parts.len();
         self.weighed.clear();
+        self.kept.clear();
     }
 }

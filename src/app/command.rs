@@ -245,7 +245,7 @@ impl App {
             let is_set = matches!(self.popup, Some(Popup::Settings(_)))
                 && matches!(
                     command,
-                    Command::Zoom(_) | Command::Dress | Command::Spell(_)
+                    Command::Zoom(_) | Command::Dress | Command::Spell(_) | Command::Check(_)
                 );
             if !is_kept && !is_set {
                 self.popup = None;

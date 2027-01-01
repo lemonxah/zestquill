@@ -1,5 +1,10 @@
 mod check;
+mod checks;
+mod claims;
+mod facts;
+mod look;
 mod panel;
+mod work;
 
 use crate::app::command::Command;
 use crate::app::fields::{Chosen, Key};
@@ -10,16 +15,22 @@ use crate::app::{App, Message, focus};
 use crate::pads::Paper;
 use crate::settings::LEAST_HEIGHT;
 use crate::spelling::Act as Spell;
-pub use check::{Check, Checks, End};
+use check::Spot;
+pub use check::{Check, End};
+pub use checks::Checks;
+pub use facts::{Fact, WIKIPEDIA, entry as facts_entry};
 use iced::Task;
+pub use look::Found;
+use panel::act as text_act;
 use quill_book::cast::Field;
 use quill_book::find::What;
 use quill_book::pages::Place;
 use quill_book::{Book, Right};
-use quill_mate::{Basis, Doubt};
+use quill_mate::Basis;
 use quill_spell::{Kind, Speller};
 use std::ops::Range;
 use std::rc::Rc;
+pub use work::Work;
 
 pub const LEAST: f32 = 150.0;
 
@@ -35,25 +46,13 @@ pub enum Act {
     Change(usize),
     Fine(usize),
     NotFine(Right),
+    Facts(Fact),
 }
 
 pub const BOOK: &str = "Check against the book";
 const NEXT: &str = "Next word that is not known";
 const NOTHING: &str = "There is no text here to check.";
 const GONE: &str = "This text is not there any more.";
-
-fn right(doubt: &Doubt) -> Right {
-    let mut own = Right {
-        quote: doubt.quote.clone(),
-        ..Right::default()
-    };
-    match &doubt.page {
-        Basis::Card(name, _) => own.card.clone_from(name),
-        Basis::Note(id) => own.note = Some(*id),
-        Basis::Chapter(id) => own.chapter = Some(*id),
-    }
-    own
-}
 
 fn page_name(book: &Book, page: &Basis) -> String {
     match page {
@@ -111,6 +110,7 @@ impl App {
         vec![
             next.only_if(self.has_spelling()),
             item("circle-check", BOOK, Command::Check(Act::Here)),
+            facts::entry(),
         ]
     }
 
@@ -144,7 +144,7 @@ impl App {
             speller.is_none_or(|own| own.wrong(word).is_empty())
         };
         let has_mind = self.writers().mind.is_some();
-        let new = Check::new(project, paper, chapter, range, &is_word, has_mind);
+        let new = Check::book(project, (paper, chapter, range), &is_word, has_mind);
         let Some(seat) = &mut self.partner.seat else {
             return Task::none();
         };
@@ -156,22 +156,32 @@ impl App {
         focus(paper.id())
     }
 
-    fn check_here(&mut self, paper: Paper) -> Task<Message> {
+    fn spot_here(&self, paper: Paper) -> Option<Spot> {
         let project = self.project.as_ref();
         let part = project.and_then(|own| own.part_here(paper));
         let chapter = project.and_then(Project::chapter_here).unwrap_or(0);
-        let Some(part) = part else {
-            self.tell(NOTHING, None);
-            return focus(paper.id());
-        };
-        self.begin_check(paper, chapter, part)
+        Some((paper, chapter, part?))
+    }
+
+    fn check_here(&mut self, paper: Paper) -> Task<Message> {
+        match self.spot_here(paper) {
+            Some((paper, chapter, part)) => self.begin_check(paper, chapter, part),
+            None => {
+                self.tell(NOTHING, None);
+                focus(paper.id())
+            }
+        }
     }
 
     fn check_again(&mut self, paper: Paper) -> Task<Message> {
         let own = self.check_of(paper).zip(self.project.as_ref());
-        let own = own.map(|(own, project)| (own.chapter, own.range_now(project)));
+        let own = own.map(|(own, project)| {
+            let is_book = own.claims().is_none();
+            (own.chapter, own.range_now(project), is_book)
+        });
         match own {
-            Some((chapter, range)) => self.begin_check(paper, chapter, range),
+            Some((chapter, range, true)) => self.begin_check(paper, chapter, range),
+            Some((chapter, range, false)) => self.begin_facts((paper, chapter, range)),
             None => Task::none(),
         }
     }
@@ -180,9 +190,10 @@ impl App {
         let paper = self.paper_in_use();
         let doubt = |place: usize| {
             let own = self.check_of(paper)?;
-            own.proof.found().get(place).cloned()
+            own.proof()?.found().get(place).cloned()
         };
         match act {
+            Act::Facts(fact) => return self.follow_facts(paper, fact),
             Act::Here => return self.check_here(paper),
             Act::Chapter(id) => {
                 let Some(project) = &mut self.project else {
@@ -231,7 +242,9 @@ impl App {
                 }
             }
             Act::Fine(place) => {
-                let Some(own) = doubt(place).map(|own| right(&own)) else {
+                let own = self.check_of(paper);
+                let own = own.and_then(|own| own.work.spot(place));
+                let Some((_, own)) = own else {
                     return Task::none();
                 };
                 if let Some(project) = &mut self.project {

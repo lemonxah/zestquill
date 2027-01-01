@@ -266,3 +266,27 @@ fn a_known_thing_is_no_part_of_the_world_as_well() {
     apply(&mut book, 0, 0, &value, Part::World);
     assert!(names(&book, Kind::World).is_empty());
 }
+
+#[test]
+fn a_thing_is_no_place_and_a_place_no_thing() {
+    let text = "The ledger lies in the crate. Emil's key hangs on the skiff, and the skiff lies in the cave.";
+    let mut book = read(&[text]);
+    let id = book.pieces[0].id;
+    for (kind, name) in [(Kind::Thing, "The ledger"), (Kind::Place, "The skiff")] {
+        book.note_fact(id, Note::new(kind, name, "It is in the cave."));
+    }
+    let value = json!({
+        "places": [
+            {"name": "the ledger", "inside": "the crate", "about": "An old book with names."},
+            {"name": "Emil's key", "inside": "the skiff", "about": "An old key on a hook."},
+            {"name": "the cave", "inside": "the ledger", "about": "A cave below the cliff."},
+        ],
+        "world": [
+            {"kind": "thing", "name": "Emil's key", "about": "A key of old iron.", "words": "Emil's key hangs on the skiff"},
+            {"kind": "thing", "name": "The skiff", "about": "A boat of old wood.", "words": "the skiff lies in the cave"},
+        ],
+    });
+    apply(&mut book, 0, 0, &value, Part::World);
+    assert_eq!(names(&book, Kind::Place), ["The skiff", "the cave"]);
+    assert_eq!(names(&book, Kind::Thing), ["The ledger", "Emil's key"]);
+}

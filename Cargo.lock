@@ -4001,6 +4001,7 @@ name = "quill-files"
 version = "0.2.0"
 dependencies = [
  "rustix 1.1.7",
+ "serde_json",
  "sha2 0.11.3",
  "tempfile",
 ]
@@ -7156,6 +7157,7 @@ dependencies = [
  "jiff",
  "quill-book",
  "quill-export",
+ "quill-files",
  "quill-import",
  "quill-local",
  "quill-mate",

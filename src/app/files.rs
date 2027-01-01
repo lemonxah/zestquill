@@ -113,7 +113,7 @@ impl App {
         home
     }
 
-    fn launch(&mut self, program: &mut Program) {
+    pub(crate) fn launch(&mut self, program: &mut Program) {
         match program.spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());

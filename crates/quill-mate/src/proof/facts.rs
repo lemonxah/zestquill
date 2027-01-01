@@ -3,7 +3,7 @@ use crate::known::{brief, ended, entry, named, stands};
 use quill_book::Step;
 use quill_book::book::{Book, Card, Field, Pronoun};
 use quill_book::notes::{Kind, Note, roots};
-use quill_book::words::{count, has_phrase, plain};
+use quill_book::words::{count, has_phrase, plain, sentences};
 use std::collections::BTreeSet;
 
 const ROOM: usize = 1200;
@@ -30,9 +30,18 @@ pub struct Fact {
     pub page: Basis,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Since {
+    Stands,
+    Step,
+    Event,
+    Before,
+}
+
 struct Known {
     fact: Fact,
     weight: usize,
+    since: Since,
 }
 
 struct Finder<'a> {
@@ -86,11 +95,19 @@ impl Finder<'_> {
         roots(text).intersection(&self.roots).count()
     }
 
-    fn put(&mut self, fact: Fact, weight: usize) {
+    fn add(&mut self, since: Since, fact: Fact, weight: usize) {
         let has = |known: &Known| known.fact.text == fact.text;
         if weight > 0 && !fact.text.is_empty() && !self.all.iter().any(has) {
-            self.all.push(Known { fact, weight });
+            self.all.push(Known {
+                fact,
+                weight,
+                since,
+            });
         }
+    }
+
+    fn put(&mut self, fact: Fact, weight: usize) {
+        self.add(Since::Before, fact, weight);
     }
 
     fn is_told(&self, from: u32) -> bool {
@@ -132,7 +149,7 @@ impl Finder<'_> {
         for (place, fact) in steps.into_iter().enumerate() {
             let late = 70_usize.saturating_sub(place * 5);
             let weight = late + self.shared(&fact.text) * EACH;
-            self.put(fact, weight);
+            self.add(Since::Step, fact, weight);
         }
     }
 
@@ -151,7 +168,8 @@ impl Finder<'_> {
                 Basis::Card(card.name.clone(), None)
             });
             let text = format!("Just before, {}", ended(line));
-            self.put(Fact { text, page }, if is_near { 115 } else { 30 });
+            let weight = if is_near { 115 } else { 30 };
+            self.add(Since::Stands, Fact { text, page }, weight);
         }
     }
 
@@ -198,13 +216,13 @@ impl Finder<'_> {
             let is_loose = (1..LEAST).contains(&shared);
             loose += usize::from(is_loose);
             if shared >= LEAST || is_loose && loose <= LOOSE {
-                self.put(fact, shared + late);
+                self.add(Since::Event, fact, shared + late);
             }
         }
     }
 }
 
-pub fn facts(book: &Book, cut: Option<u32>, text: &str) -> Vec<Fact> {
+pub fn facts(book: &Book, cut: Option<u32>, text: &str) -> (Vec<Fact>, usize) {
     let mut finder = Finder {
         book,
         cut,
@@ -230,9 +248,24 @@ pub fn facts(book: &Book, cut: Option<u32>, text: &str) -> Vec<Fact> {
         }
     }
     let all = finder.all.into_iter().enumerate();
-    all.filter(|(place, _)| kept.contains(place))
-        .map(|(_, known)| known.fact)
-        .collect()
+    let all = all.filter(|(place, _)| kept.contains(place));
+    let mut all: Vec<Known> = all.map(|(_, known)| known).collect();
+    all.sort_by_key(|known| known.since);
+    let new = all.iter().filter(|known| known.since < Since::Before);
+    let new = new.count();
+    (all.into_iter().map(|known| known.fact).collect(), new)
+}
+
+pub fn sentence(fact: &str, words: &str) -> String {
+    let wanted = all_roots(words);
+    let mut best = (0, String::new());
+    for own in sentences(fact) {
+        let shared = all_roots(&own).intersection(&wanted).count();
+        if shared > best.0 || best.1.is_empty() {
+            best = (shared, own);
+        }
+    }
+    best.1
 }
 
 pub fn says(fact: &str, words: &str) -> bool {

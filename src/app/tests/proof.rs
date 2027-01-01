@@ -13,30 +13,21 @@ slept for an hour on the bench.\n\nIn the morning the guests carried Jem over th
 the inn. Marra counted the nine beds of the long room twice.\n\nThe post has two hundred riders \
 now, she said.";
 
-fn found(question: &Question, rows: &[(&str, &str, &str)]) -> Value {
-    let line = |known: &str| {
-        let own = question.words.lines().find(|own| own.contains(known));
-        let own = own.unwrap_or_else(|| panic!("{known} is not in\n{}", question.words));
-        own.trim_start_matches('[')
-            .split(']')
-            .next()
-            .unwrap()
-            .to_owned()
-    };
-    let rows = rows.iter().map(|(quote, known, why)| {
-        json!({"quote": quote, "line": line(known), "says": known, "why": why, "sure": "certain"})
-    });
+fn found(rows: &[(&str, &str, &str)]) -> Value {
+    let rows = rows
+        .iter()
+        .map(|(quote, known, result)| json!({"quote": quote, "says": known, "result": result}));
     json!({ "found": rows.collect::<Vec<_>>() })
 }
 
 impl Rig {
-    fn check_asked(&mut self) -> Question {
+    pub(super) fn check_asked(&mut self) -> Question {
         let question = self.app.play_asked().expect("nothing is asked");
         assert_eq!(question.job, Job::Check);
         question
     }
 
-    fn checked(&mut self, question: &Question, value: &Value) {
+    pub(super) fn checked(&mut self, question: &Question, value: &Value) {
         let end = Heard::End(value.to_string());
         self.app.play_heard(question.number, end);
         self.tell(Message::Nothing);
@@ -44,12 +35,12 @@ impl Rig {
 
     fn quotes(&self, paper: Paper) -> Vec<String> {
         let check = self.app.check_of(paper).unwrap();
-        let found = check.proof.found();
+        let found = check.proof().unwrap().found();
         let rows = check.rows.iter().map(|(place, _)| &found[*place]);
         rows.map(|own| own.quote.clone()).collect()
     }
 
-    fn with_lore() -> Self {
+    pub(super) fn with_lore() -> Self {
         let mut rig = Self::sample();
         rig.with_people();
         rig.with_world();
@@ -72,12 +63,12 @@ impl Rig {
 const BRIDGE: (&str, &str, &str) = (
     "carried Jem over the bridge below the inn",
     "The only crossing for two days in each direction",
-    "There is no bridge, the ford is the only crossing.",
+    "different",
 );
 const RIDERS: (&str, &str, &str) = (
     "The post has two hundred riders",
     "Forty riders, sworn to carry and not to read",
-    "It is another number of riders.",
+    "different",
 );
 
 #[test]
@@ -87,7 +78,10 @@ fn a_pad_is_checked_against_the_book() {
     let places = |rig: &Rig| names.map(|name| rig.place_of(name));
     let first = places(&rig);
     rig.click("Check");
-    assert_eq!(rig.menu(), ["Next word that is not known", BOOK]);
+    assert_eq!(
+        rig.menu(),
+        ["Next word that is not known", BOOK, "Check facts"]
+    );
     rig.show("proof-menu");
     rig.app.play_on_paper();
     rig.click(BOOK);
@@ -96,13 +90,16 @@ fn a_pad_is_checked_against_the_book() {
     rig.show("proof-runs");
     let stop = rig.place_of("3 found");
     let question = rig.check_asked();
-    let wrong = ("Jem had slept", "freckled", "It is no contradiction.");
-    let value = found(&question, &[BRIDGE, RIDERS, wrong]);
+    let wrong = ("Jem had slept", "freckled", "same");
+    let value = found(&[BRIDGE, RIDERS, wrong]);
     rig.checked(&question, &value);
-    let both = json!({"1": "only one can be true", "2": "only one can be true"});
-    let question = rig.check_asked();
-    rig.checked(&question, &both);
-    assert!(rig.app.play_asked().is_none());
+    while let Some(question) = rig.app.play_asked() {
+        let pair = question.words.split("pair to compare:").nth(1).unwrap();
+        let is_wrong = [BRIDGE.1, RIDERS.1].iter().any(|own| pair.contains(own));
+        let answer = if is_wrong { "contradiction" } else { "fits" };
+        let value = json!({"about": "the ways over the river", "answer": answer});
+        rig.checked(&question, &value);
+    }
     assert_eq!(rig.quotes(paper)[3..], [BRIDGE.0, RIDERS.0]);
     assert!(rig.tells("Compared") && rig.tells("5 found"));
     assert_eq!(rig.place_of("5 found").y, stop.y);
@@ -130,12 +127,12 @@ fn a_press_goes_to_the_words_or_to_the_page() {
     rig.show("proof-page");
     rig.follow(Command::Check(Check::Change(1)));
     assert_eq!(rig.project().chosen, Chosen::Card("Mara".into()));
-    let age = rig.app.check_of(paper).unwrap().proof.found()[0].clone();
+    let age = rig.app.check_of(paper).unwrap().proof().unwrap().found()[0].clone();
     rig.follow(Command::Check(Check::Show(0)));
     rig.write("Mara, 51");
     let check = rig.app.check_of(paper).unwrap();
     assert!(check.place_of(0).is_none() && check.place_of(1).is_some());
-    assert_eq!(check.proof.found()[0], age);
+    assert_eq!(check.proof().unwrap().found()[0], age);
     rig.follow(Command::Check(Check::Show(0)));
     assert!(rig.tells("This text is not there any more."));
     rig.follow(Command::Check(Check::Again));

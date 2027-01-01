@@ -19,6 +19,8 @@ pub struct Cleared {
 pub struct Right {
     pub quote: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    pub fact: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub card: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<u32>,
@@ -35,13 +37,19 @@ fn is_in(own: &[String], other: &[String]) -> bool {
 }
 
 impl Right {
+    pub fn has_words_of(&self, quote: &str) -> bool {
+        let (one, two) = (plain(&self.quote), plain(quote));
+        one == two || is_in(&one, &two) || is_in(&two, &one)
+    }
+
     fn is_like(&self, other: &Self) -> bool {
         let source = |own: &Self| (own.card.clone(), own.note, own.chapter, own.topic.clone());
-        if source(self) != source(other) {
+        let (fact, known) = (plain(&self.fact), plain(&other.fact));
+        let is_other = !fact.is_empty() && !known.is_empty() && fact != known;
+        if is_other || source(self) != source(other) {
             return false;
         }
-        let (one, two) = (plain(&self.quote), plain(&other.quote));
-        one == two || is_in(&one, &two) || is_in(&two, &one)
+        self.has_words_of(&other.quote)
     }
 }
 
@@ -73,6 +81,7 @@ impl Cleared {
         self.right.truncate(MOST);
         self.right.retain_mut(|own| {
             own.quote = cut(&own.quote, LONG);
+            own.fact = cut(&own.fact, LONG);
             let has_note = own
                 .note
                 .is_none_or(|id| book.notes.iter().any(|note| note.id == id));
@@ -116,6 +125,18 @@ mod tests {
         assert!(own.has(&of_card("her black hair", "Mary")));
         own.take_out(&of_card("black hair", "Mary"));
         assert!(own.is_empty());
+    }
+
+    #[test]
+    fn it_counts_for_the_sentence_it_was_compared_with() {
+        let of = |fact: &str| Right {
+            fact: fact.into(),
+            ..of_card("her black hair", "Mara")
+        };
+        let mut own = Cleared::default();
+        own.add(of("Mara has a grey braid."));
+        assert!(own.has(&of("mara has a *grey* braid")) && own.has(&of("")));
+        assert!(!own.has(&of("Mara has a brown braid.")));
     }
 
     #[test]

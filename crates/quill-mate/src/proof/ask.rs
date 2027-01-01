@@ -1,90 +1,113 @@
-use super::facts::{Fact, says};
+use super::facts::{Fact, says, sentence};
+use super::near::Near;
 use super::plainly::{find, roots, spans};
-use super::{Doubt, Sure};
+use super::{Doubt, Sure, ages};
 use crate::ask::{Column, Form, column, field, rows};
-use quill_book::words::{count, short};
+use crate::known::ended;
+use quill_book::notes::roots as weighty;
+use quill_book::words::{capital, count, short};
 use serde_json::Value;
+use std::ops::Range;
 
-pub const MOST: usize = 8;
-const WHY: usize = 160;
+pub const MOST: usize = 16;
+const ABOUT: usize = 120;
 const ROUND: usize = 60;
-const BOTH: &str = "both can be true";
-const ONE: &str = "only one can be true";
-const UNCLEAR: &str = "unclear";
+const SHORT: usize = 5;
+const FITS: &str = "fits";
+const WRONG: &str = "contradiction";
+const OTHER: &str = "different";
 const NOT: [&str; 12] = [
     "not", "no", "never", "nobody", "nothing", "none", "without", "cannot", "can't", "isn't",
     "doesn't", "didn't",
 ];
-const AGREES: [&str; 11] = [
-    "no contradiction",
-    "not a contradiction",
-    "not contradict",
-    "n't contradict",
-    "is consistent",
-    "are consistent",
-    "consistent with",
-    "matches the",
-    "agrees with",
-    "in line with",
-    "possible that both",
-];
-const FOUND: [Column; 5] = [
+const FOUND: [Column; 3] = [
     column(
         "quote",
-        "the words of the passage that can not be true, copied exactly, three to fifteen words",
+        "the words of the passage, copied exactly, three to fifteen words",
     ),
-    column("line", "the number of the known line, for example 4"),
-    column("says", "the words of that line, copied exactly"),
-    column("why", "one short sentence: what is different"),
+    column(
+        "says",
+        "the known line about the same thing, copied exactly",
+    ),
     Column {
-        name: "sure",
-        known: &["certain", "likely", "perhaps"],
-        about: "how sure it is that both can not be true",
+        name: "result",
+        known: &["same", OTHER],
+        about: "same if both can be true together, different if not",
     },
 ];
-const SYSTEM: &str = "You check the facts of a novel. You get the known lines of the book and the next passage. You look for places where the passage says something else than a known line: another age, another colour, another name for the same thing, another family tie, another place, a rule of the world that is broken, a thing that is lost or destroyed and is used again, clothes or a wound that change without a reason. You do not judge the style and you do not guess.";
-const RULES: &str = "What is no contradiction: something new that no known line speaks about; a change that the passage itself tells, such as going away, changing clothes, getting hurt; what somebody says, lies about, believes, dreams or remembers; the same thing in other words.";
-const JUDGE: &str = "You compare lines of a novel. For each pair you decide if the known line and the new words can both be true in the same story at the same time. The known line was written earlier. Other words for the same thing are both true. Something that the known line does not speak about is true as well.";
+const NOW: &str = "Known lines, what counts now, the newest first:\n";
+const OLDER: &str =
+    "\nKnown lines from before, no longer true where they differ from a line above:\n";
+const KNOWN: &str = "The known lines:\n";
+const SYSTEM: &str = "You are the proofreader of a novel. You get the known lines of the book and the next passage. You go through the passage from the first sentence to the last. Wherever it speaks about the same thing as a known line, you write down both and say if they are the same or different.";
+const JUDGE: &str = "You compare two lines of one novel. The known line was written earlier. You say if the new line fits to it or contradicts it. Most lines fit: they say the same in other words, or they speak about different things. A contradiction is only there if both lines speak about the same thing and say it differently, or if somebody does what the known line makes impossible.";
+const SHOWN: [(&str, &str, &str, &str); 6] = [
+    (
+        "The inn has a green door and five rooms.",
+        "The door of the inn stood open, and all five rooms were empty.",
+        "five rooms in both, only the new line says that the door is open",
+        FITS,
+    ),
+    (
+        "The inn has a green door and five rooms.",
+        "She pushed the red door of the inn open.",
+        "the door is green, the door is red",
+        WRONG,
+    ),
+    (
+        "Anna to Tom: learned to ride from him.",
+        "\u{201c}You never let me fall,\u{201d} Anna said to Tom.",
+        "nothing that is different",
+        FITS,
+    ),
+    (
+        "Nobody may enter the tower after dark.",
+        "At midnight Anna sat in the tower and read.",
+        "nobody may be there at night, Anna is there at night",
+        WRONG,
+    ),
+    (
+        "Tom breaks his leg on the stairs.",
+        "Tom, thirty years old, leaned on his crutch.",
+        "a crutch goes with a broken leg",
+        FITS,
+    ),
+    (
+        "Tom is the cook of the ship.",
+        "Tom looked at the clouds.",
+        "two different things",
+        FITS,
+    ),
+];
 
 pub type Asked = (String, String, Form);
 
-pub fn look(facts: &[Fact], text: &str) -> Asked {
-    let lines = facts.iter().enumerate();
-    let lines: String = lines
-        .map(|(place, fact)| format!("[{}] {}\n", place + 1, fact.text))
-        .collect();
-    let words =
-        format!("The known lines:\n{lines}\nThe passage:\n\"\"\"\n{text}\n\"\"\"\n\n{RULES}");
-    let about = "every place where the passage contradicts a known line, else empty";
+fn lines(facts: &[Fact], new: usize) -> String {
+    let mut text = String::new();
+    for (place, fact) in facts.iter().enumerate() {
+        if place == 0 && new > 0 {
+            text.push_str(NOW);
+        } else if place == new {
+            text.push_str(if new > 0 { OLDER } else { KNOWN });
+        }
+        text.push_str(&format!("[{}] {}\n", place + 1, fact.text));
+    }
+    text
+}
+
+pub fn look(facts: &[Fact], new: usize, text: &str) -> Asked {
+    let lines = lines(facts, new);
+    let words = format!("{lines}\nThe passage:\n\"\"\"\n{text}\n\"\"\"");
+    let about = "every place of the passage that speaks about the same thing as a known line: an age, a look, a colour, a side, a place, a distance, a day, a number, a family tie, a rule, an ability, something that is gone or broken";
     let form = Form::default().table("found", MOST, &FOUND, about);
     (SYSTEM.into(), words, form)
 }
 
-fn sure(value: &Value) -> Sure {
-    match value["sure"].as_str() {
-        Some("certain") => Sure::Certain,
-        Some("likely") => Sure::Likely,
-        _ => Sure::Perhaps,
-    }
-}
-
-fn source<'a>(facts: &'a [Fact], line: &str, words: &str) -> Option<&'a Fact> {
-    let digits: String = line
-        .chars()
-        .skip_while(|letter| !letter.is_ascii_digit())
-        .take_while(char::is_ascii_digit)
-        .collect();
-    let place = digits
-        .parse::<usize>()
-        .ok()
-        .and_then(|at| at.checked_sub(1));
-    let own = place.and_then(|place| facts.get(place));
-    if let Some(own) = own.filter(|own| says(&own.text, words)) {
-        return Some(own);
-    }
-    let mut like = facts.iter().filter(|own| says(&own.text, words));
-    like.next()
-        .filter(|_| like.next().is_none() && count(words) >= 3)
+fn source(facts: &[Fact], words: &str) -> Option<usize> {
+    let own = weighty(words);
+    let like = (0..facts.len()).rev();
+    let like = like.filter(|place| says(&facts[*place].text, words));
+    like.max_by_key(|place| weighty(&facts[*place].text).intersection(&own).count())
 }
 
 fn is_same(quote: &str, words: &str) -> bool {
@@ -97,84 +120,110 @@ fn is_same(quote: &str, words: &str) -> bool {
     is_inside && has_not(quote) == has_not(words)
 }
 
-pub fn found(facts: &[Fact], text: &str, value: &Value) -> Vec<Doubt> {
-    let mut all: Vec<Doubt> = Vec::new();
+fn doubt(fact: &Fact, at: Range<usize>, words: &str) -> Doubt {
+    Doubt {
+        at,
+        quote: String::new(),
+        known: fact.text.clone(),
+        compared: sentence(&fact.text, words),
+        why: String::new(),
+        page: fact.page.clone(),
+        sure: Sure::Likely,
+    }
+}
+
+pub fn found(facts: &[Fact], near: &Near, text: &str, value: &Value) -> (Vec<Doubt>, Vec<Doubt>) {
+    let (mut sure, mut all) = (Vec::new(), Vec::<Doubt>::new());
+    let mut agreed: Vec<(Range<usize>, usize)> = Vec::new();
     for own in rows(value, "found") {
         let (quote, words) = (field(own, "quote"), field(own, "says"));
-        let why = field(own, "why");
-        let lower = why.to_lowercase();
-        if AGREES.iter().any(|agrees| lower.contains(agrees)) || is_same(&quote, &words) {
-            continue;
-        }
-        let (Some(at), Some(fact)) = (
-            find(text, &quote),
-            source(facts, &field(own, "line"), &words),
-        ) else {
+        let (Some(at), Some(fact)) = (find(text, &quote), source(facts, &words)) else {
             continue;
         };
-        let is_known =
-            |known: &Doubt| known.at == at || known.known == fact.text && known.is_near(&at);
-        if all.iter().any(is_known) {
+        if own["result"] != OTHER || is_same(&quote, &words) {
+            agreed.push((at, fact));
             continue;
         }
-        all.push(Doubt {
-            at,
-            quote: String::new(),
-            known: fact.text.clone(),
-            why: short(&why, WHY),
-            page: fact.page.clone(),
-            sure: sure(own),
-        });
-    }
-    all
-}
-
-fn around(text: &str, doubt: &Doubt) -> String {
-    let own = spans(text).into_iter();
-    let own = own.filter(|own| own.start < doubt.at.end && own.end > doubt.at.start);
-    let own: Vec<&str> = own.map(|own| &text[own]).collect();
-    let whole = own.join(" ");
-    if count(&whole) > ROUND {
-        text[doubt.at.clone()].to_owned()
-    } else {
-        whole
-    }
-}
-
-pub fn weigh(text: &str, doubts: &[Doubt]) -> Asked {
-    let mut words = String::new();
-    let mut form = Form::default();
-    for (place, doubt) in doubts.iter().enumerate() {
-        let number = place + 1;
-        words.push_str(&format!(
-            "Pair {number}\nKnown: {}\nNew: {}\n\n",
-            doubt.known,
-            around(text, doubt)
-        ));
-        form = form
-            .text(
-                &format!("why {number}"),
-                "in a few words: what the two say about the same thing",
-            )
-            .one(
-                &number.to_string(),
-                &[BOTH, ONE, UNCLEAR],
-                "the answer for this pair",
-            );
-    }
-    (JUDGE.into(), words.trim_end().to_owned(), form)
-}
-
-pub fn weighed(doubts: Vec<Doubt>, value: &Value) -> Vec<Doubt> {
-    let own = doubts.into_iter().enumerate().filter_map(|(place, doubt)| {
-        match value[(place + 1).to_string()].as_str() {
-            Some(BOTH) => None,
-            Some(ONE) => Some(doubt),
-            _ => Some(Doubt {
-                sure: Sure::Perhaps,
-                ..doubt
-            }),
+        let own = doubt(&facts[fact], at.clone(), &words);
+        match ages::differs(&around(text, &at), &own.known) {
+            Some(true) => {
+                let why = "The age is another one.".into();
+                sure.push(Doubt { why, ..own });
+                continue;
+            }
+            Some(false) => continue,
+            None => all.push(own),
         }
+        for other in near.others(text, &at, fact) {
+            all.push(doubt(&facts[other], at.clone(), &quote));
+        }
+    }
+    let is_known = |at: &Range<usize>, fact: usize| {
+        let is_near = |own: &Range<usize>| own.start < at.end && at.start < own.end;
+        let is_agreed = |(own, known): &(Range<usize>, usize)| *known == fact && is_near(own);
+        let is_asked = |own: &Doubt| own.known == facts[fact].text && is_near(&own.at);
+        agreed.iter().any(is_agreed) || all.iter().any(is_asked)
+    };
+    let more = near.pairs(text, is_known).into_iter();
+    let more = more.map(|own| {
+        let words = text[own.at.clone()].to_owned();
+        doubt(&facts[own.fact], own.at, &words)
     });
-    own.collect()
+    let more: Vec<Doubt> = more.collect();
+    all.extend(more);
+    (sure, all)
+}
+
+fn around(text: &str, at: &Range<usize>) -> String {
+    let all = spans(text);
+    let is_own = |own: &Range<usize>| own.start < at.end && own.end > at.start;
+    let Some(first) = all.iter().position(is_own) else {
+        return text[at.clone()].to_owned();
+    };
+    let last = all.iter().rposition(is_own).unwrap_or(first);
+    let cut = |from: usize, until: usize| text[all[from].start..all[until].end].trim();
+    let own = cut(first, last);
+    let is_short = count(&text[at.clone()]) < SHORT && last + 1 < all.len();
+    let more = is_short.then(|| cut(first, last + 1));
+    let more = more.filter(|own| count(own) <= ROUND && !own.contains('\n'));
+    let whole = more.unwrap_or(own);
+    if count(whole) > ROUND {
+        text[at.clone()].to_owned()
+    } else {
+        whole.replace('\n', " ")
+    }
+}
+
+pub fn weigh(text: &str, doubt: &Doubt) -> Asked {
+    let mut words = String::from("Examples:\n");
+    for (known, new, about, answer) in SHOWN {
+        words.push_str(&format!(
+            "Known line: {known}\nNew line: {new}\nabout: {about}\nanswer: {answer}\n\n"
+        ));
+    }
+    words.push_str(&format!(
+        "The pair to compare:\nKnown line: {}\nNew line: {}",
+        doubt.known,
+        around(text, &doubt.at)
+    ));
+    let form = Form::default()
+        .text(
+            "about",
+            "in a few words: what the two lines say about the same thing",
+        )
+        .one("answer", &[FITS, WRONG], "the result");
+    (JUDGE.into(), words, form)
+}
+
+pub fn weighed(doubt: Doubt, value: Option<&Value>) -> Option<Doubt> {
+    let about = value.map_or(String::new(), |value| field(value, "about"));
+    let why = capital(&ended(&short(&about, ABOUT)));
+    match value.and_then(|value| value["answer"].as_str()) {
+        Some(FITS) => None,
+        Some(WRONG) => Some(Doubt { why, ..doubt }),
+        _ => Some(Doubt {
+            sure: Sure::Perhaps,
+            ..doubt
+        }),
+    }
 }

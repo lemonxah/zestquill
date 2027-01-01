@@ -299,19 +299,30 @@ fn apply_people(book: &mut Book, from: usize, place: usize, value: &Value, text:
     }
 }
 
+fn is_thing(book: &Book, value: &Value, name: &str) -> bool {
+    if book.known_note(Kind::Place, name).is_some() {
+        return false;
+    }
+    let mut told = rows(value, "world").filter(|own| own["kind"] == "thing");
+    let is_told = told.any(|own| is_same_name(&field(own, "name"), name));
+    is_told || book.known_note(Kind::Thing, name).is_some()
+}
+
 fn apply_places(book: &mut Book, id: u32, value: &Value, seen: &BTreeSet<String>) {
     for own in rows(value, "places") {
         let about = short(&field(own, "about"), ABOUT);
         let Some(name) = named_in(&short(&field(own, "name"), NAME), seen) else {
             continue;
         };
-        if book.stage.cast.iter().any(|card| card.name == name) {
+        let is_one = book.stage.cast.iter().any(|card| card.name == name);
+        if is_one || is_thing(book, value, &name) {
             continue;
         }
         let inside = short(&field(own, "inside"), NAME);
         let is_other = plain(&inside) != plain(&name);
         let is_known = book.known_note(Kind::Place, &inside).is_some();
-        let inside = if is_other && (is_known || is_in(&inside, seen)) {
+        let is_shown = || is_in(&inside, seen) && !is_thing(book, value, &inside);
+        let inside = if is_other && (is_known || is_shown()) {
             inside
         } else {
             String::new()
@@ -401,10 +412,14 @@ fn apply_world(book: &mut Book, place: usize, value: &Value, text: &str) {
             && (holds.iter().any(|own| is_same_name(own, &name))
                 || book.known_note(Kind::Place, &name).is_some());
         let kind = kind.map(|kind| if is_place { Kind::Place } else { kind });
-        let is_thing = kind.is_some_and(|kind| kind != Kind::Thing)
-            && book.known_note(Kind::Thing, &name).is_some();
+        let twin = if kind == Some(Kind::Thing) {
+            Kind::Place
+        } else {
+            Kind::Thing
+        };
+        let has_twin = book.known_note(twin, &name).is_some();
         let is_bare = plain(&name).iter().any(|word| word == "world");
-        let is_fine = is_shown && is_whole && !is_of_one && !is_thing && !is_bare;
+        let is_fine = is_shown && is_whole && !is_of_one && !has_twin && !is_bare;
         if let Some(kind) = kind.filter(|_| is_fine) {
             let note = Note::new(kind, &short(&name, NAME), &short(&about, ABOUT));
             book.note_fact(id, note);

@@ -1,6 +1,7 @@
 mod asides;
 mod ask;
 mod checks;
+mod claims;
 mod dead;
 mod fellow;
 mod gather;
@@ -28,6 +29,7 @@ mod style;
 mod worn;
 
 pub use ask::{Form, Job, Question, Side};
+pub use claims::{Claim, Claims, Page, Stage, Verdict};
 pub use fellow::{Source, sources, without_sources};
 pub use lengths::Lengths;
 pub use outside::{Home, is_fine_line};

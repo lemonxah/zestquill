@@ -57,6 +57,7 @@ iced = { version = "0.14.0", features = ["advanced", "canvas", "image-without-co
 jiff = "1"
 quill-book.workspace = true
 quill-export.workspace = true
+quill-files.workspace = true
 quill-import.workspace = true
 quill-local.workspace = true
 quill-mate.workspace = true

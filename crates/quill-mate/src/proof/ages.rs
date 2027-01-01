@@ -1,5 +1,5 @@
 use super::facts::{Basis, of_card};
-use super::plainly::Word;
+use super::plainly::{Word, words};
 use super::scene::{Scene, name_at};
 use super::{Doubt, Sure};
 use quill_book::book::{Card, Field};
@@ -88,6 +88,19 @@ fn told(words: &[Word], text: &str) -> Option<(u16, usize)> {
     None
 }
 
+pub fn differs(sentence: &str, known: &str) -> Option<bool> {
+    let age = |text: &str| {
+        let words = words(text);
+        let mut all = (0..words.len()).filter_map(|at| {
+            let (age, long) = number(&words[at..])?;
+            let next = |place: usize| words.get(at + long + place).map(|word| word.text.as_str());
+            (next(0) == Some("years") && next(1) == Some("old")).then_some(age)
+        });
+        all.next()
+    };
+    Some(age(sentence)? != age(known)?)
+}
+
 fn decade(words: &[Word]) -> Option<(Range<u16>, usize)> {
     let place = words
         .iter()
@@ -109,6 +122,7 @@ fn doubt(card: &Card, at: Range<usize>, is_near: bool, is_said: bool) -> Option<
     Some(Doubt {
         at,
         quote: String::new(),
+        compared: fact.text.clone(),
         known: fact.text,
         why: "The age is another one.".into(),
         page: Basis::Card(card.name.clone(), Some(Field::Age)),

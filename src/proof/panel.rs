@@ -1,4 +1,5 @@
 use super::check::{Check, End};
+use super::work::Work;
 use super::{Act, LEAST, page_name};
 use crate::app::command::Command;
 use crate::app::project::Project;
@@ -11,7 +12,7 @@ use crate::pads::Paper;
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, Row, column, container, row};
 use iced::{Center, Fill, FillPortion, Padding, Right};
-use quill_mate::{Basis, Doubt, Sure};
+use quill_mate::{Basis, Doubt, Proof, Sure};
 use std::ops::Range;
 
 const PAGE: f32 = 90.0;
@@ -22,6 +23,12 @@ const ROW: Padding = Padding {
     right: 16.0,
     bottom: 6.0,
     left: 6.0,
+};
+const SIDE: Padding = Padding {
+    top: 0.0,
+    right: 8.0,
+    bottom: 0.0,
+    left: 0.0,
 };
 const BARE: &str = "No model is ready. Only ages, the colours of eyes and hair, people who are \
                     dead and the spelling of names were compared.";
@@ -43,7 +50,7 @@ fn sign(page: &Basis) -> &'static str {
     }
 }
 
-fn act(act: Act) -> Message {
+pub fn act(act: Act) -> Message {
     Message::Do(Command::Check(act))
 }
 
@@ -68,7 +75,10 @@ impl App {
             line(style),
             self.check_head(check, is_wide),
             line(style),
-            self.check_rows(project, check, is_wide)
+            match &check.work {
+                Work::Book(proof) => self.check_rows(project, check, proof, is_wide),
+                Work::Facts(claims) => self.claim_rows(check, claims, is_wide),
+            }
         ];
         let own = container(own)
             .height(height)
@@ -82,19 +92,28 @@ impl App {
         let style = self.style;
         let seat = self.partner.seat.as_ref();
         let state = seat.map_or(String::new(), |seat| seat.check_state(check));
-        let many = match (check.rows.len(), check.is_running()) {
-            (0, true) => String::new(),
-            (0, false) => "none found".into(),
-            (many, _) => format!("{many} found"),
+        let (button, many, other) = match &check.work {
+            Work::Facts(claims) => {
+                let (button, many) = self.claims_head(check, claims);
+                (button, many, "Wikipedia")
+            }
+            Work::Book(_) => {
+                let many = match (check.rows.len(), check.is_running()) {
+                    (0, true) => String::new(),
+                    (0, false) => "none found".into(),
+                    (many, _) => format!("{many} found"),
+                };
+                let (name, press) = if check.is_running() {
+                    ("Stop", Act::Stop)
+                } else {
+                    ("Check again", Act::Again)
+                };
+                let button = text_button(style, name, Look::Outlined, Some(act(press)));
+                (button.into(), many, "the book")
+            }
         };
-        let (name, press) = if check.is_running() {
-            ("Stop", Act::Stop)
-        } else {
-            ("Check again", Act::Again)
-        };
-        let button = text_button(style, name, Look::Outlined, Some(act(press)));
         let button = container(button).width(style.size * 8.0).align_x(Right);
-        let name = label(style, format!("{} and the book", check.name)).font(style.strong);
+        let name = label(style, format!("{} and {other}", check.name)).font(style.strong);
         let state = clipped(small(style, state)).width(FillPortion(2));
         let many = container(small(style, many)).width(style.size * 6.0);
         let many = many.align_x(Right);
@@ -117,10 +136,11 @@ impl App {
         &'a self,
         project: &'a Project,
         check: &'a Check,
+        proof: &'a Proof,
         is_wide: bool,
     ) -> Element<'a> {
         let style = self.style;
-        let found = check.proof.found();
+        let found = proof.found();
         let mut rows = Column::new();
         let note = match &check.end {
             End::Bare => Some(BARE),
@@ -180,7 +200,8 @@ impl App {
             text_button(style, "Change the page", Look::Outlined, change),
         ];
         let whole = if is_wide {
-            let foot = row![why, buttons.spacing(6)].spacing(8).align_y(Center);
+            let buttons = container(buttons.spacing(6)).padding(SIDE);
+            let foot = row![why, buttons].spacing(8).align_y(Center);
             column![quote, known, foot]
         } else {
             let buttons = container(buttons.spacing(6)).padding([4, 8]);

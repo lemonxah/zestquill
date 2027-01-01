@@ -90,6 +90,7 @@ pub struct Settings {
     pub has_spelling: bool,
     pub pads: Pads,
     pub checks: f32,
+    pub is_looking_up: bool,
     pub mind: Option<Mind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program: Option<Partner>,
@@ -129,6 +130,7 @@ impl Default for Settings {
             has_spelling: true,
             pads: Pads::default(),
             checks: 250.0,
+            is_looking_up: false,
             mind: None,
             program: None,
             agreed: Vec::new(),

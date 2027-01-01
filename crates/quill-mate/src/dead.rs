@@ -1,5 +1,6 @@
 use super::guard;
-use quill_book::book::{Book, Card};
+use super::said::is_named_speaker;
+use quill_book::book::{Book, By, Card, Piece};
 use quill_book::notes::Kind;
 use quill_book::words::{listed, plain, sentences};
 
@@ -72,6 +73,18 @@ const DOUBTS: [&str; 34] = [
     "faked",
     "survives",
 ];
+const LIVES: [&str; 6] = [
+    "alive",
+    "survived",
+    "survives",
+    "resurrected",
+    "revived",
+    "undead",
+];
+const UNSURE: [&str; 16] = [
+    "not", "never", "no", "if", "whether", "maybe", "perhaps", "might", "could", "would", "hopes",
+    "hoped", "believes", "believed", "thinks", "thought",
+];
 const NEAR: usize = 5;
 const MOST: usize = 8;
 
@@ -79,7 +92,7 @@ fn has(words: &[String], all: &[&str]) -> bool {
     words.iter().any(|word| all.contains(&word.as_str()))
 }
 
-fn is_told_dead(card: &Card, sentence: &str) -> bool {
+pub fn is_told_dead(card: &Card, sentence: &str) -> bool {
     let words = plain(sentence);
     let Some(at) = card.named_at(&words) else {
         return false;
@@ -125,25 +138,39 @@ fn is_told_dead(card: &Card, sentence: &str) -> bool {
     })
 }
 
-fn is_dead(book: &Book, card: &Card) -> bool {
-    let is_told = |text: &str| sentences(text).iter().any(|one| is_told_dead(card, one));
+fn is_told_alive(card: &Card, sentence: &str) -> bool {
+    let words = plain(sentence);
+    let is_sure = !has(&words, &UNSURE) && !sentence.contains("n't");
+    is_sure && has(&words, &LIVES) && card.is_named(&words)
+}
+
+fn places(book: &Book, card: &Card, is_told: impl Fn(&Card, &str) -> bool) -> Vec<usize> {
+    let is_told = |text: &str| sentences(text).iter().any(|one| is_told(card, one));
     let in_pieces = book.pieces.iter().enumerate();
     let in_pieces = in_pieces.filter(|(_, piece)| is_told(&piece.happened));
     let steps = card.steps.iter().filter(|step| is_told(&step.text));
     let events = book.notes.iter().filter(|note| {
-        let is_event = Kind::EVENTS.contains(&note.kind);
+        let is_event = Kind::EVENTS.contains(&note.kind) || note.kind == Kind::History;
         is_event && (is_told(&note.text) || is_told(&note.name))
     });
     let from = steps.map(|step| Some(step.from));
     let from = from.chain(events.map(|note| note.from)).flatten();
     let places = from.filter_map(|id| book.place_of(id));
-    let places = places.chain(in_pieces.map(|(place, _)| place));
-    places.min().is_some_and(|first| {
-        let later = &book.pieces[first + 1..];
-        !later
-            .iter()
-            .any(|piece| piece.speakers.contains(&card.name))
-    })
+    places.chain(in_pieces.map(|(place, _)| place)).collect()
+}
+
+fn is_dead(book: &Book, card: &Card) -> bool {
+    let Some(first) = places(book, card, is_told_dead).into_iter().min() else {
+        return false;
+    };
+    let speaks = |piece: &Piece| {
+        let is_hers = piece.by == By::Writer && piece.speakers.contains(&card.name);
+        is_hers || is_named_speaker(book, piece, card)
+    };
+    let is_back = places(book, card, is_told_alive)
+        .iter()
+        .any(|at| *at > first);
+    !is_back && !book.pieces[first + 1..].iter().any(|piece| speaks(piece))
 }
 
 pub fn dead(book: &Book) -> Vec<String> {
@@ -163,7 +190,7 @@ pub fn told(book: &Book) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quill_book::book::{By, Owner};
+    use quill_book::book::{Owner, Pronoun};
     use quill_book::notes::Note;
     use std::sync::Arc;
 
@@ -226,5 +253,34 @@ mod tests {
         book.add(By::Writer, "\"I was only asleep,\" says Ruben.", Vec::new());
         Arc::make_mut(&mut book.pieces[2]).speakers = vec!["Ruben".into()];
         assert_eq!(dead(&book), ["Mara"]);
+    }
+
+    #[test]
+    fn only_who_is_named_as_speaking_or_living_is_back() {
+        let mut book = Book::new("a");
+        book.new_chapter("");
+        for (name, pronoun) in [("Ulla", Pronoun::She), ("Ingrid", Pronoun::She)] {
+            let mut card = Card::new(name, Owner::Shared);
+            card.pronoun = pronoun;
+            book.stage.add(card);
+        }
+        book.add(By::Mate, "Sander told them about Ulla.", Vec::new());
+        let id = book.pieces[0].id;
+        let text = "Ulla was found dead at the base of the lighthouse.";
+        book.learn(Note::new(Kind::History, "Ulla's death", text), id);
+        let told = "Ingrid stopped. Here they found Ulla's body. \"She was my mother,\" she said.";
+        book.add(By::Mate, told, Vec::new());
+        let speakers = crate::said::speakers(&book, &book.pieces[1], "");
+        assert_eq!(speakers, ["Ingrid"]);
+        Arc::make_mut(&mut book.pieces[1]).speakers = vec!["Ulla".into()];
+        assert_eq!(dead(&book), ["Ulla"]);
+        let mut back = book.clone();
+        back.add(By::Mate, "\"You found me,\" said Ulla.", Vec::new());
+        assert!(dead(&back).is_empty());
+        book.add(By::Mate, "The door opened.", Vec::new());
+        Arc::make_mut(&mut book.pieces[2]).happened = "Ingrid hopes that Ulla is alive.".into();
+        assert_eq!(dead(&book), ["Ulla"]);
+        Arc::make_mut(&mut book.pieces[2]).happened = "Ingrid finds Ulla alive.".into();
+        assert!(dead(&book).is_empty());
     }
 }

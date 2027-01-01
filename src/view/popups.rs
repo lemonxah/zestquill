@@ -7,6 +7,7 @@ use crate::kit::{
     muted, raised, row_button, scroll, small, symbol, symbol_button, text_button, wrapped,
 };
 use crate::look::Shade;
+use crate::proof::{Act as Check, Fact, WIKIPEDIA};
 use crate::spelling::Act;
 use crate::symbols;
 use iced::widget::{Column, column, container, mouse_area, opaque, pin, row, space, stack, svg};
@@ -95,6 +96,7 @@ impl App {
             Popup::Agree(program) => (self.agree_sheet(*program), None),
             Popup::Line(_, line) => (self.line_sheet(line), Some(120.0)),
             Popup::Again(ids, wish) => (self.again_sheet(ids, wish), None),
+            Popup::Facts => (self.facts_sheet(), None),
             Popup::Entries => (self.entries_sheet(), None),
             Popup::Both(both) => (self.both_sheet(both), None),
             Popup::Versions(versions) => (self.versions_sheet(versions.as_deref()), None),
@@ -316,6 +318,8 @@ impl App {
         ];
         let switch = Message::Do(Command::Spell(Act::Switch));
         let switch = button("Mark unknown words", own.has_spelling, switch);
+        let look_up = Message::Do(Command::Check(Check::Facts(Fact::Switch)));
+        let look_up = button(WIKIPEDIA, own.is_looking_up, look_up);
         let author = input(style, line_id(Line::Author), "", &own.author, |text| {
             Message::Type(Line::Author, text)
         });
@@ -333,6 +337,7 @@ impl App {
             line_of(style, "Look of the page", dresses.spacing(6)),
             line_of(style, "Spelling", switch),
             line_of(style, "English of this book", self.kinds_row(style)),
+            line_of(style, "Facts", look_up),
             line_of(style, "Your name", author),
             line_of(style, "New books go to", home),
             container(about).align_right(Fill),

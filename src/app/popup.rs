@@ -78,6 +78,7 @@ pub enum Popup {
     Again(Vec<u32>, String),
     Entries,
     Both(Both),
+    Facts,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -285,9 +286,11 @@ impl App {
         let avoid = item("eraser", "Avoid this phrase", Command::Avoid);
         let avoid = avoid.only_if(self.phrase_here().is_some());
         let check = item("circle-check", proof::BOOK, Command::Check(Act::Here));
-        let check = check.only_if(project.part_here(paper).is_some());
+        let has_part = project.part_here(paper).is_some();
+        let check = check.only_if(has_part);
+        let facts = proof::facts_entry().only_if(has_part);
         if paper != Paper::Page {
-            return vec![ask, copy, avoid, check.apart()];
+            return vec![ask, copy, avoid, check.apart(), facts];
         }
         let pad = |name: &str, is_after: bool| item("square-pen", name, Command::PadHere(is_after));
         let take = item("notebook-pen", "Take to a pad", Command::Take(Take::Text));
@@ -299,6 +302,7 @@ impl App {
             copy,
             avoid,
             check.apart(),
+            facts,
         ]
     }
 

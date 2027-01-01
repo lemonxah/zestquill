@@ -59,7 +59,7 @@ A scratch pad is a page to write and correct on before the text belongs to the b
 - "Move" and "To the end of the book" end the tie between a pad and its passage. The pad then has "Put into the book" again. The tie also ends when the chapter is split inside the passage or deleted.
 - "Send to the role play" writes the text at the place as your turn, and the other side answers there. The pad keeps its text. The button is off in a book that is written alone, without a model and while an answer is written.
 - "Ask" opens the side chat for questions as of the place of the pad. What is selected is quoted into the field. In a window of its own, the pad has the side chat beside it, and F8 opens and closes it there.
-- "Check" has the next word that is not known and "Check against the book", see below.
+- "Check" has the next word that is not known, "Check against the book" and "Check facts", see below.
 - The card of a character or of a page of the world that is open beside a pad separates what the story did before the place of the pad from what comes later. A relation that was found in the text also shows how it is at this place.
 - Closing a pad keeps its text. Pads that are open in their own windows come back when the book is opened again.
 
@@ -80,11 +80,23 @@ Words that are not known have a wavy line below them, on the page and on the pad
 "Check against the book" compares a text with what the book says up to its place, and lists what does not fit. It is in the menu of the page (the selected paragraphs, or the paragraph that was clicked), in the menu of a chapter (the whole chapter) and under "Check" below a pad (the selected paragraphs, or the whole pad). It runs only after this press.
 
 - Compared are the cards, relationships, places, rules and other pages of the world, events, and what the notes from the text say: who is where, clothes, wounds, what happened. Nothing that comes later in the book counts. A pad is compared with the book up to the place of the pad.
-- First the program looks by itself for another age, another colour of eyes or hair, people who are dead and act, and names that are spelled in another way. Then the local model compares the text part by part. An entry of the model is only shown if its quote stands in the text and its fact stands in the book, and if a second question confirms it.
-- The list stands below the text. A click on the quote goes to it, a click on the fact opens its page. "Change the page" opens the page with the cursor in the field. "Not a mistake" takes the entry out, and it does not come back in later checks. The text is never changed by the check.
+- First the program looks by itself for another age, another colour of eyes or hair, people who are dead and act, and names that are spelled in another way. Then the local model compares the text part by part. An entry of the model is only shown if its quote stands in the text and its fact stands in the book. Each one is then compared once more by itself, and it is dropped if the model says that the two fit.
+- The list stands below the text. A click on the quote goes to it, a click on the fact opens its page. "Change the page" opens the page with the cursor in the field. "Not a mistake" takes the entry out. It does not come back in later checks, unless the sentence of the page that it was compared with changes. The text is never changed by the check.
 - "Changed" beside an entry means that the quote is no longer in the text. "Check again" compares the text as it is now.
 - Questions to the co-writer and the side chat go first, the check goes on after them. "Stop" ends it and keeps what was found.
 - Without a model, only the first step is done. It knows English words.
+- This check and "Check facts" use Mistral Nemo if it is on this computer, also if another model writes: of 16 mistakes that were planted in two test texts it found 10, Rocinante X found 6. If the other model is loaded, the change takes some seconds.
+
+## Check facts
+
+"Check facts" looks up what a text says about the real world, for example when the tide comes or at how many degrees water boils. It stands below "Check against the book" in the menu of the page and under "Check" below a pad, and it runs only after this press. It needs a model, `curl` and the switch "Look things up on Wikipedia" in the settings. The switch is off at first, and the first press explains it.
+
+- The local model reads the text and names up to six statements, and for each one a topic such as "Tide". Names of the cards and of the pages of the world are never offered as a topic, and the model is told to leave out what is made up for the book. In a long text, the six are spread over it.
+- The topics are shown in a list below the text. Each one can be changed or left out. Nothing was sent until then.
+- "Look up" sends the ticked topics to Wikipedia in the language of the book, for example `en.wikipedia.org`, and nothing else: no sentence of the book, no name and no account. Of the first articles that are found, the one whose title fits the topic is loaded.
+- The program takes the sentences of the article that are closest to the statement. The local model picks the one that speaks about it and compares it with the words of the text. The list shows this sentence and "agrees", "differs" or "not found". A click on the article opens it in the browser, a click on the quote goes to it. "Not a mistake" takes a statement out of later checks.
+- For a book with "Keep this book on this computer" (gear, "How this book is written"), nothing is looked up.
+- A program with an account, see "Who writes", is never asked for this. Only the model on this computer reads the text and the articles.
 
 ## Role play
 
@@ -117,7 +129,7 @@ The panel on the right (F8) writes a book in turns. You write your character, an
 - In an intimate scene, the age of everybody has to be known. For characters that the AI brought in, it is taken from the story and put on the card. For characters that you brought in, the program asks once.
 - The newest answer has a coloured ground on the page until the next turn is sent.
 
-"Who writes" in the same place chooses the model, see the next section. At first it is one that runs on this computer, and nothing that is written leaves the computer.
+"Who writes" in the same place chooses the model, see the next section. At first it is one that runs on this computer, and nothing that is written leaves the computer. Only "Check facts" sends something, the topics that are ticked there.
 
 Two things are left out in every book: anyone under 18 in anything sexual, and anything sexual about real people.
 
@@ -125,18 +137,18 @@ Two things are left out in every book: anyone under 18 in anything sexual, and a
 
 "Who writes" opens from "How this book is written" (gear) and has two parts.
 
-"On this computer" lists models that run here. They need the package `ollama` and one download of 4 to 8 GB, which the list offers. Nothing that is written leaves the computer. While a game holds the graphics card, the answers wait.
+"On this computer" lists models that run here. They need the package `ollama` and one download of 4 to 8 GB, which the list offers. What they get does not leave the computer. While a game holds the graphics card, the answers wait.
 
 "Programs with an account" lists Claude (`claude`), Grok (`grok`) and Gemini (`agy`, Antigravity). They write the answers with an account of their own, and what they get is sent to their company.
 
 - A program has to be installed. "Get it" opens the page of its maker. "Check" starts the program once to see whether it is signed in and which models it has. "Sign in" opens its own sign-in in a terminal. zestquill asks for no key and no password and keeps none.
 - "Choose" opens a page the first time that says what is sent, to whom, and that their rules and prices apply. Nothing is sent before it is confirmed there. The choice holds for all books. "Turn off" ends it. The model "In use" on the left writes the scenes that stay here.
-- The answers of the story and of the side chat are written by the program. Everything else stays with the model on this computer: reading the text, taking notes, checking the answers, other sentences for worn-out phrases, titles, and "Check against the book". Without such a model, these things are not done.
+- The answers of the story and of the side chat are written by the program. Everything else stays with the model on this computer: reading the text, taking notes, checking the answers, other sentences for worn-out phrases, titles, "Check against the book" and "Check facts". Without such a model, these things are not done.
 - Intimate and gory scenes are never sent, in any book. The model on this computer writes them. This is decided before anything is sent, from your turn, your wish and the text before. If there is no model on this computer, such a scene is not written, and the panel says so.
 - In place of such a scene, the program later gets one sentence, for example "They spend the night together." The model on this computer writes it. The lock below the last turn of the scene shows it, and it can be changed there. Without a sentence, "(A part of the story is not told here.)" is sent.
 - If the program declines an answer, the model on this computer writes it, and the next three answers of the story too.
 - In books with adult stories on, only English is sent, because such scenes are known by English words.
-- "Keep this book on this computer" in "How this book is written" holds for one book: no such program is asked for it. "Stays on this computer" on a card or a page keeps this page back. A person who takes part in the scene is then sent with the name only. What the story itself tells is part of the text and is sent.
+- "Keep this book on this computer" in "How this book is written" holds for one book: no such program is asked for it, and "Check facts" is off. "Stays on this computer" on a card or a page keeps this page back. A person who takes part in the scene is then sent with the name only. What the story itself tells is part of the text and is sent.
 - What a model on this computer has answered in the side chat is not sent later.
 - The line below the field says who writes the next answer and whether the text leaves the computer.
 
@@ -156,7 +168,7 @@ The local model reads the new text after each turn. It reads text that you write
 - A fact belongs to the passage it comes from. If the passage is taken out, the fact goes too. Earlier in the book, the model is not told of it.
 - "Married" is only noted if the text says so.
 - An event is noted once, also if the story tells of it again. Of the open questions that the program notes, the newest five of a chapter stay open. Those that you write yourself stay until you close them.
-- A person of whom the notes say plainly that they are dead is named to the model as dead, and the program does not let them speak. If the author lets them speak again later in the book, they count as alive.
+- A person of whom the notes say plainly that they are dead is named to the model as dead, and the program does not let them speak. If the text lets them speak again by name later in the book, or the notes say that they are alive, they count as alive.
 - Notes can be wrong or miss something, since a small model makes them.
 
 ## Import lore
@@ -298,6 +310,7 @@ In a chapter `*word*` is italics, `**word**` is bold and `***` on its own line i
 - The answers of the model can be wrong. The place that an answer names shows what stands in the book.
 - Only the spelling of English words is checked, not the grammar. A wrong word that exists, such as "form" for "from", is not found. Names, ages and the entries that are offered for the cards are not checked.
 - "Check against the book" can miss things and can list things that are right. It compares with the pages and the notes from the text, not with every sentence of the earlier chapters. What stands in the fields of a card counts for the whole book.
+- "Check facts" finds only what an article with a fitting title says. The model names only some of the statements in a text and can read an article in a wrong way. "Agrees" is no proof, and an article can be wrong.
 - A lore text can have about 300,000 words, a file up to 64 MB. The headings, kinds and cue words that the import knows are English. In another language it depends on the model alone and finds less.
 - The import can miss entries, give a sentence to the wrong character, or list one character twice under two names. "Not sorted in" shows what was missed.
 - After taking over a very long text, saving can take some seconds, since every page is a file.

@@ -10,6 +10,7 @@ use iced::widget::{Column, column, container, row, space};
 use iced::{Center, Fill, Right};
 use quill_book::Book;
 use quill_local::{Mind, State, States};
+use quill_mate::Job;
 
 const ROOM: f32 = 11.5;
 pub(super) const NO_PROGRAM: &str =
@@ -19,14 +20,20 @@ const AROUND: f32 = 13.0;
 const WIDE: f32 = 1040.0;
 const NARROW: f32 = 620.0;
 const HERE: &str = "Nothing that these models get leaves this computer. They also read the text, \
-                    take the notes and check the answers, whoever writes. While a game holds the \
-                    graphics card, they wait.";
+                    take the notes and check the answers, whoever writes. \u{201c}Check against the \
+                    book\u{201d} and \u{201c}Check facts\u{201d} use Mistral Nemo if it is here, \
+                    because it found more in tests. While a game holds the graphics card, they wait.";
 const LEAST: f32 = 12.0;
 
 pub fn ready(states: &States, settings: &Settings) -> Option<Mind> {
     let is_ready = |mind: &Mind| states[*mind as usize].is_ready();
     let chosen = settings.mind.filter(is_ready);
     chosen.or_else(|| order().into_iter().find(is_ready))
+}
+
+pub fn judge(states: &States, settings: &Settings) -> Option<Mind> {
+    let best = Some(Mind::Nemo).filter(|mind| states[*mind as usize].is_ready());
+    best.or_else(|| ready(states, settings))
 }
 
 fn order() -> Vec<Mind> {
@@ -215,7 +222,7 @@ impl App {
     pub(super) fn mind_name(&self) -> Element<'_> {
         let style = self.style;
         let writers = self.writers();
-        let who = writers.of(true);
+        let who = writers.of(Job::Tell, true);
         let name = who.map_or("Nobody yet", |who| who.name());
         let choose = Some(app::Message::Play(Message::Minds));
         let choose = text_button(style, "Choose", Look::Outlined, choose);
@@ -246,5 +253,20 @@ mod tests {
         states[Mind::Rocinante as usize] = State::Here;
         assert_eq!(ready(&states, &settings), Some(Mind::Rocinante));
         assert_eq!(order().len(), Mind::ALL.len());
+    }
+
+    #[test]
+    fn the_checks_use_the_model_that_finds_more() {
+        let settings = Settings {
+            mind: Some(Mind::Rocinante),
+            ..Settings::default()
+        };
+        let mut states = States::default();
+        assert_eq!(judge(&states, &settings), None);
+        states[Mind::Rocinante as usize] = State::Here;
+        assert_eq!(judge(&states, &settings), Some(Mind::Rocinante));
+        states[Mind::Nemo as usize] = State::Lent;
+        assert_eq!(judge(&states, &settings), Some(Mind::Nemo));
+        assert_eq!(ready(&states, &settings), Some(Mind::Rocinante));
     }
 }

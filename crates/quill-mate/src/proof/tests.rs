@@ -17,25 +17,12 @@ fn quotes(proof: &Proof) -> Vec<&str> {
     proof.found().iter().map(|own| own.quote.as_str()).collect()
 }
 
-fn entry(quote: &str, line: &str, says: &str) -> Value {
+fn entry(quote: &str, says: &str) -> Value {
     json!({
         "quote": quote,
-        "line": line,
         "says": says,
-        "why": "It is another one.",
-        "sure": "likely",
+        "result": "different",
     })
-}
-
-fn line(proof: &Proof, words: &str) -> String {
-    let told = told(proof);
-    let own = told.lines().find(|own| own.contains(words));
-    let own = own.unwrap_or_else(|| panic!("{words} is not in\n{told}"));
-    own.split(']')
-        .next()
-        .unwrap()
-        .trim_start_matches('[')
-        .to_owned()
 }
 
 fn with_pages() -> Book {
@@ -105,37 +92,40 @@ fn an_entry_counts_only_if_both_sides_can_be_found() {
     let book = with_pages();
     let text = "Mara gave Jem the iron key.\n\nThe bell *rang* and Jem smiled at her aunt.";
     let mut proof = Proof::new(&book, Origin::Pad(0), text, &no_word);
-    let (bell, tie) = (line(&proof, "clapper"), line(&proof, "her sister"));
     let wrong = [
-        entry("The bell was loud and cold", &bell, "It has no clapper"),
-        entry("The bell rang", &bell, "It hangs in the tower of the inn"),
-        entry("The bell rang", "99", "the well is dry"),
-        entry("Mara gave Jem the iron key", &tie, "Jem"),
+        entry("The bell was loud and cold", "It has no clapper"),
+        entry("The bell rang", "It hangs in the tower of the inn"),
+        entry("The bell rang", "the well is dry"),
+        entry("Mara gave Jem the iron key", "Jem"),
     ];
-    let mut agrees = entry("The bell rang", &bell, "It has no clapper");
-    agrees["why"] = "This is no contradiction.".into();
+    let mut agrees = entry("The bell rang", "It has no clapper");
+    agrees["result"] = "same".into();
     let mut all = wrong.to_vec();
     all.push(agrees);
-    all.push(entry("\"the bell rang\"", &bell, "has no clapper"));
-    all.push(entry(
-        "Jem smiled at her aunt",
-        "1",
-        "Mara to Jem: her sister",
-    ));
+    all.push(entry("\"the bell rang\"", "has no clapper"));
+    all.push(entry("Jem smiled at her aunt", "Mara to Jem: her sister"));
     proof.hear(Some(&json!({ "found": all })));
     assert!(proof.found().is_empty() && !proof.is_over());
-    let told = told(&proof);
-    assert!(told.contains("Pair 1\nKnown: The bell: It has no clapper.\nNew: The bell rang and"));
-    assert!(
-        told.contains("Pair 2") && !told.contains("Pair 3"),
-        "{told}"
-    );
-    let value = json!({"1": "only one can be true", "2": "both can be true"});
-    proof.hear(Some(&value));
+    let mut pairs = Vec::new();
+    while let Some(errand) = proof.ask() {
+        let pair = errand.words.split("pair to compare:\n").nth(1).unwrap();
+        let is_bell = pair.contains("no clapper.\nNew line: The bell rang and");
+        let answer = if is_bell && pairs.is_empty() {
+            "contradiction"
+        } else {
+            "fits"
+        };
+        pairs.push(pair.to_owned());
+        proof.hear(Some(&json!({"about": "the bell", "answer": answer})));
+    }
+    let has = |words: &str| pairs.iter().any(|pair| pair.contains(words));
+    assert!(has("her sister.\nNew line: The bell rang and Jem smiled"));
+    assert!(!has("iron key.") && pairs.len() < 6, "{pairs:#?}");
     assert_eq!(quotes(&proof), ["The bell rang"]);
     let own = &proof.found()[0];
     assert_eq!(&text[own.at.clone()], "The bell *rang");
     assert!(matches!(own.page, Basis::Note(_)));
+    assert_eq!((own.why.as_str(), own.sure), ("The bell.", Sure::Likely));
     assert!(proof.is_over() && proof.missed() == 0);
 }
 
@@ -152,6 +142,47 @@ fn a_part_without_an_answer_is_tried_twice_and_then_counted() {
     proof.stop();
     assert!(proof.is_over());
     assert_eq!(proof.missed(), 2);
+}
+
+#[test]
+fn what_counts_now_stands_above_what_is_older() {
+    let mut book = with_pages();
+    let last = book.pieces.len() - 1;
+    let from = book.pieces[last].id;
+    book.piece_mut(last).unwrap().now = vec!["Mara: in the cellar".into()];
+    let mara = book.stage.card_mut("Mara").unwrap();
+    mara.look = "Tall, green eyes. She wears a blue coat.".into();
+    for text in ["Mara cuts her braid.", "Mara loses the coat."] {
+        mara.steps.push(Step {
+            from,
+            text: text.into(),
+            ..Step::default()
+        });
+    }
+    let proof = Proof::new(&book, Origin::Pad(0), "Mara took her coat.", &no_word);
+    let told = told(&proof);
+    let at = |words: &str| {
+        told.find(words)
+            .unwrap_or_else(|| panic!("{words}\n{told}"))
+    };
+    let places = [
+        at("what counts now"),
+        at("Just before, Mara: in the cellar"),
+        at("Mara loses the coat"),
+        at("Mara cuts her braid"),
+        at("no longer true where they differ"),
+        at("a blue coat"),
+        at("The passage:"),
+    ];
+    assert!(places.is_sorted(), "{told}");
+    let mut proof = proof;
+    let all = [entry("Mara took her coat", "She wears a blue coat")];
+    proof.hear(Some(&json!({ "found": all })));
+    proof.hear(None);
+    proof.hear(None);
+    let found = &proof.found()[0];
+    assert_eq!(found.compared, "She wears a blue coat.");
+    assert_eq!(found.sure, Sure::Perhaps);
 }
 
 #[test]

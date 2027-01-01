@@ -158,6 +158,7 @@ pub fn doubts(scene: &Scene) -> Vec<Doubt> {
         all.extend(found.map(|at| Doubt {
             at,
             quote: String::new(),
+            compared: fact.text.clone(),
             known: fact.text,
             why: format!("{} is dead at this place.", card.name),
             page: fact.page,

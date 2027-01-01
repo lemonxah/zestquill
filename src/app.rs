@@ -20,6 +20,7 @@ use crate::lore::{self, Reader};
 use crate::pads::Paper;
 use crate::page::Act;
 use crate::play::{self, Partner};
+use crate::proof;
 use crate::settings::{Dirs, Settings};
 use crate::shelf::Shelf;
 use crate::spelling::{Where, Words};
@@ -34,6 +35,7 @@ use iced::{Point, Size, Task, window};
 use popup::Popup;
 use project::{Project, Section};
 use quill_book::{Audience, Degree, Shift, Side};
+use quill_files::Wiki;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -69,6 +71,7 @@ pub enum Message {
     On(Paper, Box<Message>),
     PadPart(f32),
     ChecksAt(f32),
+    Looked(u64, String, Box<proof::Found>),
     Beside(What, bool),
     Shut,
     Do(Command),
@@ -162,6 +165,8 @@ pub struct App {
     pub(crate) press: Option<Press>,
     pub(crate) count: u64,
     pub(crate) news: UnboundedSender<Message>,
+    pub(crate) wiki: Wiki,
+    pub(crate) looks: u64,
 }
 
 impl App {
@@ -198,6 +203,8 @@ impl App {
             press: None,
             count: 0,
             news,
+            wiki: Wiki::default(),
+            looks: 0,
         };
         app.dress();
         app
@@ -423,6 +430,7 @@ impl App {
             }
             Message::PadPart(part) => self.split_at(part),
             Message::ChecksAt(height) => self.checks_at(height),
+            Message::Looked(number, topic, found) => self.looked(number, &topic, &found),
             Message::Shut => return self.shut(),
             Message::Beside(what, is_own) => return self.beside(what, is_own),
             Message::Do(command) => return self.follow(command),

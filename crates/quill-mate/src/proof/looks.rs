@@ -5,6 +5,7 @@ use super::scene::{Scene, Sentence, name_at};
 use super::{Doubt, Sure};
 use crate::known::stands;
 use quill_book::book::{Card, Field};
+use quill_book::words::sentences;
 
 const LOOSE: [&str; 30] = [
     "if", "dye", "dyed", "wig", "paint", "painted", "lenses", "used", "once", "would", "could",
@@ -72,6 +73,12 @@ fn facts(scene: &Scene, card: &Card, part: Part) -> Vec<Fact> {
     facts
 }
 
+fn compared(text: &str, part: Part) -> String {
+    let mut own = sentences(text).into_iter();
+    let own = own.find(|own| known(own, part) > 0);
+    own.unwrap_or_else(|| text.to_owned())
+}
+
 pub fn doubts(scene: &Scene) -> Vec<Doubt> {
     let mut all = Vec::new();
     for (place, sentence) in scene.sentences.iter().enumerate() {
@@ -103,6 +110,7 @@ pub fn doubts(scene: &Scene) -> Vec<Doubt> {
             all.push(Doubt {
                 at,
                 quote: String::new(),
+                compared: compared(&fact.text, part),
                 known: fact.text,
                 why: format!("Another colour of the {}.", part.name()),
                 page: fact.page,

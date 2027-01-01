@@ -443,7 +443,7 @@ impl Seat {
         };
         self.clear();
         let is_story = matches!(question.job, Job::Tell | Job::Mend);
-        let Some(who) = writers.of(question.can_leave) else {
+        let Some(who) = writers.of(question.job, question.can_leave) else {
             self.play.fail(question.number, false);
             return;
         };

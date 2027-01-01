@@ -1,3 +1,4 @@
+use super::dead::is_told_dead;
 use super::moves::SAYS;
 use super::style::{Form, form};
 use quill_book::book::{Book, By, Card, Owner, Piece, Pronoun};
@@ -101,9 +102,22 @@ fn is_like(card: &Card, word: &str) -> bool {
     }
 }
 
+fn is_called(card: &Card, said: &str) -> bool {
+    let mut is_apart = true;
+    said.split_inclusive([',', '.', '!', '?', '\u{2026}', '\u{2014}', ';'])
+        .any(|part| {
+            let words = plain(part);
+            let is_whole = |place: Range<usize>| place == (0..words.len());
+            let is_called = is_apart && card.named_at(&words).is_some_and(is_whole);
+            is_apart = part.ends_with([',', '.', '!', '?', '\u{2026}', '\u{2014}', ';']);
+            is_called
+        })
+}
+
 struct Finder<'a> {
     book: &'a Book,
     last: Vec<&'a Card>,
+    said: String,
     is_first: bool,
 }
 
@@ -128,16 +142,30 @@ impl<'a> Finder<'a> {
         self.last
             .iter()
             .rev()
-            .find(|card| is_like(card, word))
+            .find(|card| is_like(card, word) && !is_called(card, &self.said))
             .copied()
     }
 
     fn follow(&mut self, text: &str) {
-        let words = plain(text);
-        for (_, card) in self.named(&words) {
-            self.last.retain(|known| known.name != card.name);
-            self.last.push(card);
+        for sentence in sentences(text) {
+            let named = self.named(&plain(&sentence)).into_iter().rev();
+            for (_, card) in named {
+                self.last.retain(|known| known.name != card.name);
+                if !is_told_dead(card, &sentence) {
+                    self.last.push(card);
+                }
+            }
         }
+    }
+
+    fn says_after(&self, after: &str) -> Option<&'a Card> {
+        let first = sentences(after).into_iter().next()?;
+        let words = plain(&first);
+        let near = &words[..words.len().min(6)];
+        let mut says = near.iter().take(4);
+        let says = says.position(|word| SAYS.contains(&word.as_str()))?;
+        let (at, card) = self.named(near).into_iter().next()?;
+        (at <= says + 3).then_some(card)
     }
 
     fn told_after(&self, after: &str) -> Option<&'a Card> {
@@ -178,11 +206,32 @@ impl<'a> Finder<'a> {
     }
 }
 
+pub fn is_named_speaker(book: &Book, piece: &Piece, card: &Card) -> bool {
+    let text = piece.text.as_str();
+    let finder = Finder {
+        book,
+        last: Vec::new(),
+        said: String::new(),
+        is_first: false,
+    };
+    let is_script = form(text) == Form::Script;
+    quotes(text).iter().any(|quote| {
+        let after = || text.get(quote.after.clone()).unwrap_or_default();
+        let said = if is_script {
+            book.stage.card(&quote.name)
+        } else {
+            finder.says_after(after())
+        };
+        said.is_some_and(|said| said.name == card.name)
+    })
+}
+
 pub fn speakers(book: &Book, piece: &Piece, before: &str) -> Vec<String> {
     let text = piece.text.as_str();
     let mut finder = Finder {
         book,
         last: Vec::new(),
+        said: String::new(),
         is_first: piece.by == By::Writer && super::style::is_first(text),
     };
     finder.follow(before);
@@ -197,6 +246,8 @@ pub fn speakers(book: &Book, piece: &Piece, before: &str) -> Vec<String> {
             continue;
         }
         let (before, after) = (part(&quote.before), part(&quote.after));
+        finder.follow(before);
+        finder.said = part(&quote.place).to_owned();
         let is_going_on = !before.contains(['.', '!', '?']);
         let last = found.last().copied().flatten();
         let last = last.filter(|_| is_going_on && found.len() > quotes_before(&quotes, quote.line));
@@ -206,7 +257,6 @@ pub fn speakers(book: &Book, piece: &Piece, before: &str) -> Vec<String> {
             .or_else(|| finder.told_before(before))
             .or(last);
         found.push(speaker);
-        finder.follow(before);
     }
     let names = found
         .into_iter()
@@ -277,6 +327,14 @@ mod tests {
             ("\"One,\" Tobin whispers, \"and two.\"", &["Tobin", "Tobin"]),
             ("Tobin falls. \"Ow,\" he says.", &["Tobin"]),
             ("\"Out!\"", &[""]),
+            (
+                "Tobin waits. Mara looks at Jem. \"Sit down,\" she says.",
+                &["Mara"],
+            ),
+            (
+                "Mara waits. Jem sits down. \"Not there, Jem,\" she says.",
+                &["Mara"],
+            ),
             ("Mara nods.\n\"Tea?\" asks Tobin.\n\"No.\"", &["Tobin", ""]),
             ("\u{201e}Nein\u{201c}, sagt Mara.", &["Mara"]),
         ] {

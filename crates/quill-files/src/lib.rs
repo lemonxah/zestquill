@@ -1,10 +1,12 @@
 mod fetch;
 mod haul;
 mod room;
+mod wiki;
 
 pub use fetch::{Broken, Fetch};
 pub use haul::{Haul, Ring};
 pub use room::{free, too_little};
+pub use wiki::{Article, Wiki, language};
 
 use std::fs;
 use std::io::ErrorKind;

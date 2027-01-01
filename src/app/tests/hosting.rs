@@ -2,7 +2,7 @@ use super::play::{GOOSE, HERS, RAIN, own};
 use super::*;
 use crate::play::hosted::Message as Own;
 use crate::play::{FOOT, Message as Play, Tab};
-use crate::proof::Act as Check;
+use crate::proof::{Act as Check, Fact};
 use quill_book::{By, Owner};
 use quill_local::{Account, Mind, News as Heard, Partner, State, Who};
 use quill_mate::{Job, Question};
@@ -438,6 +438,23 @@ impl Rig {
             card.who = text.to_owned();
         });
     }
+}
+
+#[test]
+fn a_check_of_facts_stays_here() {
+    let mut rig = Rig::hosted_by(Partner::Claude);
+    rig.app.settings.is_looking_up = true;
+    let here = Command::Check(Check::Facts(Fact::Here));
+    rig.follow(here.clone());
+    let question = rig.app.play_asked().unwrap();
+    assert!(question.job == Job::Check && !question.can_leave);
+    assert!(!rig.app.play_who().unwrap().is_hosted());
+    rig.follow(Command::Check(Check::Close));
+    rig.app
+        .play_states([State::Missing; Mind::ALL.len()], Some(16_000));
+    rig.follow(here);
+    assert!(rig.app.play_asked().is_none() && rig.is_hosted());
+    assert!(rig.app.check_of(crate::pads::Paper::Page).is_none());
 }
 
 #[test]

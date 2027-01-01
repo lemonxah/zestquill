@@ -1,10 +1,10 @@
-use super::right;
+use super::look::LookUp;
+use super::work::Work;
 use crate::app::project::Project;
 use crate::pads::Paper;
 use quill_book::Book;
 use quill_book::words::short;
-use quill_mate::{Doubt, Errand, Origin, Proof};
-use serde_json::Value;
+use quill_mate::{Claims, Origin, Proof};
 use std::ops::Range;
 
 const NAME: usize = 40;
@@ -18,22 +18,19 @@ pub enum End {
     Failed(String),
 }
 
+pub type Spot = (Paper, u32, Range<usize>);
+
 pub struct Check {
     pub paper: Paper,
     pub chapter: u32,
-    pub proof: Proof,
+    pub work: Work,
+    pub look: Option<LookUp>,
     pub end: End,
     pub name: String,
     pub rows: Vec<(usize, Option<Range<usize>>)>,
     whole: String,
     range: Range<usize>,
     seen: Option<(u64, usize)>,
-}
-
-#[derive(Default)]
-pub struct Checks {
-    all: Vec<Check>,
-    now: Option<Paper>,
 }
 
 fn text_of(project: &Project, paper: Paper, chapter: u32) -> String {
@@ -64,37 +61,32 @@ fn name(book: &Book, paper: Paper, chapter: u32, is_whole: bool) -> String {
     }
 }
 
+fn place_of(paper: Paper, chapter: u32, at: usize) -> Origin {
+    match paper {
+        Paper::Page => Origin::Chapter(chapter, at),
+        Paper::Pad(id) => Origin::Pad(id),
+    }
+}
+
 impl Check {
-    pub fn new(
+    fn of(
         project: &Project,
-        paper: Paper,
-        chapter: u32,
-        range: Range<usize>,
-        is_word: &dyn Fn(&str) -> bool,
-        has_mind: bool,
+        (paper, chapter, range): Spot,
+        make: impl FnOnce(&str) -> Work,
     ) -> Option<Self> {
         let whole = text_of(project, paper, chapter);
         let text = whole.get(range.clone())?;
         if text.trim().is_empty() {
             return None;
         }
-        let origin = match paper {
-            Paper::Page => Origin::Chapter(chapter, range.start),
-            Paper::Pad(id) => Origin::Pad(id),
-        };
-        let mut proof = Proof::new(&project.book, origin, text, is_word);
-        let end = if has_mind {
-            End::Whole
-        } else {
-            proof.stop();
-            End::Bare
-        };
+        let work = make(text);
         let is_whole = range.start == 0 && whole[range.end..].trim().is_empty();
         Some(Self {
             paper,
             chapter,
-            proof,
-            end,
+            work,
+            look: None,
+            end: End::Whole,
             name: name(&project.book, paper, chapter, is_whole),
             rows: Vec::new(),
             whole,
@@ -103,8 +95,46 @@ impl Check {
         })
     }
 
+    pub fn book(
+        project: &Project,
+        spot: Spot,
+        is_word: &dyn Fn(&str) -> bool,
+        has_mind: bool,
+    ) -> Option<Self> {
+        let origin = place_of(spot.0, spot.1, spot.2.start);
+        let make = |text: &str| {
+            let own = Proof::new(&project.book, origin, text, is_word);
+            Work::Book(Box::new(own))
+        };
+        let mut own = Self::of(project, spot, make)?;
+        if !has_mind {
+            own.work.stop();
+            own.end = End::Bare;
+        }
+        Some(own)
+    }
+
+    pub fn facts(project: &Project, spot: Spot) -> Option<Self> {
+        let make = |text: &str| Work::Facts(Box::new(Claims::new(&project.book, text)));
+        Self::of(project, spot, make)
+    }
+
+    pub fn claims(&self) -> Option<&Claims> {
+        match &self.work {
+            Work::Facts(own) => Some(own),
+            Work::Book(_) => None,
+        }
+    }
+
+    pub fn proof(&self) -> Option<&Proof> {
+        match &self.work {
+            Work::Book(own) => Some(own),
+            Work::Facts(_) => None,
+        }
+    }
+
     pub fn is_running(&self) -> bool {
-        !self.proof.is_over()
+        self.work.is_running()
     }
 
     pub fn range_now(&self, project: &Project) -> Range<usize> {
@@ -127,86 +157,22 @@ impl Check {
         own.1.clone()
     }
 
-    fn look(&mut self, project: &Project) {
-        let found = self.proof.found();
-        let seen = Some((project.number(), found.len()));
+    pub fn look_at(&mut self, project: &Project) {
+        let seen = Some((project.number(), self.work.many()));
         if self.seen == seen {
             return;
         }
         self.seen = seen;
         let text = text_of(project, self.paper, self.chapter);
-        let place = |own: &Doubt| {
-            let (from, until) = (own.at.start, own.at.end);
-            let (from, until) = (from + self.range.start, until + self.range.start);
+        let place = |own: Range<usize>| {
+            let (from, until) = (own.start + self.range.start, own.end + self.range.start);
             nearest(&text, self.whole.get(from..until)?, from)
         };
         let cleared = &project.book.cleared;
-        let rows = found.iter().enumerate();
-        let rows = rows.filter(|(_, own)| !cleared.has(&right(own)));
-        self.rows = rows.map(|(at, own)| (at, place(own))).collect();
-    }
-}
-
-impl Checks {
-    pub fn of(&self, paper: Paper) -> Option<&Check> {
-        self.all.iter().find(|own| own.paper == paper)
-    }
-
-    pub fn is_asked(&self, paper: Paper) -> bool {
-        self.now == Some(paper)
-    }
-
-    pub fn start(&mut self, new: Check) {
-        self.close(new.paper);
-        self.all.push(new);
-    }
-
-    pub fn close(&mut self, paper: Paper) {
-        self.all.retain(|own| own.paper != paper);
-        self.now.take_if(|own| *own == paper);
-    }
-
-    pub fn stop(&mut self, paper: Paper, end: End) {
-        let own = self.all.iter_mut().find(|own| own.paper == paper);
-        if let Some(own) = own.filter(|own| own.is_running()) {
-            own.proof.stop();
-            own.end = end;
-        }
-        self.now.take_if(|own| *own == paper);
-    }
-
-    pub fn stop_all(&mut self, end: &End) {
-        let papers: Vec<Paper> = self.all.iter().map(|own| own.paper).collect();
-        papers
-            .into_iter()
-            .for_each(|paper| self.stop(paper, end.clone()));
-    }
-
-    pub fn fail(&mut self, why: String) {
-        if let Some(paper) = self.now {
-            self.stop(paper, End::Failed(why));
-        }
-    }
-
-    pub fn next(&mut self) -> Option<Errand> {
-        let own = self.all.iter().find(|own| own.is_running())?;
-        self.now = Some(own.paper);
-        own.proof.ask()
-    }
-
-    pub fn hear(&mut self, value: Option<Value>) {
-        let now = self.now.take();
-        let own = self.all.iter_mut().find(|own| Some(own.paper) == now);
-        if let Some(own) = own {
-            own.proof.hear(value.as_ref());
-        }
-    }
-
-    pub fn look(&mut self, project: &Project) {
-        self.all.retain(|own| match own.paper {
-            Paper::Page => project.book.chapter(own.chapter).is_some(),
-            Paper::Pad(id) => project.book.pad(id).is_some(),
+        let rows = (0..self.work.many()).filter_map(|row| {
+            let (at, right) = self.work.spot(row)?;
+            (!cleared.has(&right)).then(|| (row, place(at)))
         });
-        self.all.iter_mut().for_each(|own| own.look(project));
+        self.rows = rows.collect();
     }
 }

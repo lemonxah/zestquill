@@ -88,6 +88,7 @@ fn padded() -> Book {
     book.spelling.pass("to edric then");
     book.cleared.add(Right {
         quote: "her black hair".into(),
+        fact: "Mara has a grey braid.".into(),
         card: "Mara".into(),
         ..Right::default()
     });
